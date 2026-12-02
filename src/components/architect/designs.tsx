@@ -10,7 +10,9 @@ import { projectsFor } from "@/components/register/project-switch";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
+import { DrawingRegister } from "@/components/drawings/register";
 import { useDemo, useFirm } from "@/lib/demo-store";
+import { REGISTER_PLAN_TASKS } from "@/lib/drawing-schedule";
 import type { Firm, ProjectView } from "@/lib/firm";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import type { DesignItemView, Tone } from "@/lib/portal";
@@ -23,16 +25,17 @@ import { inWeek, lateWords, planChip, weekNowLabel, weeksLabel } from "./plan-bi
 // approvals and the BOM, technical drawings, MEP, and the selections each milestone needs.
 // Each task shows its planned weeks, who has it and where it stands; a client item also
 // shows its version, when the client viewed it and what they decided. The next draft or
-// option is uploaded in its row.
+// option is uploaded in its row. A switch beside Tasks shows the project's Drawings, the
+// register by construction stage the architects issue to site.
 
 export const DESIGNS_HREF = "/staff/architect/designs";
 
 /** Columns from 1280 px: task, weeks, version, viewed, status, actions. */
 const COLS = "xl:grid xl:grid-cols-[minmax(0,1fr)_4.5rem_2.75rem_5.75rem_9.5rem_7.5rem]";
 
-/** The design and approval tasks of the workbook. */
-export function isDesignTrack(t: Pick<PlanTaskView, "track">): boolean {
-  return t.track === "design" || t.track === "approval";
+/** The design and approval tasks of the workbook, less the drawing tasks the register stands for. */
+export function isDesignTrack(t: Pick<PlanTaskView, "track" | "templateId">): boolean {
+  return (t.track === "design" || t.track === "approval") && !REGISTER_PLAN_TASKS.has(t.templateId);
 }
 
 /** A client design item's state as one chip, with the plan's timing when nothing is uploaded. */
@@ -389,8 +392,9 @@ function Track({ p, me, focus }: { p: ProjectView; me: ArchitectView; focus: str
   const viewed = withClient.filter((e) => e.item.viewed).length;
   const late = designTasks.filter((t) => !doneOf(t) && t.late).length;
   const nextTask = next ? plan.tasks.find((t) => t.templateId === next.id) : undefined;
-  const drawings = firm.siteDrawings.filter((d) => d.projectId === p.id && d.status === "awaited");
-  const drawingsLate = drawings.filter((d) => d.daysLate > 0).length;
+  const register = firm.projectDrawings(p.id);
+  const drawingsOpen = register ? register.counts.total - register.counts.done : 0;
+  const drawingsLate = register?.counts.overdue ?? 0;
 
   const toggleStage = (id: string) => {
     setExpanded((prev) => {
@@ -463,9 +467,9 @@ function Track({ p, me, focus }: { p: ProjectView; me: ArchitectView; focus: str
             </dd>
           </div>
           <div className="glass-inner p-2.5">
-            <dt className="lettering text-ink-soft">Site waits</dt>
+            <dt className="lettering text-ink-soft">Drawings open</dt>
             <dd className="figure flex items-center gap-1.5 text-22">
-              {drawings.length}
+              {drawingsOpen}
               {drawingsLate > 0 && <span className="late-text text-13">{drawingsLate} late</span>}
             </dd>
           </div>
@@ -586,12 +590,15 @@ export function ArchitectDesigns() {
   const me = useArchitect();
   // The tabs under the board are this page's one picker, so the board has no project switch
   // and the tabs list every project; the switch's choice elsewhere only sets the first tab.
-  const projects = projectsFor("architect", me.id, firm).filter((p) => firm.plan(p.id) !== null);
+  // A project just opened has its drawings before it has a plan.
+  const projects = projectsFor("architect", me.id, firm).filter((p) => firm.plan(p.id) !== null || firm.projectDrawings(p.id) !== null);
 
   // A row asked for from the desk ("iyer:m4-door-frames"), kept for this visit.
   const asked = demo.focusRow && demo.focusRow.href === DESIGNS_HREF ? demo.focusRow.id : null;
   const [focus] = useState(asked);
   const [picked, setPicked] = useState<ProjectId | null>(() => (asked ? (asked.split(":")[0] as ProjectId) : null));
+  // Tasks (the design track) or Drawings (the register the site works from), side by side.
+  const [view, setView] = useState<"tasks" | "drawings">("tasks");
   const { setFocusRow } = demo;
   useEffect(() => {
     if (asked) setFocusRow(null);
@@ -625,7 +632,24 @@ export function ArchitectDesigns() {
             })}
           </nav>
         )}
-        {current ? (
+        {current && firm.plan(current.id) && firm.projectDrawings(current.id) && (
+          <div role="group" aria-label="Show" className="glass flex gap-1 self-start justify-self-start rounded-full p-1">
+            {(["tasks", "drawings"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={view === v}
+                onClick={() => setView(v)}
+                className="inline-flex min-h-11 items-center rounded-full px-4 text-15 text-ink hover:bg-white/60 aria-pressed:bg-rosewood aria-pressed:font-semibold aria-pressed:text-lime"
+              >
+                {v === "tasks" ? "Tasks" : "Drawings"}
+              </button>
+            ))}
+          </div>
+        )}
+        {current && (view === "drawings" || !firm.plan(current.id)) && firm.projectDrawings(current.id) ? (
+          <DrawingRegister key={current.id} projectId={current.id} me={me.id} />
+        ) : current ? (
           <Track key={current.id} p={current} me={me} focus={focusItem} />
         ) : (
           <section className="glass p-4">

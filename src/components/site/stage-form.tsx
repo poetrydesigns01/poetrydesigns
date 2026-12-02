@@ -13,6 +13,7 @@ import { useDemo, useFirm, useViewer } from "@/lib/demo-store";
 import type { ProjectView } from "@/lib/firm";
 import type { PhotoKind } from "@/lib/firm-data";
 import type { SiteStageView } from "@/lib/portal";
+import { GateBlock } from "./drawings";
 import { StageMeter, milestoneLine } from "./milestone";
 import { Icon, PhotoTile, lockWords, stageLock, type IconName } from "./site-kit";
 import { PHOTO_WORDS, photoChoices, sitesFor } from "./site-words";
@@ -65,6 +66,8 @@ function Checklist({ project, stage }: { project: ProjectView; stage: SiteStageV
   const tasksDone = stage.tasks.filter((t) => t.state === "done").length;
   const worked = Boolean(m?.siteNote) || stage.percent >= 100;
   const busy = pause.pending !== null;
+  // Work that cannot start until its drawings are uploaded and received here.
+  const gated = stage.tasks.filter((t) => t.gated);
 
   const checks: Check[] = [
     {
@@ -83,17 +86,22 @@ function Checklist({ project, stage }: { project: ProjectView; stage: SiteStageV
       met: worked,
     },
     { key: "photos", icon: "camera", label: "Photos", value: `${photos.length} of 2–3`, met: photos.length >= 2 },
+    ...(gated.length > 0
+      ? [{ key: "drawings", icon: "sheet" as const, label: "Drawings", value: `${gated.length} ${gated.length === 1 ? "task" : "tasks"} waiting`, met: false, blocked: true }]
+      : []),
   ];
   const ready = checks.every((c) => c.met);
   // The first check not met says why the button is shut.
   const reason = gate.locked
     ? `Locked · ${lockWords(gate.blockedBy)}`
-    : !worked
+    : gated.length > 0
+      ? "Waiting on drawings"
+      : !worked
       ? "Work in progress"
       : photos.length < 2
         ? "Choose 2 photos"
         : null;
-  const canPick = !gate.locked && worked;
+  const canPick = !gate.locked && worked && gated.length === 0;
 
   const toggle = (kind: PhotoKind) => {
     if (!photos.includes(kind) && photos.length >= 3) return;
@@ -108,7 +116,7 @@ function Checklist({ project, stage }: { project: ProjectView; stage: SiteStageV
   };
 
   const confirm = (event: MouseEvent<HTMLButtonElement>) => {
-    if (busy || stageLock(firm, project.id, n).locked) return;
+    if (busy || stageLock(firm, project.id, n).locked || gated.length > 0) return;
     const what = { projectId: project.id, n, note: note.trim(), photos };
     const { record } = demo;
     pause.start({
@@ -129,11 +137,22 @@ function Checklist({ project, stage }: { project: ProjectView; stage: SiteStageV
         Milestone {n} checklist, {project.name}
       </h2>
 
-      <ul className="grid gap-2 sm:grid-cols-3" aria-label="Checks">
+      <ul className={`grid gap-2 ${checks.length > 3 ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-3"}`} aria-label="Checks">
         {checks.map((c) => (
           <CheckTile key={c.key} check={c} />
         ))}
       </ul>
+
+      {gated.length > 0 && (
+        <div className="grid gap-2">
+          {gated.map((t) => (
+            <div key={t.id} className="grid gap-1">
+              <p className="px-1 text-15 font-semibold text-ink">{t.title}</p>
+              <GateBlock gate={t.gate} person={me.id} />
+            </div>
+          ))}
+        </div>
+      )}
 
       {canPick && (
         <>
@@ -198,7 +217,7 @@ function Checklist({ project, stage }: { project: ProjectView; stage: SiteStageV
         </div>
       ) : (
         <button type="button" className="btn btn-primary w-full gap-2" aria-disabled={!ready || busy ? true : undefined} onClick={ask}>
-          <Icon name={reason && gate.locked ? "lock" : "flag"} />
+          <Icon name={reason && (gate.locked || gated.length > 0) ? "lock" : "flag"} />
           {reason ?? "Mark milestone done"}
         </button>
       )}

@@ -16,10 +16,13 @@ import {
 import { TODAY } from "./demo-data";
 import type { DuplicateView } from "./desk";
 import { deriveFirm, type Firm } from "./firm";
-import { BLANK_DRAFT_IDS, people, type DraftId, type Person, type PersonId, type ProjectId, type StaffRole } from "./firm-data";
+import { BLANK_DRAFT_IDS, people, type CategoryId, type DraftId, type Person, type PersonId, type ProjectId, type StaffRole } from "./firm-data";
 import { emailKey, phoneKey } from "./prospects";
 import { pricingIdOf, type RevisedAddOnInput } from "./pricing-data";
 import { findLine, type SpecId, type SpecLineStatus } from "./spec-sheets";
+import type { DrawingFlagKind, DrawingTemplatePatch } from "./drawing-data";
+import { DISCIPLINES, DRAWING_STAGES, drawingStage, workIndex, type DrawingDiscipline } from "./drawing-schedule";
+import { nextDrawingNumber } from "./drawings";
 
 // The tab's demo state, its writers and the projection live in demo-core.tsx, which the
 // sign-in page imports on its own. This module adds the firm's registers, which only the
@@ -472,8 +475,204 @@ function pricingWriters(record: (event: NewEvent) => void) {
 
 export type PricingWriters = ReturnType<typeof pricingWriters>;
 
-/** The tab's state and every writer: the client's, the staff `record`, the BD and architect ones, and specs and pricing. */
+// ---- Drawing writers (drawing-data.ts events) ----
+
+/** A drawing the admin adds to a project type's list. `before` defaults to its stage's site work. */
+export type TemplateDrawingInput = {
+  title: string;
+  stage: number;
+  discipline: DrawingDiscipline;
+  when?: string;
+  before?: string;
+  leadDays?: number | null;
+};
+
+/**
+ * The writers: each checks the firm as it stands, refuses anything out of order (a receipt
+ * before an upload, a second receipt, an upload by someone who is not an architect on the
+ * project, a flag while one is open, an answer from anyone but the Head Architect) and records
+ * one event. Handlers and pause commits only. Each returns false or null when refused.
+ */
+function drawingWriters(record: (event: NewEvent) => void) {
+  const firm = () => firmOf(getDemoSnapshot());
+  const isAdmin = (by: PersonId) => firm().person(by)?.role === "admin";
+  const validLead = (days: number | null) => days === null || (Number.isInteger(days) && days >= 0 && days <= 120);
+  return {
+    /**
+     * An architect uploads the next revision in the app (rev 1, 2, ...). When the Head Architect
+     * has accepted a flag on it, this is the correction (drawing.rectified). Returns the revision.
+     */
+    uploadDrawing: (drawingId: string, input: { file?: string; note?: string } = {}, by: PersonId): number | null => {
+      const f = firm();
+      const d = f.drawing(drawingId);
+      if (!d || !f.canUploadDrawing(d.id, by)) return null;
+      const rev = d.rev + 1;
+      const file = input.file?.trim() || `${d.sheet} rev ${rev}.pdf`;
+      const note = input.note?.trim() || undefined;
+      if (d.correcting && d.openFlag)
+        record({ kind: "drawing.rectified", projectId: d.projectId, drawingId: d.id, flagId: d.openFlag.id, rev, file, note, by });
+      else record({ kind: "drawing.uploaded", projectId: d.projectId, drawingId: d.id, rev, file, note, by });
+      return rev;
+    },
+    /** The correction for an accepted flag; refused when nothing is being corrected. Returns the revision. */
+    rectifyDrawing: (drawingId: string, input: { file?: string; note?: string } = {}, by: PersonId): number | null => {
+      const f = firm();
+      const d = f.drawing(drawingId);
+      if (!d?.correcting || !d.openFlag || !f.canUploadDrawing(d.id, by)) return null;
+      const rev = d.rev + 1;
+      record({
+        kind: "drawing.rectified",
+        projectId: d.projectId,
+        drawingId: d.id,
+        flagId: d.openFlag.id,
+        rev,
+        file: input.file?.trim() || `${d.sheet} rev ${rev}.pdf`,
+        note: input.note?.trim() || undefined,
+        by,
+      });
+      return rev;
+    },
+    /** The project's site engineer received the latest revision in the app. Only this opens the work it is needed for. */
+    receiveDrawing: (drawingId: string, by: PersonId): boolean => {
+      const f = firm();
+      const d = f.drawing(drawingId);
+      if (!d || !f.canReceiveDrawing(d.id, by)) return false;
+      record({ kind: "drawing.received", projectId: d.projectId, drawingId: d.id, rev: d.rev, by });
+      return true;
+    },
+    /**
+     * A site engineer flags a drawing to the Head Architect: an error or a missing detail on an
+     * uploaded revision, or a late drawing not uploaded yet. One open flag a drawing. Returns its id.
+     */
+    flagDrawing: (drawingId: string, flag: DrawingFlagKind, note: string, by: PersonId): string | null => {
+      const f = firm();
+      const d = f.drawing(drawingId);
+      if (!d || !note.trim() || !f.canFlagDrawing(d.id, by)) return null;
+      if (flag === "late" ? d.state !== "pending" : d.rev === 0) return null;
+      const flagId = f.nextFlagId;
+      record({ kind: "drawing.flagged", projectId: d.projectId, drawingId: d.id, flagId, flag, note: note.trim(), rev: d.rev || undefined, by });
+      return flagId;
+    },
+    /** The Head Architect accepts a flag (the drawing's architect corrects it) or closes it as not an error, with a note. */
+    answerFlag: (flagId: string, answer: "accept" | "close", note: string, by: PersonId): boolean => {
+      const f = firm();
+      const flag = f.drawingFlags.find((x) => x.id === flagId);
+      if (!flag || !f.canAnswerFlag(flagId, by) || (answer === "close" && !note.trim())) return false;
+      record({ kind: "drawing.flag-answered", projectId: flag.projectId, drawingId: flag.drawingId, flagId, answer, note: note.trim() || undefined, by });
+      return true;
+    },
+
+    /** Admin, in Setup: a drawing added to a project type's list. Projects opened later get it. Returns its id. */
+    addTemplateDrawing: (category: CategoryId, input: TemplateDrawingInput, reason?: string, by: PersonId = "shalini"): string | null => {
+      const f = firm();
+      const title = input.title.trim();
+      const before = input.before ?? drawingStage(input.stage).before;
+      if (!isAdmin(by) || !title || !DRAWING_STAGES.some((s) => s.no === input.stage) || !DISCIPLINES.includes(input.discipline)) return null;
+      if (workIndex(before) < 0 || !validLead(input.leadDays ?? null)) return null;
+      const t = f.drawingTemplate(category);
+      const id = `dt-e${getDemoSnapshot().events.length + 1}`;
+      record({
+        kind: "drawing-template.added",
+        category,
+        item: {
+          id,
+          sno: null,
+          number: nextDrawingNumber(t, getDemoSnapshot().events),
+          stage: input.stage,
+          title,
+          when: input.when?.trim() ?? "",
+          discipline: input.discipline,
+          before,
+          leadDays: input.leadDays ?? null,
+        },
+        reason: reason?.trim() || undefined,
+        by,
+      });
+      return id;
+    },
+    /** Admin, in Setup: a drawing's title, stage, when to issue, discipline or the site work it opens. */
+    editTemplateDrawing: (category: CategoryId, itemId: string, patch: DrawingTemplatePatch, reason?: string, by: PersonId = "shalini"): boolean => {
+      const item = firm().drawingTemplate(category).items.find((i) => i.id === itemId);
+      if (!isAdmin(by) || !item) return false;
+      const clean: DrawingTemplatePatch = {};
+      if (patch.title !== undefined && patch.title.trim() && patch.title.trim() !== item.title) clean.title = patch.title.trim();
+      if (patch.when !== undefined && patch.when.trim() !== item.when) clean.when = patch.when.trim();
+      if (patch.stage !== undefined && patch.stage !== item.stage) {
+        if (!DRAWING_STAGES.some((s) => s.no === patch.stage)) return false;
+        clean.stage = patch.stage;
+        // The site work follows the stage unless the edit names its own.
+        const stageWork = drawingStage(patch.stage).before;
+        if (patch.before === undefined && item.before !== stageWork) clean.before = stageWork;
+      }
+      if (patch.discipline !== undefined && patch.discipline !== item.discipline) {
+        if (!DISCIPLINES.includes(patch.discipline)) return false;
+        clean.discipline = patch.discipline;
+      }
+      if (patch.before !== undefined && patch.before !== item.before) {
+        if (workIndex(patch.before) < 0) return false;
+        clean.before = patch.before;
+      }
+      if (Object.keys(clean).length === 0) return false;
+      record({ kind: "drawing-template.edited", category, itemId, title: item.title, patch: clean, reason: reason?.trim() || undefined, by });
+      return true;
+    },
+    /** Admin, in Setup: takes a drawing off a list, with a reason. Projects opened before keep it. */
+    removeTemplateDrawing: (category: CategoryId, itemId: string, reason: string, by: PersonId = "shalini"): boolean => {
+      const item = firm().drawingTemplate(category).items.find((i) => i.id === itemId);
+      if (!isAdmin(by) || !item || !reason.trim()) return false;
+      record({ kind: "drawing-template.removed", category, itemId, title: item.title, reason: reason.trim(), by });
+      return true;
+    },
+    /** Admin, in Setup: moves a drawing to place `to` (from 0) on its list. */
+    moveTemplateDrawing: (category: CategoryId, itemId: string, to: number, by: PersonId = "shalini"): boolean => {
+      const items = firm().drawingTemplate(category).items;
+      const from = items.findIndex((i) => i.id === itemId);
+      const target = Math.max(0, Math.min(items.length - 1, Math.round(to)));
+      if (!isAdmin(by) || from < 0 || target === from) return false;
+      record({ kind: "drawing-template.moved", category, itemId, title: items[from].title, from, to: target, by });
+      return true;
+    },
+    /** Admin, in Setup: lead days for one drawing (null puts it back on the list's), or for the whole list (`itemId` null). */
+    setDrawingLeadDays: (category: CategoryId, itemId: string | null, days: number | null, by: PersonId = "shalini"): boolean => {
+      const t = firm().drawingTemplate(category);
+      if (!isAdmin(by) || !validLead(days)) return false;
+      if (itemId === null) {
+        if (days === null || days === t.leadDays) return false;
+        record({ kind: "drawing-template.lead-set", category, from: t.leadDays, to: days, by });
+        return true;
+      }
+      const item = t.items.find((i) => i.id === itemId);
+      if (!item || item.leadDays === days) return false;
+      record({ kind: "drawing-template.lead-set", category, itemId, title: item.title, from: item.leadDays, to: days, by });
+      return true;
+    },
+
+    /**
+     * The site's progress on a plan task (`taskId` is `${projectId}-${templateId}`). Refused for a
+     * task not started while it waits on drawings: they must be uploaded and received here first.
+     */
+    updateSiteTask: (taskId: string, percent: number, opts: { stepsDone?: number; note?: string } = {}, by: PersonId): boolean => {
+      const f = firm();
+      const project = f.projects.find((p) => p.plan?.tasks.some((t) => t.id === taskId));
+      const task = project?.plan?.tasks.find((t) => t.id === taskId);
+      const value = Math.round(percent);
+      if (!project || !task || !(value >= 0 && value <= 100)) return false;
+      // Site work only, open (its instalment in), by the site team or the person it is given to.
+      if (task.track !== "engineering" || task.state === "locked") return false;
+      if (!project.team.engineers.includes(by) && task.assignee !== by && project.team.head !== by) return false;
+      if (f.drawingGate(project.id, task.templateId).gated) return false;
+      record({ kind: "site-task.progress", projectId: project.id, taskId, percent: value, stepsDone: opts.stepsDone, note: opts.note?.trim() || undefined, by });
+      return true;
+    },
+    /** Whether a site task may start now: false while it waits on drawings. */
+    canStartSiteTask: (projectId: ProjectId, templateId: string): boolean => !firm().drawingGate(projectId, templateId).gated,
+  };
+}
+
+export type DrawingWriters = ReturnType<typeof drawingWriters>;
+
+/** The tab's state and every writer: the client's, the staff `record`, the BD and architect ones, specs and pricing, and drawings. */
 export function useDemo() {
   const core = useCoreDemo();
-  return { ...core, ...deskWriters(core.record), ...pricingWriters(core.record) };
+  return { ...core, ...deskWriters(core.record), ...pricingWriters(core.record), ...drawingWriters(core.record) };
 }

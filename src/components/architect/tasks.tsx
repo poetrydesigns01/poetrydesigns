@@ -9,18 +9,24 @@ import { DropZone } from "@/components/register/drop-zone";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
+import { DrawingRow } from "@/components/drawings/drawing-kit";
+import { ScoreRing, scoreHref } from "@/components/score/score-kit";
 import { LogTime } from "@/components/tasks/log-time";
+import { DRAWING_HREF } from "@/lib/drawing-schedule";
+import type { DrawingView } from "@/lib/drawings";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import type { TaskView } from "@/lib/firm";
 import { WEEK, type PersonId } from "@/lib/firm-data";
 import { datePart, hours } from "@/lib/format";
 import { isOpen, taskChip, taskRank, useArchitect } from "./common";
-import { dayTime, Empty, IconChat, IconClock, IconUpload, Panel, rowBtn, Stat, Stats } from "./glass-ui";
+import { dayTime, Empty, IconArrow, IconChat, IconClock, IconUpload, Panel, rowBtn, Stat, Stats } from "./glass-ui";
 
-// The architect's own tasks as one table: what to hand in, by when, and where it stands.
-// A task is handed in from its row with its file; hours can still be logged from here.
+// The architect's tasks are drawings: each drawing they owe the site, by due date or by
+// project, uploaded in its row with the file. Below, what is with the engineer, and any older
+// studio task still open (handed in from its row). Hours are logged from here too.
 
-const COLS = "md:grid md:grid-cols-[minmax(0,1fr)_8.5rem_7.5rem_8rem]";
+/** Drawings due within this many days count as next. */
+const SOON_DAYS = 14;
 
 function HandIn({ task, person, onDone }: { task: TaskView; person: PersonId; onDone: () => void }) {
   const demo = useDemo();
@@ -80,29 +86,65 @@ function HandIn({ task, person, onDone }: { task: TaskView; person: PersonId; on
   );
 }
 
+type Group = { key: string; label: string; rows: DrawingView[] };
+
+/** By date: what is late or being corrected, the next two weeks, then later. */
+function byDate(rows: DrawingView[]): Group[] {
+  const now = rows.filter((d) => d.correcting || d.overdue);
+  const soon = rows.filter((d) => !now.includes(d) && d.daysToTarget <= SOON_DAYS);
+  const later = rows.filter((d) => !now.includes(d) && !soon.includes(d));
+  return [
+    { key: "now", label: "Late or to correct", rows: now },
+    { key: "soon", label: "Next two weeks", rows: soon },
+    { key: "later", label: "Later", rows: later },
+  ].filter((g) => g.rows.length > 0);
+}
+
+/** By project, in the order their first drawing falls due. */
+function byProject(rows: DrawingView[]): Group[] {
+  const groups: Group[] = [];
+  for (const d of rows) {
+    const g = groups.find((x) => x.key === d.projectId);
+    if (g) g.rows.push(d);
+    else groups.push({ key: d.projectId, label: d.projectName, rows: [d] });
+  }
+  return groups;
+}
+
 export function ArchitectTasks() {
   const firm = useFirm();
   const pause = usePause();
   const me = useArchitect();
   const [open, setOpen] = useState<string | null>(null);
   const [logging, setLogging] = useState(false);
+  const [order, setOrder] = useState<"date" | "project">("date");
+  const [showOther, setShowOther] = useState(false);
+  const inScope = (projectId: string) => me.scope === "all" || projectId === me.scope;
 
-  const mine = firm.tasks
-    .filter((t) => t.person === me.id && t.kind === "work" && (me.scope === "all" || t.projectId === me.scope))
+  // ---- Drawings: the architect's tasks ----
+  const drawings = firm.drawingTasksFor(me.id).filter((d) => inScope(d.projectId));
+  const withEngineer = firm
+    .drawingsBy(me.id)
+    // A drawing being corrected is a task above, not waiting on the engineer.
+    .filter((d) => inScope(d.projectId) && d.state === "uploaded" && !d.correcting)
+    .sort((a, b) => (a.uploadedAt ?? "").localeCompare(b.uploadedAt ?? ""));
+  const late = drawings.filter((d) => d.overdue || d.correcting).length;
+  const soon = drawings.filter((d) => !d.overdue && !d.correcting && d.daysToTarget <= SOON_DAYS).length;
+  const groups = order === "date" ? byDate(drawings) : byProject(drawings);
+  const tiles = [
+    late > 0 && <Stat key="late" label="Late or to correct" value={late} tone="late" />,
+    soon > 0 && <Stat key="soon" label="Next two weeks" value={soon} />,
+    withEngineer.length > 0 && <Stat key="sent" label="With engineer" value={withEngineer.length} />,
+  ].filter(Boolean);
+
+  // ---- Older studio tasks still open: handed in from their row ----
+  const other = firm.tasks
+    .filter((t) => t.person === me.id && t.kind === "work" && inScope(t.projectId))
     .filter((t) => t.status !== "accepted" || (t.acceptedAt && datePart(t.acceptedAt) >= WEEK.from))
     .sort((a, b) => taskRank(a) - taskRank(b) || (a.dueAt ?? "").localeCompare(b.dueAt ?? ""));
-  const openTasks = mine.filter(isOpen);
-  const late = openTasks.filter((t) => t.overdue).length;
-  const inReview = mine.filter((t) => t.status === "submitted").length;
+  const otherOpen = other.filter((t) => isOpen(t) || t.status === "submitted");
   const logged = firm.hoursThisWeek(me.id);
-  // The headline carries the open count; a tile shows only a number that adds to it, and
-  // the row stays hidden on a short list.
-  const tiles = [
-    late > 0 && <Stat key="late" label="Overdue" value={late} tone="late" />,
-    inReview > 0 && <Stat key="review" label="In review" value={inReview} />,
-    logged > 0 && <Stat key="hours" label="Hours this week" value={hours(logged)} />,
-  ].filter(Boolean);
-  const showStats = mine.length >= 3 && tiles.length > 0;
+  const score = firm.architectScore(me.id);
 
   const close = () => {
     if (pause.pending !== null) pause.cancel();
@@ -114,30 +156,60 @@ export function ArchitectTasks() {
       <StaffBoard
         place="Tasks"
         headline={
-          openTasks.length === 0 ? "No open tasks" : `${openTasks.length} open ${openTasks.length === 1 ? "task" : "tasks"}`
+          drawings.length === 0 ? "No drawings to upload" : `${drawings.length} ${drawings.length === 1 ? "drawing" : "drawings"} to upload`
         }
       />
       <div className="mt-6 grid gap-4 lg:mt-8">
-        {showStats && (
-          <Stats label="Your tasks" cols={tiles.length === 3 ? 3 : 2}>
+        {tiles.length > 1 && (
+          <Stats label="Your drawings" cols={tiles.length === 3 ? 3 : 2}>
             {tiles}
           </Stats>
         )}
 
+        <Link
+          href={scoreHref(me.id)}
+          className="glass grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 p-3 hover:bg-white/60"
+        >
+          <ScoreRing score={score} size="sm" />
+          <span className="grid min-w-0">
+            <span className="text-15 font-semibold text-ink">Your score</span>
+            <span className="truncate text-13 text-ink-soft">{`${score.bandWords} · speed ${score.speed}/60 · accuracy ${score.accuracy}/40`}</span>
+          </span>
+          <IconArrow />
+        </Link>
+
         <Panel
-          title="My tasks"
+          title="Drawings"
           aside={
-            <button
-              type="button"
-              className={rowBtn}
-              aria-expanded={logging}
-              onClick={() => {
-                if (logging && pause.pending !== null) pause.cancel();
-                setLogging(!logging);
-              }}
-            >
-              <IconClock /> {logging ? "Close" : "Log hours"}
-            </button>
+            <>
+              {drawings.length > 1 && (
+                <div role="group" aria-label="Order" className="glass-inner flex gap-1 rounded-full p-1">
+                  {(["date", "project"] as const).map((o) => (
+                    <button
+                      key={o}
+                      type="button"
+                      aria-pressed={order === o}
+                      onClick={() => setOrder(o)}
+                      className="inline-flex min-h-11 items-center rounded-full px-3.5 text-15 text-ink hover:bg-white/60 aria-pressed:bg-rosewood aria-pressed:font-semibold aria-pressed:text-lime"
+                    >
+                      {o === "date" ? "By date" : "By project"}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <button
+                type="button"
+                className={rowBtn}
+                aria-expanded={logging}
+                onClick={() => {
+                  if (logging && pause.pending !== null) pause.cancel();
+                  setLogging(!logging);
+                }}
+              >
+                <IconClock /> {logging ? "Close" : "Log hours"}
+                {!logging && logged > 0 && <span className="figure text-13 text-ink-soft">{hours(logged)}</span>}
+              </button>
+            </>
           }
         >
           {logging && (
@@ -145,43 +217,73 @@ export function ArchitectTasks() {
               <LogTime person={me.id} onDone={() => setLogging(false)} />
             </div>
           )}
-          <div aria-hidden="true" className={`lettering hidden gap-x-3 px-3 pb-1 text-ink-soft ${COLS}`}>
-            <span>Task</span>
-            <span>Due</span>
-            <span>Status</span>
-            <span className="w-28" />
-          </div>
-          {mine.length === 0 ? (
-            <Empty>No tasks</Empty>
+          {drawings.length === 0 ? (
+            <Empty>Nothing to upload</Empty>
           ) : (
+            <div className="grid gap-3">
+              {groups.map((g) => (
+                <section key={g.key} aria-label={g.label} className="grid gap-1">
+                  <h3 className="lettering px-1 text-ink-soft">{g.label}</h3>
+                  <ul className="grid grid-cols-1 gap-1">
+                    {g.rows.map((d) => (
+                      <DrawingRow
+                        key={d.id}
+                        d={d}
+                        me={me.id}
+                        showProject={order === "date"}
+                        href={DRAWING_HREF.drawing(d.projectId, d.id)}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          )}
+        </Panel>
+
+        {withEngineer.length > 0 && (
+          <Panel title="With engineer">
             <ul className="grid grid-cols-1 gap-1">
-              {mine.map((t) => {
-                const chip = taskChip(t);
-                const expanded = open === t.id;
-                return (
-                  <li key={t.id} className="glass-row px-3 py-2.5">
-                    <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 ${COLS} md:items-center`}>
-                      <div className="min-w-0 basis-full md:basis-auto">
-                        <p className="truncate text-15 font-semibold text-ink">{t.title}</p>
-                        <p className="-my-3 truncate py-3 text-13 text-ink-soft">
-                          <Link href={`/staff/projects/${t.projectId}`} className="link -my-3 inline-flex min-h-11 items-center">
-                            {t.projectName}
-                          </Link>{" "}
-                          · {t.deliverable}
-                        </p>
-                      </div>
-                      <span className="inline-flex items-center gap-1.5 text-13 text-ink">
-                        <IconClock className="text-ink-soft md:hidden" />
-                        {t.dueAt ? dayTime(t.dueAt) : "—"}
-                      </span>
-                      <span>
+              {withEngineer.map((d) => (
+                <DrawingRow key={d.id} d={d} me={me.id} showProject href={DRAWING_HREF.drawing(d.projectId, d.id)} />
+              ))}
+            </ul>
+          </Panel>
+        )}
+
+        {otherOpen.length > 0 && (
+          <section className="glass p-3 sm:p-4" aria-label="Other work">
+            <button
+              type="button"
+              aria-expanded={showOther}
+              onClick={() => setShowOther(!showOther)}
+              className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-1 text-left"
+            >
+              <span className="text-17 font-semibold text-ink">Other work</span>
+              <span className="glass-chip">{otherOpen.length}</span>
+            </button>
+            {showOther && (
+              <ul className="mt-2 grid grid-cols-1 gap-1">
+                {otherOpen.map((t) => {
+                  const chip = taskChip(t);
+                  const expanded = open === t.id;
+                  return (
+                    <li key={t.id} className="glass-row px-3 py-2.5">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                        <div className="min-w-0 flex-[1_1_12rem]">
+                          <p className="truncate text-15 font-semibold text-ink">{t.title}</p>
+                          <p className="truncate text-13 text-ink-soft">
+                            <Link href={`/staff/projects/${t.projectId}`} className="link">
+                              {t.projectName}
+                            </Link>
+                            {t.dueAt ? ` · ${dayTime(t.dueAt)}` : ""}
+                          </p>
+                        </div>
                         <StatusChip tone={chip.tone}>{chip.words}</StatusChip>
-                      </span>
-                      <span className="ml-auto flex justify-end md:ml-0">
                         {isOpen(t) && (
                           <button
                             type="button"
-                            className={rowBtn}
+                            className={`${rowBtn} ml-auto`}
                             aria-expanded={expanded}
                             onClick={() => (expanded ? close() : setOpen(t.id))}
                           >
@@ -192,21 +294,21 @@ export function ArchitectTasks() {
                             )}
                           </button>
                         )}
-                      </span>
-                    </div>
-                    {t.status === "revision" && t.note && (
-                      <p className="mt-2 flex items-start gap-1.5 text-15 text-ink">
-                        <IconChat className="mt-1 text-ink-soft" />
-                        <q>{t.note}</q>
-                      </p>
-                    )}
-                    {expanded && <HandIn task={t} person={me.id} onDone={() => setOpen(null)} />}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Panel>
+                      </div>
+                      {t.status === "revision" && t.note && (
+                        <p className="mt-2 flex items-start gap-1.5 text-15 text-ink">
+                          <IconChat className="mt-1 text-ink-soft" />
+                          <q>{t.note}</q>
+                        </p>
+                      )}
+                      {expanded && <HandIn task={t} person={me.id} onDone={() => setOpen(null)} />}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        )}
       </div>
     </>
   );

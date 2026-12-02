@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react";
 import { PaperSheet } from "@/components/register/paper-sheet";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
+import { ScoreDrawings, ScoreFigures, ScoreFormula } from "@/components/score/score-kit";
 import { AttentionList } from "@/components/shared/attention-list";
 import { NpsScore } from "@/components/shared/nps-score";
 import { replyWords } from "@/lib/desk";
@@ -19,7 +20,8 @@ import { KIND_WORDS, PERIOD_OPTIONS, ROLE_WORDS, SLOW_DAYS, daysWords, periodOf,
 // One person's appraisal for a period, on a sheet that prints alone: approvals handled with
 // the average and the worst wait, what is waiting on them now, then by role: client feedback
 // and engagement (business development, Project Heads), leads (business development), client
-// requests decided (architects) and tasks (juniors). Every approval they answered is listed.
+// requests decided (architects), the drawing score (architects) and tasks (juniors). Every
+// approval they answered is listed.
 
 function Figure({ label, value, sub, late = false }: { label: string; value: ReactNode; sub?: ReactNode; late?: boolean }) {
   return (
@@ -198,6 +200,16 @@ export function AppraisalReport({ person, initialPeriod }: { person: PersonId; i
                   />
                   <Figure label="Open" value={a.requests.open} />
                 </dl>
+              </Block>
+            )}
+
+            {me.role === "architect" && (
+              <Block title="Drawing score, to date">
+                <ScoreFigures person={person} />
+                <ScoreDrawings person={person} limit={6} links={false} />
+                <div className="no-print">
+                  <ScoreFormula />
+                </div>
               </Block>
             )}
 

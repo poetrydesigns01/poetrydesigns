@@ -36,6 +36,8 @@ import {
   type ProjectId,
 } from "./firm-data";
 import { addDays, datePart, daysBetween, inr } from "./format";
+import { DRAWING_HREF, DUE_SOON_DAYS, RECTIFY_DAYS } from "./drawing-schedule";
+import type { DrawingWaitRow } from "./drawings";
 import { PRICING_HREF } from "./pricing";
 import type { Tone } from "./portal";
 import {
@@ -406,6 +408,14 @@ export type DeskApi = {
   /** Junior architects ranked for a project, best fit first (seniors and the head left out). */
   suggestArchitects: (projectId: ProjectId) => ArchitectSuggestion[];
   thumbnail: (projectId: ProjectId) => ProjectThumbnail;
+  /**
+   * The Head Architect's "Waiting on you" in three columns: client requests the Project Head
+   * answers (their Today rows of kind "request"), engineer requests (flags to answer, revisions
+   * the site has not received) and team tasks (the team's drawings overdue or due within a
+   * week, and corrections). Every person gets the first column; the other two are the Head
+   * Architect's (empty for anyone else).
+   */
+  headWaiting: (person: PersonId) => { client: AttentionItem[]; engineer: DrawingWaitRow[]; team: DrawingWaitRow[] };
 };
 
 const CLIENT_IDS = new Set<PersonId>(["meera", "arjun"]);
@@ -863,9 +873,30 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
             if (d.status === "modify" && d.preparedBy === person)
               push(item({ id: `design:${p.id}:${d.id}`, kind: "design", what: `Revise ${d.title.toLowerCase()}`, detail: d.comment, projectId: p.id, since: d.decidedAt ?? TODAY, href: DESK_HREF.architectDesigns, action: "Upload", approval: false }));
       }
-      for (const d of core.siteDrawings)
-        if (d.status === "awaited" && d.by === person)
-          push(item({ id: `drawing:${d.id}`, kind: "drawing", what: `Send ${d.sheet}, ${d.title.toLowerCase()}`, projectId: d.projectId, since: addDays(d.neededBy, -7), due: d.neededBy, href: DESK_HREF.architectDesigns, action: "Send", approval: false }));
+      // Their drawings: corrections the Head Architect asked for, then drawings overdue or due within a week.
+      for (const d of core.drawingTasksFor(person)) {
+        const flag = d.openFlag;
+        if (d.correcting && flag) {
+          const asked = flag.answer?.at ?? flag.at;
+          push(item({ id: `drawing-fix:${flag.id}`, kind: "drawing", what: `Correct ${d.sheet}`, detail: flag.answer?.note ?? flag.note, projectId: d.projectId, since: asked, due: addDays(datePart(asked), RECTIFY_DAYS), href: DRAWING_HREF.drawing(d.projectId, d.id), action: "Upload", approval: false }));
+        } else if (d.overdue || d.dueSoon)
+          push(item({ id: `drawing:${d.id}`, kind: "drawing", what: `Upload ${d.sheet}`, detail: d.title, projectId: d.projectId, since: d.overdue ? d.target : addDays(d.target, -DUE_SOON_DAYS), due: d.target, href: DRAWING_HREF.drawing(d.projectId, d.id), action: "Upload", approval: false }));
+      }
+      // A project with no site engineer: its Project Head receives the drawings in the app.
+      for (const d of core.drawings)
+        if (d.state === "uploaded" && core.canReceiveDrawing(d.id, person) && projectOf(d.projectId)?.phase !== "handed-over")
+          push(item({ id: `drawing-receive:${d.id}:${d.rev}`, kind: "drawing", what: `Receive ${d.sheet} rev ${d.rev}`, detail: "No site engineer", projectId: d.projectId, since: d.uploadedAt ?? TODAY, href: DRAWING_HREF.drawing(d.projectId, d.id), action: "Receive", approval: false }));
+      // The Head Architect answers engineers' flags.
+      if (core.isHeadArchitect(person))
+        for (const f of core.drawingFlags)
+          if (f.state === "with-head")
+            push(item({ id: `drawing-flag:${f.id}`, kind: "drawing", what: `${f.kindWords} on ${f.sheet}`, detail: f.note, projectId: f.projectId, since: f.at, href: DRAWING_HREF.drawing(f.projectId, f.drawingId), action: "Answer", approval: true }));
+    }
+
+    if (me.role === "site") {
+      // Revisions uploaded for their projects, to receive in the app before the work they open.
+      for (const d of core.siteDrawingsFor(person).toReceive)
+        push(item({ id: `drawing-receive:${d.id}:${d.rev}`, kind: "drawing", what: `Receive ${d.sheet} rev ${d.rev}`, detail: d.title, projectId: d.projectId, since: d.uploadedAt ?? TODAY, href: DRAWING_HREF.siteProject(d.projectId), action: "Receive", approval: false }));
     }
 
     if (me.role === "architect" || me.role === "site") {
@@ -1000,6 +1031,11 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
           worst = Math.max(worst, ...late.map((t) => t.daysLate));
           reasons.push({ kind: "late", words: late.length === 1 ? "1 task late" : `${late.length} tasks late`, tone: "late" });
         }
+        const drawingsLate = core.drawings.filter((d) => d.projectId === p.id && (d.overdue || d.correcting));
+        if (drawingsLate.length > 0) {
+          worst = Math.max(worst, ...drawingsLate.map((d) => d.daysLate));
+          reasons.push({ kind: "late", words: drawingsLate.length === 1 ? "1 drawing late" : `${drawingsLate.length} drawings late`, tone: "late" });
+        }
         const overdue = core.payments(p.id).filter((s) => s.overdueDays > 0);
         for (const s of overdue) {
           worst = Math.max(worst, s.overdueDays);
@@ -1111,5 +1147,13 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
     architectStrengths,
     suggestArchitects,
     thumbnail,
+    headWaiting: (person) => {
+      const head = core.isHeadArchitect(person);
+      return {
+        client: attentionFor(person).filter((x) => x.kind === "request"),
+        engineer: head ? core.engineerRequests : [],
+        team: head ? core.teamDrawingTasks : [],
+      };
+    },
   };
 }

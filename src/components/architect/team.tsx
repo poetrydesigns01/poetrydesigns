@@ -9,6 +9,7 @@ import { fitFacts } from "@/components/project/team";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
+import { ScoreCard, ScoreDrawings, ScoreRow, scoreHref } from "@/components/score/score-kit";
 import { useFirm } from "@/lib/demo-store";
 import type { TaskView } from "@/lib/firm";
 import { performance, WEEK, type PersonId } from "@/lib/firm-data";
@@ -21,8 +22,10 @@ import { ReviewPanel } from "./review-panel";
 
 // A senior architect's team, to watch each person: assign a task, the juniors' tasks as one
 // table with reviews answered in their rows, how each junior has done over 90 days and where
-// they are strong, and the projects this head runs. Juniors are put on a project, or invited,
-// from that project's Team tab.
+// they are strong, the drawing scores (the Head Architect sees every architect with a green
+// status or a flag; another senior their own), and the projects this head runs. A junior's
+// Team is their own drawing score. Juniors are put on a project, or invited, from that
+// project's Team tab.
 
 const KIND_WORDS = { "city-villa": "city villa", farmhouse: "farmhouse", eco: "eco home", "cement-blocks": "block home" } as const;
 
@@ -36,18 +39,37 @@ export function ArchitectTeam() {
   const [review, setReview] = useState<string | null>(null);
   const [who, setWho] = useState<PersonId | "all">("all");
 
+  // A junior's Team is their own drawing score.
   if (!me.senior) {
     return (
       <>
-        <StaffBoard place="Team" headline="For senior architects" chip={false} />
-        <div className="glass mt-6 p-4">
-          <Link href="/staff/architect" className="btn btn-glass min-h-11 gap-1.5 px-4 text-15">
-            Today <IconArrow />
-          </Link>
+        <StaffBoard place="Team" headline="Your score" chip={false} />
+        <div className="mt-6 grid gap-4 lg:mt-8">
+          <ScoreCard
+            person={me.id}
+            aside={
+              <Link href={scoreHref(me.id)} className="btn btn-glass min-h-11 gap-1.5 px-4 text-15">
+                Details <IconArrow />
+              </Link>
+            }
+          />
+          <Panel title="Drawings counted">
+            <ScoreDrawings person={me.id} limit={5} />
+          </Panel>
         </div>
       </>
     );
   }
+
+  // The Head Architect sees every architect's score and status; another senior their own.
+  const head = firm.isHeadArchitect(me.id);
+  const scoreRows = head
+    ? [
+        { personId: me.id, status: undefined, reasons: [] as string[] },
+        ...firm.architectStatus.map((s) => ({ personId: s.personId, status: s.status, reasons: s.reasons })),
+      ]
+    : [{ personId: me.id, status: undefined, reasons: [] as string[] }];
+  const flagged = firm.architectStatus.filter((s) => s.status === "flag").length;
 
   const juniors = juniorsOf(firm, me.id);
   const strengthWords = (person: PersonId) => {
@@ -179,6 +201,27 @@ export function ArchitectTeam() {
               })}
             </ul>
           )}
+        </Panel>
+
+        <Panel
+          title={head ? "Drawing scores" : "Your drawing score"}
+          aside={
+            head ? (
+              flagged > 0 ? (
+                <StatusChip tone="late">{`${flagged} flagged`}</StatusChip>
+              ) : (
+                <StatusChip tone="done">All on track</StatusChip>
+              )
+            ) : undefined
+          }
+        >
+          <ul className="grid grid-cols-1 gap-1 lg:grid-cols-2">
+            {scoreRows.map((r) => (
+              <li key={r.personId} className="min-w-0">
+                <ScoreRow person={r.personId} status={r.status} reasons={r.reasons} href={scoreHref(r.personId)} />
+              </li>
+            ))}
+          </ul>
         </Panel>
 
         <div className="grid items-start gap-4 min-[1200px]:grid-cols-2">

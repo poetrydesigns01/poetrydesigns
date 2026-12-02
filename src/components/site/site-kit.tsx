@@ -409,9 +409,13 @@ export function labourSummary(task: SiteTaskView): Summary | null {
 }
 
 export function drawingSummary(task: SiteTaskView): Summary | null {
+  // A task not started that waits on drawings (its own or earlier work's) cannot start.
+  if (task.gated) return { words: task.gate.words, tone: "late" };
+  if (task.gate.toReceive.length > 0) return { words: `${task.gate.toReceive[0].sheet} to receive`, tone: "waiting" };
   if (task.drawings.length === 0) return null;
   const late = task.drawings.filter((d) => d.status === "awaited" && d.daysLate > 0);
   if (late.length > 0) return { words: `${late[0].sheet} ${late[0].daysLate} d late`, tone: "late" };
+  if (task.drawings.some((d) => d.state === "uploaded")) return { words: "To receive", tone: "waiting" };
   if (task.drawings.some((d) => d.status === "awaited")) return { words: "Awaited", tone: "waiting" };
   return { words: "Received", tone: "done" };
 }

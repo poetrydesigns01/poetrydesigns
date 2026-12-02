@@ -13,6 +13,7 @@ import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { daysBetween, datePart, formatShortDate } from "@/lib/format";
 import type { SiteMilestoneView, SiteStageView, SiteTaskView, Tone } from "@/lib/portal";
 import { Icon, PanelHead, ProgressBar, dateSpan, requestHref, type IconName } from "./site-kit";
+import { gateLine } from "./drawings";
 
 // The milestone pieces the site screens share, all read from the project's plan: the
 // meter for the board, the lock while a milestone's instalment is not in, the next
@@ -84,13 +85,14 @@ function NextRow({ task, person }: { task: SiteTaskView; person: PersonId }) {
   return (
     <li className="glass-row flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2.5">
       <span className="flex min-w-0 flex-1 basis-40 items-center gap-2.5">
-        <Icon name={task.locked ? "lock" : "calendar"} className="size-4.5 shrink-0 text-ink-soft" />
+        <Icon name={task.locked || task.gated ? "lock" : "calendar"} className="size-4.5 shrink-0 text-ink-soft" />
         <span className="grid min-w-0 gap-0.5">
           <span className="truncate text-15 text-ink">{task.title}</span>
           <span className="text-13 text-ink-soft">
             {task.assignee === person ? "You" : task.assigneeName.split(" ")[0] || "Site"}
             {task.workOrders.length > 0 && ` · ${task.workOrders.length} crew`}
           </span>
+          {task.gated && <span className="text-13 text-ink-soft">{gateLine(task.gate)}</span>}
         </span>
       </span>
       {first ? (
@@ -207,7 +209,8 @@ export function awaitedFor(firm: Firm, projectId: ProjectId): AwaitedItem[] {
       };
     });
   const drawings: AwaitedItem[] = firm.siteDrawings
-    .filter((d) => d.projectId === projectId && d.status === "awaited")
+    // Uploaded ones wait for his Received, in the Drawings panel.
+    .filter((d) => d.projectId === projectId && d.status === "awaited" && d.state !== "uploaded")
     .map((d) => ({
       key: d.id,
       icon: "sheet" as const,
@@ -215,7 +218,10 @@ export function awaitedFor(firm: Firm, projectId: ProjectId): AwaitedItem[] {
       title: d.title,
       who: d.byName.split(" ")[0],
       need: d.neededBy,
-      chip: d.daysLate > 0 ? { words: `${d.daysLate} d late`, tone: "late" as const } : { words: "Awaited", tone: "waiting" as const },
+      chip:
+        d.daysLate > 0
+          ? { words: `${d.daysLate} d late`, tone: "late" as const }
+          : { words: d.correcting ? "Being corrected" : "Awaited", tone: d.correcting ? ("late" as const) : ("waiting" as const) },
       daysLate: d.daysLate,
     }));
   const rank = (a: AwaitedItem) => (a.daysLate > 0 ? 0 : a.chip.tone === "locked" ? 2 : 1);

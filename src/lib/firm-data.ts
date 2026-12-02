@@ -14,6 +14,7 @@ import {
 import type { StoreyGroup } from "./projection";
 import type { DeskEventBody } from "./bd-data";
 import type { DraftSpecChange, PricingEventBody } from "./pricing-data";
+import type { DrawingEventBody } from "./drawing-data";
 import type { SpecId } from "./spec-sheets";
 import { projectCode, type PlanSeed } from "./workflow-plan";
 import { milestoneStage, WORKFLOW_TEMPLATE } from "./workflow-template";
@@ -2388,7 +2389,7 @@ export type EventBody =
       note?: string;
     }
   | { kind: "work-order.booked"; projectId: ProjectId; workOrderId: string; crew?: string }
-  /** The architect sends a drawing a site task is waiting for. */
+  /** Older screens' "sent to site": read as an upload (drawing.uploaded); the engineer still receives it in the app. */
   | { kind: "drawing.sent"; projectId: ProjectId; drawingId: string; file?: string }
   // ---- Project plans (workflow-plan.ts) ----
   /** The admin generated (or re-generated) a project's plan from the workflow template. */
@@ -2398,7 +2399,9 @@ export type EventBody =
   // ---- Prospects, client requests and fees, client feedback, architects on a project, pictures (bd-data.ts) ----
   | DeskEventBody
   // ---- Spec sheets and revised pricing (pricing-data.ts) ----
-  | PricingEventBody;
+  | PricingEventBody
+  // ---- Drawings: uploads, receipts, flags and the admin's lists (drawing-data.ts) ----
+  | DrawingEventBody;
 
 /** One entry in the record. `id` is "e1", "e2", ... in order; `at` comes from stampNow(). */
 export type FirmEvent = EventBody & { id: string; at: string; by: PersonId };

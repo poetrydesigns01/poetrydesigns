@@ -36,10 +36,12 @@ import {
   type ProjectId,
   type Receipt,
 } from "./firm-data";
-import { seedDesignItems, seedDrawings, siteTaskTitle as planSiteTaskTitle } from "./portal-data";
+import { seedDesignItems, siteTaskTitle as planSiteTaskTitle } from "./portal-data";
 import { fallsInMilestone, instalmentOf, workflowTask } from "./workflow-template";
 import { deskLogWords } from "./desk-log";
 import { pricingLogWords } from "./pricing-log";
+import { drawingLogWords } from "./drawing-log";
+import { drawingWords } from "./drawings";
 import { hoursBoughtInTab } from "./fees";
 import {
   addDays,
@@ -597,14 +599,12 @@ export function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | nu
         projectId: event.projectId,
         action: `Booked work order ${event.workOrderId}${event.crew ? ` with ${event.crew}` : ""}.`,
       };
-    case "drawing.sent": {
-      const drawing = seedDrawings.find((d) => d.id === event.drawingId);
+    case "drawing.sent":
       return {
         ...base,
         projectId: event.projectId,
-        action: `Sent drawing ${drawing ? `${drawing.sheet}, ${lowerFirst(drawing.title)}` : event.drawingId} to site.`,
+        action: `Uploaded drawing ${drawingWords(event.drawingId, events)} for site.`,
       };
-    }
     case "plan.generated":
       return {
         ...base,
@@ -620,7 +620,8 @@ export function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | nu
       };
     default: {
       // Prospects, client requests and fees, feedback, architects on a project, pictures; specs and revised pricing.
-      const words = deskLogWords(event, events, projectName, name) ?? pricingLogWords(event, projectName);
+      const words =
+        deskLogWords(event, events, projectName, name) ?? pricingLogWords(event, projectName) ?? drawingLogWords(event, events, projectName, name);
       return words ? { ...base, ...words } : null;
     }
   }

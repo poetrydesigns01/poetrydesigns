@@ -103,6 +103,8 @@ import { deriveClientRequests, deskEvents, hoursBoughtInTab } from "./fees";
 import { deriveProspects, draftStep1Of } from "./prospects";
 import { contractValue as contractOf, perimeterFromArea, type Priced } from "./estimate";
 import { derivePricing, PRICING_HREF, type PricingApi } from "./pricing";
+import { deriveDrawings, type DrawingsApi } from "./drawings";
+import { REGISTER_PLAN_TASKS } from "./drawing-schedule";
 import { PROJECT_SPECS } from "./pricing-data";
 import { SPEC_FOR_CATEGORY, type SpecId } from "./spec-sheets";
 
@@ -483,7 +485,7 @@ export type FirmCore = {
   siteStage: (id: ProjectId) => SiteStageView | null;
   /** Labour and services for site tasks, every project. */
   workOrders: WorkOrderView[];
-  /** Architect drawings site tasks need, every project. */
+  /** Drawings of building projects that are received or due within three weeks (drawings.ts). */
   siteDrawings: TaskDrawingView[];
   nextWorkOrderNo: string;
 
@@ -494,7 +496,8 @@ export type FirmCore = {
   plan: (id: ProjectId) => PlanView | null;
   /** Every plan task given to a person, open ones first, across projects. */
   planTasksFor: (person: PersonId) => PlanView["tasks"];
-} & PricingApi;
+} & PricingApi &
+  DrawingsApi;
 
 /** Everything the staff screens read: the registers, and the BD and architect refinement from desk.ts. */
 export type Firm = FirmCore & DeskApi;
@@ -2613,6 +2616,10 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
 
   const allNumbers = (prefix: string, list: string[]) => list.filter((no) => no.startsWith(prefix));
 
+  // ---- Drawings: each project's register from its type's list, uploads and receipts in the
+  // app, engineers' flags and the gate that holds site work until its drawings are received ----
+  const drawingsApi = deriveDrawings({ events, projects: projectViews, people });
+
   // ---- The redesigned portal: payments, timeline, design stages, chat and site tasks ----
   const portal = derivePortal({
     events,
@@ -2624,6 +2631,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     posts,
     changes: projection.changes,
     plans: planViews,
+    drawings: drawingsApi,
   });
   const lastRead = (id: ProjectId, side: "client" | "team") =>
     [
@@ -2695,17 +2703,18 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     },
     siteStage: (id) => portal.sites.get(id) ?? null,
     workOrders: portal.workOrders,
-    siteDrawings: portal.drawings,
     nextWorkOrderNo: portal.nextWorkOrderNo,
     workflow: WORKFLOW_TEMPLATE,
     plan: (id) => planViews.get(id) ?? null,
     planTasksFor: (person) => {
       const order = { "in-progress": 0, "not-started": 1, locked: 2, done: 3 } as const;
       return [...planViews.values()]
-        .flatMap((plan) => plan.tasks.filter((t) => t.assignee === person))
+        // The register's drawings stand for the design track's drawing tasks (drawingTasksFor).
+        .flatMap((plan) => plan.tasks.filter((t) => t.assignee === person && !REGISTER_PLAN_TASKS.has(t.templateId)))
         .sort((a, b) => order[a.state] - order[b.state] || a.plannedStart.localeCompare(b.plannedStart));
     },
     ...pricing.api,
+    ...drawingsApi,
   };
   return { ...core, ...deriveDesk(core, events) };
 }

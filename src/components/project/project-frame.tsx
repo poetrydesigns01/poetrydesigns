@@ -30,6 +30,7 @@ const TABS: Tab[] = [
   { label: "Programme", path: "/programme" },
   { label: "Updates", path: "/updates" },
   { label: "Designs", path: "/designs" },
+  { label: "Drawings", path: "/drawings" },
   { label: "Materials", path: "/materials" },
   { label: "Estimate", path: "/estimate" },
   { label: "Revised pricing", path: "/pricing", pricing: true },

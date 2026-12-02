@@ -11,7 +11,6 @@ import {
   PAYMENT_DAYS,
   REQUEST_LEAD_DAYS,
   seedDesignItems,
-  seedDrawings,
   seedSiteTasks,
   seedThreadReads,
   seedWorkOrders,
@@ -23,6 +22,7 @@ import {
   type DesignStage,
   type WorkOrderStatus,
 } from "./portal-data";
+import type { DrawingGate, DrawingsApi, DrawingView } from "./drawings";
 import type { ProjectedChange } from "./projection";
 import {
   constructionWeekOf,
@@ -382,22 +382,11 @@ export type WorkOrderView = {
   by: PersonId;
 };
 
-export type TaskDrawingView = {
-  id: string;
-  projectId: ProjectId;
-  sheet: string;
-  title: string;
-  by: PersonId;
-  byName: string;
-  neededBy: string;
-  status: "received" | "awaited";
-  receivedAt?: string;
-  /** Days past neededBy while awaited. */
-  daysLate: number;
-  tone: Tone;
-  /** The tasks that need it. */
-  taskIds: string[];
-};
+/**
+ * A drawing a site task needs: the project's drawing register (drawings.ts). `neededBy` is the
+ * target, `status` "received" once the engineer received the latest revision in the app.
+ */
+export type TaskDrawingView = DrawingView;
 
 export type TaskBlocker = { kind: "drawing" | "material" | "client" | "payment"; label: string; days: number };
 
@@ -429,7 +418,12 @@ export type SiteTaskView = {
   waitingForClient: boolean;
   materials: TaskMaterialView[];
   workOrders: WorkOrderView[];
+  /** The drawings needed before this task itself (the gate also counts those of earlier work). */
   drawings: TaskDrawingView[];
+  /** Whether it may start: every drawing it needs uploaded and received in the app. Clear for a design task. */
+  gate: DrawingGate;
+  /** Not started and waiting on drawings: it cannot start (gate.gated). */
+  gated: boolean;
   blockers: TaskBlocker[];
   lastUpdate?: { at: string; by: PersonId; note?: string };
 };
@@ -452,6 +446,10 @@ export type SiteMilestoneView = {
   percent: number;
   /** Design and engineering tasks of the milestone, from the workflow. */
   tasks: SiteTaskView[];
+  /** No site work begun and its first site task waits on drawings: the milestone cannot start. */
+  gated: boolean;
+  /** The first site task's gate (its missing drawings), or null when the milestone has no site work. */
+  gate: DrawingGate | null;
 };
 
 export type SiteStageView = SiteMilestoneView & {
@@ -539,6 +537,8 @@ export type PortalInput = {
   changes: ProjectedChange[];
   /** Each project's plan as it stands. */
   plans: Map<ProjectId, PlanView>;
+  /** The drawing register and its gate (drawings.ts). */
+  drawings: Pick<DrawingsApi, "drawings" | "drawingGate" | "siteDrawings">;
 };
 
 export type Portal = {
@@ -1000,24 +1000,17 @@ export function derivePortal(input: PortalInput): Portal {
 
   // ---- Site tasks ----
   const requestByNo = (no: string) => requests.find((r) => r.no === no);
-  const drawingViews: TaskDrawingView[] = seedDrawings.map((d) => {
-    const sent = of("drawing.sent").find((e) => e.projectId === d.projectId && e.drawingId === d.id);
-    const receivedAt = d.receivedAt ?? sent?.at;
-    const daysLate = receivedAt ? 0 : Math.max(0, daysBetween(d.neededBy, TODAY));
-    return {
-      id: d.id,
-      projectId: d.projectId,
-      sheet: d.sheet,
-      title: d.title,
-      by: d.by,
-      byName: nameOf(d.by),
-      neededBy: d.neededBy,
-      status: receivedAt ? "received" : "awaited",
-      receivedAt,
-      daysLate,
-      tone: receivedAt ? "done" : daysLate > 0 ? "late" : "waiting",
-      taskIds: seedSiteTasks.filter((t) => t.drawings.includes(d.id)).map((t) => t.id),
-    };
+  const drawingViews: TaskDrawingView[] = input.drawings.siteDrawings;
+  const clearGate = (projectId: ProjectId, templateId: string, started: boolean): DrawingGate => ({
+    taskId: `${projectId}-${templateId}`,
+    projectId,
+    templateId,
+    started,
+    gated: false,
+    missing: [],
+    toReceive: [],
+    words: "",
+    note: "",
   });
 
   const WORK_WORDS: Record<WorkOrderStatus, string> = {
@@ -1127,16 +1120,25 @@ export function derivePortal(input: PortalInput): Portal {
       });
     const materials = [...linked, ...planned];
     const mineWork = workOrders.filter((w) => w.taskId === task.id);
-    const drawings = drawingViews.filter((d) => seed?.drawings.includes(d.id));
+    const drawings = input.drawings.drawings.filter((d) => d.projectId === p.id && d.before === task.templateId);
+    const gate =
+      task.track === "engineering"
+        ? input.drawings.drawingGate(p.id, task.templateId)
+        : clearGate(p.id, task.templateId, task.state === "done" || task.state === "in-progress");
     const update = progressOf(task.id);
     const waitingForClient = !!design && design.status !== "approved";
     const blockers: TaskBlocker[] = [
       ...(waitingForClient && design && design.status !== "not-uploaded"
         ? [{ kind: "client" as const, label: `${design.title} with the client`, days: 0 }]
         : []),
-      ...drawings
-        .filter((d) => d.status === "awaited" && d.daysLate > 0)
-        .map((d) => ({ kind: "drawing" as const, label: `${d.sheet} late`, days: d.daysLate })),
+      // Drawings it waits on (not uploaded, not received in the app, being corrected), then
+      // revisions uploaded after work began that the site has not received.
+      ...gate.missing.map((m) => ({
+        kind: "drawing" as const,
+        label: `${m.sheet} ${m.why === "not-uploaded" ? "not uploaded" : m.why === "not-received" ? "not received" : "being corrected"}`,
+        days: m.daysLate,
+      })),
+      ...gate.toReceive.map((d) => ({ kind: "drawing" as const, label: `${d.sheet} rev ${d.rev} to receive`, days: 0 })),
       ...materials
         .filter((m) =>
           m.status === "to-request" ? m.daysToRequest < 0 : m.status !== "delivered" && daysBetween(m.neededBy, TODAY) > 0,
@@ -1170,6 +1172,8 @@ export function derivePortal(input: PortalInput): Portal {
       materials,
       workOrders: mineWork,
       drawings,
+      gate,
+      gated: gate.gated,
       blockers,
       lastUpdate: update ? { at: update.at, by: update.by, note: update.note } : undefined,
     };
@@ -1186,6 +1190,9 @@ export function derivePortal(input: PortalInput): Portal {
         .filter((t) => t.track === "engineering" || t.track === "design")
         .map((t) => siteTaskOf(p, t, items.find((i) => i.id === t.templateId)));
       const stageInfo = milestoneStage(n);
+      const site = tasks.filter((t) => t.track === "engineering");
+      const begun = site.some((t) => t.state !== "not-started");
+      const firstGate = site[0]?.gate ?? null;
       return {
         projectId: p.id,
         n,
@@ -1197,6 +1204,8 @@ export function derivePortal(input: PortalInput): Portal {
         blockedBy: stage.locked ? n : null,
         percent: tasks.length > 0 ? Math.round(sum(tasks.map((t) => t.percent)) / tasks.length) : 0,
         tasks,
+        gated: !begun && !!firstGate?.gated,
+        gate: firstGate,
       };
     };
     const current = plan.stages.find((s) => s.milestone === plan.currentMilestone);

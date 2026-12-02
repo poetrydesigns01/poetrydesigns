@@ -6,28 +6,35 @@
 import Link from "next/link";
 import { ClientRequests } from "@/components/project/requests";
 import { projectsFor } from "@/components/register/project-switch";
-import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
 import { AttentionList } from "@/components/shared/attention-list";
 import { ProjectTile } from "@/components/shared/project-tile";
 import { TODAY } from "@/lib/demo-data";
+import { DRAWING_HREF } from "@/lib/drawing-schedule";
 import { useDemo, useFirm } from "@/lib/demo-store";
-import type { PersonId, ProjectId } from "@/lib/firm-data";
+import type { ProjectId } from "@/lib/firm-data";
 import type { DesignItemView, TaskDrawingView, Tone } from "@/lib/portal";
 import { addDays, datePart, dayCount, daysBetween, inrDelta } from "@/lib/format";
 import { todayItems } from "@/lib/today-count";
 import { useArchitect } from "./common";
 import { changeTone } from "./design-bits";
 import { DESIGNS_HREF, isDesignTrack, itemChip } from "./designs";
-import { day, dayTime, Empty, IconArrow, IconEye, IconSend, IconUpload, Panel, rowBtn, Stat, Stats } from "./glass-ui";
+import { day, dayTime, Empty, IconArrow, IconEye, IconUpload, Panel, rowBtn, Stat, Stats } from "./glass-ui";
+import { DrawingsByProject, HeadWaiting, TeamStatus } from "./head-desk";
 import { dueNow, planChip, weeksLabel } from "./plan-bits";
 import { ProjectRow } from "./project-row";
 
 // The studio's Today: everything waiting on the architect, urgent first with how long each
 // has waited; the client requests a Project Head answers; the projects that need a look; the
 // design tasks the plan puts in this week; the drawings the site waits for; what the client
-// has viewed and decided; the changes recommended; and every project as a picture.
+// has viewed and decided; the changes recommended; and every project as a picture, which
+// opens on its drawings. The Head Architect's Today splits "Waiting on you" into client
+// requests, engineer requests and team tasks, adds each project's missing or late drawings
+// and the team's status, in place of the request panel and his own drawing list.
+
+/** "This week" shows this many design tasks; the rest are on the design track. */
+const WEEK_ROWS = 6;
 
 /** Days until a drawing is needed, or how late it is. */
 function drawingChip(d: TaskDrawingView): { tone: Tone; words: string } {
@@ -40,8 +47,8 @@ function drawingChip(d: TaskDrawingView): { tone: Tone; words: string } {
 export function ArchitectDesk() {
   const firm = useFirm();
   const demo = useDemo();
-  const pause = usePause();
   const me = useArchitect();
+  const isHead = firm.isHeadArchitect(me.id);
 
   const inScope = (id: ProjectId) => me.scope === "all" || me.scope === id;
   const projects = projectsFor("architect", me.id, firm).filter((p) => inScope(p.id));
@@ -63,8 +70,16 @@ export function ArchitectDesk() {
   const toDecide = requests.filter((r) => r.waitingOn === "head").length;
 
   // ---- The site's drawings this architect owes ----
-  const drawings = firm.siteDrawings
-    .filter((d) => inScope(d.projectId) && d.status === "awaited" && (d.by === me.id || headedIds.has(d.projectId)))
+  // Not uploaded (or being corrected), due within three weeks or late.
+  const drawings = firm.drawings
+    .filter(
+      (d) =>
+        inScope(d.projectId) &&
+        projects.some((p) => p.id === d.projectId) &&
+        (d.state === "pending" || d.correcting) &&
+        d.daysToTarget <= 21 &&
+        (d.by === me.id || headedIds.has(d.projectId)),
+    )
     .sort((a, b) => b.daysLate - a.daysLate || a.neededBy.localeCompare(b.neededBy));
   const lateDrawings = drawings.filter((d) => d.daysLate > 0).length;
 
@@ -102,16 +117,10 @@ export function ArchitectDesk() {
   const timeline = me.scope !== "all" ? firm.timeline(me.scope) : firm.timeline("iyer");
   const recommendAt = headed.find((p) => p.phase === "building" || p.phase === "in-design") ?? headed[0];
 
-  const markSent = (d: TaskDrawingView, origin: HTMLElement) => {
-    if (pause.pending !== null) return;
-    const { record } = demo;
-    const by: PersonId = me.id;
-    pause.start({
-      what: `${d.sheet} sent to site`,
-      origin,
-      commit: () => record({ kind: "drawing.sent", projectId: d.projectId, drawingId: d.id, file: `${d.sheet}.pdf`, by }),
-    });
-  };
+  // ---- The Head Architect: drawings late across the live projects ----
+  const summary = firm.drawingSummary.filter((s) => inScope(s.projectId));
+  const lateAll = summary.reduce((n, s) => n + s.overdue.length, 0);
+  const flaggedAll = summary.reduce((n, s) => n + s.flagged.length, 0);
 
   const headline =
     attention.length === 0
@@ -139,32 +148,55 @@ export function ArchitectDesk() {
               href="/staff/architect/tasks"
             />
           )}
-          <Stat
-            label="Drawings due"
-            value={drawings.length}
-            note={lateDrawings > 0 ? <StatusChip tone="late">{`${lateDrawings} late`}</StatusChip> : undefined}
-          />
+          {isHead ? (
+            <Stat
+              label="Drawings late"
+              value={lateAll}
+              tone={lateAll > 0 ? "late" : undefined}
+              note={flaggedAll > 0 ? <StatusChip tone="late">{`${flaggedAll} flagged`}</StatusChip> : undefined}
+            />
+          ) : (
+            <Stat
+              label="Drawings due"
+              value={drawings.length}
+              href={DRAWING_HREF.architect}
+              note={lateDrawings > 0 ? <StatusChip tone="late">{`${lateDrawings} late`}</StatusChip> : undefined}
+            />
+          )}
         </Stats>
+
+        {isHead && (
+          <>
+            <HeadWaiting person={me.id} attention={attention} />
+            <TeamStatus />
+          </>
+        )}
 
         <div className="grid items-start gap-4 min-[1200px]:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
           <div className="grid min-w-0 gap-4">
-            <section aria-labelledby="desk-waiting" className="grid gap-2">
-              <h2 id="desk-waiting" className="flex items-center gap-2 px-1 text-17 font-semibold text-ink">
-                Waiting on you
-                {urgent > 0 && <StatusChip tone="late">{`${urgent} urgent`}</StatusChip>}
-              </h2>
-              <AttentionList items={attention} label="Waiting on you" empty="Nothing waiting" />
-            </section>
+            {isHead ? (
+              <DrawingsByProject />
+            ) : (
+              <>
+                <section aria-labelledby="desk-waiting" className="grid gap-2">
+                  <h2 id="desk-waiting" className="flex items-center gap-2 px-1 text-17 font-semibold text-ink">
+                    Waiting on you
+                    {urgent > 0 && <StatusChip tone="late">{`${urgent} urgent`}</StatusChip>}
+                  </h2>
+                  <AttentionList items={attention} label="Waiting on you" empty="Nothing waiting" />
+                </section>
 
-            {(headed.length > 0 || requests.length > 0) && (
-              <ClientRequests id="requests" title="Client requests" requests={recentRequests} showProject empty="None open" />
+                {(headed.length > 0 || requests.length > 0) && (
+                  <ClientRequests id="requests" title="Client requests" requests={recentRequests} showProject empty="None open" />
+                )}
+              </>
             )}
 
             <Panel
               title="This week"
               aside={
                 <Link href={DESIGNS_HREF} className={rowBtn}>
-                  Track <IconArrow />
+                  {week.length > WEEK_ROWS ? `${week.length - WEEK_ROWS} more` : "Track"} <IconArrow />
                 </Link>
               }
             >
@@ -172,7 +204,7 @@ export function ArchitectDesk() {
                 <Empty>Nothing due</Empty>
               ) : (
                 <ul className="grid grid-cols-1 gap-1">
-                  {week.map(({ t, plan }) => {
+                  {week.slice(0, WEEK_ROWS).map(({ t, plan }) => {
                     const item = itemOf(t.projectId, t.templateId);
                     const chip = item ? itemChip(item, plan, t) : planChip(plan, t);
                     const who = t.assignee && t.assignee !== me.id ? firm.person(t.assignee)?.first : null;
@@ -227,7 +259,15 @@ export function ArchitectDesk() {
               )}
             </Panel>
 
-            <Panel title="Drawings for site">
+            {!isHead && (
+            <Panel
+              title="Drawings for site"
+              aside={
+                <Link href={DRAWING_HREF.architect} className={rowBtn}>
+                  Tasks <IconArrow />
+                </Link>
+              }
+            >
               {drawings.length === 0 ? (
                 <Empty>None awaited</Empty>
               ) : (
@@ -247,17 +287,15 @@ export function ArchitectDesk() {
                             <StatusChip tone={chip.tone}>{chip.words}</StatusChip>
                           </p>
                         </div>
-                        {(d.by === me.id || me.senior) && (
-                          <button
-                            type="button"
+                        {firm.canUploadDrawing(d.id, me.id) && (
+                          <Link
+                            href={d.by === me.id ? `${DRAWING_HREF.architect}#${d.id}` : DRAWING_HREF.drawing(d.projectId, d.id)}
                             className={`${rowBtn} size-11 p-0`}
-                            aria-disabled={pause.pending !== null}
-                            aria-label={`Mark ${d.sheet} sent to site`}
-                            title="Mark sent"
-                            onClick={(e) => markSent(d, e.currentTarget)}
+                            aria-label={`Upload ${d.sheet}`}
+                            title="Upload"
                           >
-                            <IconSend />
-                          </button>
+                            <IconUpload />
+                          </Link>
                         )}
                       </li>
                     );
@@ -265,6 +303,7 @@ export function ArchitectDesk() {
                 </ul>
               )}
             </Panel>
+            )}
 
             <Panel title="Client">
               {clientNews.length === 0 ? (
@@ -337,6 +376,7 @@ export function ArchitectDesk() {
                 <li key={p.id} className="min-w-0">
                   <ProjectTile
                     project={p}
+                    href={firm.projectDrawings(p.id) ? DRAWING_HREF.project(p.id) : undefined}
                     badge={p.team.head === me.id ? <span className="glass-chip">Head</span> : undefined}
                     className="h-full"
                   />

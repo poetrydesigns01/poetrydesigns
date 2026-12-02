@@ -31,6 +31,7 @@ import {
   requestTitle,
   siteTasksOf,
 } from "./site-kit";
+import { DrawingsToday } from "./drawings";
 import { DeliveredButton } from "./rows";
 import { TaskCard } from "./task-card";
 import "./site.css";
@@ -95,7 +96,8 @@ export function SiteToday() {
   const stage = firm.siteStage(projectId);
   // What waits on him, urgent first, as the rail's Today counts it; a milestone still locked
   // for its instalment is not his yet.
-  const waiting = todayItems(firm, "site", me.id, projectId);
+  // Drawings to receive are answered in the Drawings panel under it, so they are not listed twice.
+  const waiting = todayItems(firm, "site", me.id, projectId).filter((item) => !item.id.startsWith("drawing-receive:"));
   // Answered in the row: his own task to hand in, a junior's to review, a delivery to mark.
   const rowAction = (item: AttentionItem) => {
     if (item.id.startsWith("task:")) return taskActionFor(firm, item.id, me.id);
@@ -115,6 +117,7 @@ export function SiteToday() {
       <div className="site-screen">
         <StaffBoard place="Today" headline={project?.name ?? "Today"} />
         <WaitingPanel items={waiting} action={rowAction} />
+        {project && <DrawingsToday projectId={projectId} person={me.id} />}
         <p className="glass px-4 py-3 text-15 text-ink">No milestone on site</p>
         <ProjectsAttention person={me.id} title="Your sites" others={mySites} waiting={everySite} />
       </div>
@@ -178,6 +181,8 @@ export function SiteToday() {
       />
 
       <WaitingPanel items={waiting} action={rowAction} />
+
+      <DrawingsToday projectId={projectId} person={me.id} />
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="grid gap-4">

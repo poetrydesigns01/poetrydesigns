@@ -55,8 +55,9 @@ export const PLACES: Record<StaffRole, Place[]> = {
   site: [
     { label: "Today", href: "/staff/site" },
     { label: "Request", href: "/staff/site/request" },
-    { label: "My requests", href: "/staff/site/requests", everyProject: true },
     { label: "Tasks", href: "/staff/site/tasks" },
+    { label: "Drawings", href: "/staff/site/drawings" },
+    { label: "My requests", href: "/staff/site/requests", everyProject: true },
   ],
   finance: [
     { label: "Today", href: "/staff/finance" },

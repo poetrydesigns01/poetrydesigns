@@ -79,6 +79,19 @@ export function defaultConstructionStart(preStart: string): string {
   return addDays(preStart, (WORKFLOW_TEMPLATE.overlap.pre - 1) * 7);
 }
 
+/**
+ * Construction weeks milestone 1's site work starts in. The template gives a milestone's tasks
+ * the milestone's weeks; within milestone 1 the work follows on (earthwork, footing, pedestal,
+ * plinth, sump), so a drawing due before plinth is due before plinth in the plan too.
+ */
+export const TASK_START_WEEKS: Record<string, number> = {
+  "m1-earthwork": 2,
+  "m1-footing": 3,
+  "m1-pedestal": 5,
+  "m1-plinth": 6,
+  "m1-sump": 8,
+};
+
 /** The Monday of a week on a clock. */
 export function weekStart(anchors: PlanAnchors, clock: WorkflowClock, week: number): string {
   return addDays(clock === "pre" ? anchors.preStart : anchors.constructionStart, (week - 1) * 7);
@@ -192,7 +205,7 @@ export function generatePlan(input: {
       const instalment =
         t.instalment === undefined ? undefined : WORKFLOW_TEMPLATE.instalments.find((i) => i.n === t.instalment);
       const clock = instalment?.clock ?? stage.clock;
-      const fromWeek = instalment?.week ?? stage.from;
+      const fromWeek = instalment?.week ?? TASK_START_WEEKS[t.id] ?? stage.from;
       const toWeek = instalment?.week ?? stage.to;
       const roles = workingRoles(t);
       tasks.push({

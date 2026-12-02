@@ -239,31 +239,8 @@ export const seedThreadReads: { projectId: ProjectId; by: PersonId; at: string }
 
 // ---- Site tasks: drawings, work orders, materials ----
 
-/** An architect drawing a site task cannot go ahead without. */
-export type DrawingSeed = {
-  id: string;
-  projectId: ProjectId;
-  sheet: string;
-  title: string;
-  by: PersonId;
-  neededBy: string;
-  receivedAt?: string;
-};
-
-export const seedDrawings: DrawingSeed[] = [
-  { id: "dr-iyer-a102", projectId: "iyer", sheet: "A-102", title: "First floor plan", by: "ananya", neededBy: "2026-10-24", receivedAt: "2026-07-17T12:00" },
-  { id: "dr-iyer-s212", projectId: "iyer", sheet: "S-212", title: "Lintel and sunshade detail, first floor", by: "ananya", neededBy: "2026-11-09" },
-  { id: "dr-iyer-a401", projectId: "iyer", sheet: "A-401", title: "Door schedule and frame sizes", by: "ananya", neededBy: "2026-11-18" },
-  { id: "dr-iyer-s202", projectId: "iyer", sheet: "S-202", title: "First floor roof slab reinforcement", by: "vikram", neededBy: "2026-11-16", receivedAt: "2026-11-04T11:30" },
-  { id: "dr-iyer-e201", projectId: "iyer", sheet: "E-201", title: "Electrical conduit layout, first floor slab", by: "ananya", neededBy: "2026-11-20" },
-  { id: "dr-iyer-p201", projectId: "iyer", sheet: "P-201", title: "Plumbing sleeves, first floor slab", by: "ananya", neededBy: "2026-11-20" },
-  { id: "dr-nair-a140", projectId: "nair", sheet: "A-140", title: "Plaster bands and drip moulds", by: "ananya", neededBy: "2026-10-05", receivedAt: "2026-09-30T17:20" },
-  { id: "dr-nair-a130", projectId: "nair", sheet: "A-130", title: "Bathroom tile elevations", by: "karan", neededBy: "2026-11-16" },
-  { id: "dr-nair-a121", projectId: "nair", sheet: "A-121", title: "Floor pattern layout", by: "ananya", neededBy: "2026-11-26", receivedAt: "2026-10-16T15:00" },
-  { id: "dr-nair-a150", projectId: "nair", sheet: "A-150", title: "Door schedule", by: "karan", neededBy: "2026-11-24" },
-  { id: "dr-dsouza-a101", projectId: "dsouza", sheet: "A-101", title: "Ground floor plan", by: "ananya", neededBy: "2026-10-30", receivedAt: "2026-09-02T12:00" },
-  { id: "dr-bhat-s202", projectId: "bhat", sheet: "S-202", title: "First floor roof slab reinforcement", by: "lakshmi", neededBy: "2026-11-05", receivedAt: "2026-10-29T16:00" },
-];
+// The drawings a site task needs are the project's drawing register (drawing-data.ts,
+// drawings.ts): every drawing needed before the task or any site work before it.
 
 export type WorkOrderStatus = "requested" | "booked" | "on-site" | "done";
 
@@ -320,7 +297,6 @@ export type SiteTaskSeed = {
   /** Materials still to request. */
   materials: PlannedMaterial[];
   workOrders: string[];
-  drawings: string[];
 };
 
 function siteTask(projectId: ProjectId, templateId: string, rest: Omit<SiteTaskSeed, "id" | "projectId" | "templateId">): SiteTaskSeed {
@@ -334,14 +310,12 @@ export const seedSiteTasks: SiteTaskSeed[] = [
     requests: ["MR-2026-0138", "MR-2026-0127", "MR-2026-0136"],
     materials: [{ material: "blocks", sub: "6 inch", qty: 1200, unit: "nos", neededBy: "2026-11-16" }],
     workOrders: ["WO-2026-040", "WO-2026-041"],
-    drawings: ["dr-iyer-a102", "dr-iyer-s212"],
   }),
   siteTask("iyer", "m4-door-frames", {
     area: "All floors",
     requests: [],
     materials: [],
     workOrders: ["WO-2026-042"],
-    drawings: ["dr-iyer-a401"],
   }),
   siteTask("iyer", "m5-ff-slab", {
     area: "First floor roof",
@@ -355,7 +329,6 @@ export const seedSiteTasks: SiteTaskSeed[] = [
       { material: "sand", sub: "M-sand for concrete", qty: 700, unit: "cu ft", neededBy: "2026-12-01" },
     ],
     workOrders: ["WO-2026-043", "WO-2026-044", "WO-2026-045"],
-    drawings: ["dr-iyer-s202", "dr-iyer-e201", "dr-iyer-p201"],
   }),
   // Nair Farmhouse: milestone 8 under way, milestone 9 next.
   siteTask("nair", "m8-plastering", {
@@ -363,24 +336,21 @@ export const seedSiteTasks: SiteTaskSeed[] = [
     requests: ["MR-2026-0124"],
     materials: [{ material: "cement", sub: "PPC", qty: 180, unit: "bags", neededBy: "2026-11-18" }],
     workOrders: ["WO-2026-031", "WO-2026-032"],
-    drawings: ["dr-nair-a140"],
   }),
-  siteTask("nair", "m8-tile-schedule", { requests: [], materials: [], workOrders: [], drawings: ["dr-nair-a130"] }),
+  siteTask("nair", "m8-tile-schedule", { requests: [], materials: [], workOrders: [] }),
   siteTask("nair", "m9-flooring", {
     area: "All floors and the pool deck",
     requests: ["MR-2026-0140"],
     materials: [{ material: "tiles", sub: "Vitrified 600 × 600 mm", qty: 240, unit: "sq ft", neededBy: "2026-12-02" }],
     workOrders: ["WO-2026-033"],
-    drawings: ["dr-nair-a121", "dr-nair-a130"],
   }),
-  siteTask("nair", "m9-doors", { requests: [], materials: [], workOrders: ["WO-2026-034"], drawings: ["dr-nair-a150"] }),
+  siteTask("nair", "m9-doors", { requests: [], materials: [], workOrders: ["WO-2026-034"] }),
   // D'Souza Villa: milestone 2 under way.
   siteTask("dsouza", "m2-gf-blocks", {
     area: "Ground floor",
     requests: ["MR-2026-0133", "MR-2026-0139"],
     materials: [],
     workOrders: ["WO-2026-046"],
-    drawings: ["dr-dsouza-a101"],
   }),
   // Bhat Residence: milestone 5 under way.
   siteTask("bhat", "m5-ff-slab", {
@@ -388,7 +358,6 @@ export const seedSiteTasks: SiteTaskSeed[] = [
     requests: ["MR-2026-0141"],
     materials: [],
     workOrders: ["WO-2026-047", "WO-2026-048"],
-    drawings: ["dr-bhat-s202"],
   }),
 ];
 

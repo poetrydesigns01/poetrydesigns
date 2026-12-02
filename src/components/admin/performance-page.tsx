@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
+import { ScoreRing } from "@/components/score/score-kit";
 import { NpsScore } from "@/components/shared/nps-score";
 import { useFirm } from "@/lib/demo-store";
 import type { Appraisal } from "@/lib/desk";
@@ -150,6 +151,17 @@ export function PerformancePage() {
                       <span className="figure font-normal">{a.pending.count}</span>
                       {a.overdueNow > 0 && <StatusChip tone="late">{a.overdueNow} urgent</StatusChip>}
                     </span>
+                  ),
+              },
+              {
+                label: "Drawings",
+                width: "w-28",
+                phone: false,
+                cell: (a) =>
+                  firm.person(a.personId)?.role === "architect" ? (
+                    <ScoreRing score={firm.architectScore(a.personId)} size="sm" />
+                  ) : (
+                    <span className="font-normal text-ink-soft">–</span>
                   ),
               },
               {

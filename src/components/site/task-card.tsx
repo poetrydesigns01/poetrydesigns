@@ -27,6 +27,7 @@ import {
   taskTone,
   type IconName,
 } from "./site-kit";
+import { DrawingRow, GateBlock } from "./drawings";
 
 // One site task as a card. Closed, it is the title, the progress bar and three status
 // chips (material, crew, drawing). Open, it lists those resources with one action each and
@@ -71,17 +72,15 @@ function ProgressEditor({ task, person }: { task: SiteTaskView; person: PersonId
   const busy = pause.pending !== null;
 
   const save = (event: MouseEvent<HTMLButtonElement>) => {
-    if (busy || !changed) return;
-    const { record } = demo;
-    const body = {
-      kind: "site-task.progress" as const,
-      projectId: task.projectId,
-      taskId: task.id,
-      percent,
-      stepsDone: steps.length > 0 ? stepsDone : undefined,
-      by: person,
-    };
-    pause.start({ what: `${task.title}, ${percent}%`, origin: event.currentTarget, commit: () => record(body) });
+    if (busy || !changed || task.gated) return;
+    const { updateSiteTask } = demo;
+    const stepsSaved = steps.length > 0 ? stepsDone : undefined;
+    // Refused while the task waits on drawings (not uploaded or not received in the app).
+    pause.start({
+      what: `${task.title}, ${percent}%`,
+      origin: event.currentTarget,
+      commit: () => updateSiteTask(task.id, percent, { stepsDone: stepsSaved }, person),
+    });
   };
 
   return (
@@ -293,13 +292,16 @@ export function TaskDetail({
   const [ordering, setOrdering] = useState(false);
   return (
     <div id={id} className={`grid gap-4 border-t border-ink/10 px-4 pt-3 pb-4 ${className}`}>
-      {task.locked ? (
+      {task.locked && (
         <p className="flex items-center gap-2 text-15 text-ink">
           <Icon name="lock" className="size-4.5 text-brass-deep" />
           {lockWords(task.n)}
         </p>
-      ) : (
-        task.track !== "design" && <ProgressEditor key={`${task.percent}-${task.stepsDone ?? 0}`} task={task} person={person} />
+      )}
+      {/* Not started while a drawing it needs is not uploaded and received here: no progress until then. */}
+      {task.gated && <GateBlock gate={task.gate} person={person} />}
+      {!task.locked && !task.gated && task.track !== "design" && (
+        <ProgressEditor key={`${task.percent}-${task.stepsDone ?? 0}`} task={task} person={person} />
       )}
 
       {!(task.track === "design" && task.materials.length === 0) && (
@@ -360,24 +362,11 @@ export function TaskDetail({
         )}
       </Section>
 
-      {task.drawings.length > 0 && (
+      {(task.drawings.length > 0 || task.gate.toReceive.length > 0) && (
         <Section icon="sheet" title="Drawings">
           <ul className="grid gap-1.5">
-            {task.drawings.map((d) => (
-              <li key={d.id} className="glass-inner flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2">
-                <div className="grid min-w-0 flex-1 basis-44 gap-0.5">
-                  <p className="text-15 text-ink">
-                    <span className="figure">{d.sheet}</span> {d.title}
-                  </p>
-                  <p className="text-13 text-ink-soft">
-                    {d.byName} ·{" "}
-                    {d.status === "received" && d.receivedAt ? `In ${formatShortDate(d.receivedAt)}` : `Due ${formatShortDate(d.neededBy)}`}
-                  </p>
-                </div>
-                <StatusChip tone={d.tone}>
-                  {d.status === "received" ? "Received" : d.daysLate > 0 ? `${d.daysLate} d late` : "Awaited"}
-                </StatusChip>
-              </li>
+            {[...task.gate.toReceive.filter((r) => !task.drawings.some((d) => d.id === r.id)), ...task.drawings].map((d) => (
+              <DrawingRow key={d.id} d={d} person={person} />
             ))}
           </ul>
         </Section>
