@@ -654,11 +654,11 @@ export const seedDeskEvents: SeedDeskEvent[] = [
     reference: "UTR ...2290",
     on: "2026-06-08",
   },
-  // Sharma: Lakshmi invited Ananya to help with the concept plan.
+  // Sharma: Vikram, its Project Head, invited Ananya to help with the concept plan.
   {
     id: "s-arch-1",
     at: "2026-11-08T12:00",
-    by: "lakshmi",
+    by: "vikram",
     kind: "project.architect-invited",
     projectId: "sharma",
     personId: "ananya",

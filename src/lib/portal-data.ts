@@ -37,7 +37,7 @@ export const changeStartsAt: Record<string, number> = {
 
 /**
  * The client's design items, in the workbook's order: the floor plan drafts, the 3D
- * elevation options, the design and cost approvals, the final estimate, then the selections
+ * elevation options, the design and cost approvals, the revised pricing, then the selections
  * made during construction.
  */
 export type DesignStage = "floor-plan" | "elevation" | "approvals" | "estimate" | "selections";
@@ -48,7 +48,7 @@ export const DESIGN_STAGES: { id: DesignStage; label: string; tasks: string[] }[
   { id: "elevation", label: "3D elevation", tasks: ["pd-elev-1", "pd-elev-2", "pd-elev-3", "pd-elev-final"] },
   { id: "approvals", label: "Approvals", tasks: ["fa-pre-structure", "fa-post-structure"] },
   // The BOM is the Project Architect's alone in the workbook; the client approves the final estimation.
-  { id: "estimate", label: "Final estimate", tasks: ["fa-estimate"] },
+  { id: "estimate", label: "Revised pricing", tasks: ["fa-estimate"] },
   {
     id: "selections",
     label: "Selections",
@@ -69,7 +69,7 @@ export const DESIGN_TITLES: Record<string, string> = {
   "fa-pre-structure": "Design & cost, pre-structure",
   "fa-post-structure": "Design & cost, post-structure",
   "fa-bom": "BOM",
-  "fa-estimate": "Final estimation",
+  "fa-estimate": "Revised pricing",
   "m2-grill": "Window & skylight grill",
   "m4-door-frames": "Door frames",
   "m6-handrails": "Staircase & balcony handrails",

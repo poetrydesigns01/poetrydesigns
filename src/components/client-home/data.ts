@@ -3,9 +3,11 @@
  */
 "use client";
 
+import { clientPricingOf } from "@/components/pricing/pricing-kit";
 import { useFirm } from "@/lib/demo-store";
 import type { ClientRequestView } from "@/lib/fees";
 import { dayCount, formatShortDate, inr } from "@/lib/format";
+import { PRICING_HREF, type RevisedPricingView } from "@/lib/pricing";
 import { WORKFLOW_TEMPLATE } from "@/lib/workflow-template";
 import type { DesignItemView, PaymentStageView, SiteStageView, TimelineStage, TimelineView, Tone } from "@/lib/portal";
 
@@ -105,11 +107,44 @@ function feeActions(requests: ClientRequestView[]): NextAction[] {
     }));
 }
 
+/**
+ * Revised pricing waiting on her, on either of her houses (it names the house): approve the
+ * pricing, then the new schedule worked out on it.
+ */
+export function pricingActions(views: RevisedPricingView[]): NextAction[] {
+  return views.flatMap<NextAction>((v) => {
+    if (v.state === "sent")
+      return [
+        {
+          key: `pricing:${v.id}`,
+          title: "Approve revised pricing",
+          subject: v.projectName,
+          chip: { tone: "waiting", words: inr(v.next.total) },
+          href: PRICING_HREF.client,
+          cta: "Review",
+        },
+      ];
+    if (v.scheduleState === "waiting")
+      return [
+        {
+          key: `pricing:${v.id}:schedule`,
+          title: "Approve new schedule",
+          subject: v.projectName,
+          chip: { tone: "waiting", words: "Revised pricing" },
+          href: PRICING_HREF.clientSchedule,
+          cta: "Review",
+        },
+      ];
+    return [];
+  });
+}
+
 export function nextActions(
   payments: PaymentStageView[],
   items: DesignItemView[],
   timeline: TimelineView | null,
   requests: ClientRequestView[] = [],
+  pricing: NextAction[] = [],
 ): NextAction[] {
   const due = payments
     .filter((p) => p.canMarkPaid)
@@ -142,7 +177,7 @@ export function nextActions(
       href: "/client/payments",
       cta: "Open payments",
     }));
-  return [...overdue, ...onTime, ...designActions(items), ...feeActions(requests), ...changes, ...letters];
+  return [...overdue, ...pricing, ...onTime, ...designActions(items), ...feeActions(requests), ...changes, ...letters];
 }
 
 /** The construction milestones on the plan, in order. */
@@ -217,7 +252,13 @@ export function useClientHome() {
   const items = designStages.flatMap((s) => (s.locked ? [] : s.items));
 
   const progress = progressOf(timeline, site);
-  const actions = nextActions(payments, items, timeline, firm.requestsFor(PROJECT));
+  const actions = nextActions(
+    payments,
+    items,
+    timeline,
+    firm.requestsFor(PROJECT),
+    pricingActions(clientPricingOf(firm.revisedPricing)),
+  );
   const paid = payments.reduce((total, p) => total + p.received, 0);
   const billable = payments.reduce((total, p) => total + p.total, 0);
   const nextPayment = payments.find((p) => p.state !== "paid") ?? null;

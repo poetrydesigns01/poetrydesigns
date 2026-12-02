@@ -14,18 +14,20 @@ import { vendorWhat } from "./admin-data";
 import { CatalogueTab } from "./catalogue-tab";
 import { FeeRuleTab } from "./fee-rule";
 import { Count, GlassTable, Icon, Panel, Segments } from "./glass-kit";
+import { SpecsTab } from "./spec-editor";
 import { TemplatesTab } from "./templates-tab";
 import { StruckNote, TwoStepDelete } from "./two-step-delete";
 import { WorkflowTab } from "./workflow-tab";
 
-// The admin's setup: the project workflow, category templates, the material catalogue, vendors, the architect
-// fee, the email rules and the platform. One tab at a time.
+// The admin's setup: the project workflow, category templates, the spec sheets, the material catalogue,
+// vendors, the architect fee, the email rules and the platform. One tab at a time.
 
-type Tab = "workflow" | "templates" | "catalogue" | "vendors" | "fees" | "emails" | "platform";
+type Tab = "workflow" | "templates" | "specs" | "catalogue" | "vendors" | "fees" | "emails" | "platform";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "workflow", label: "Workflow" },
   { id: "templates", label: "Templates" },
+  { id: "specs", label: "Specs" },
   { id: "catalogue", label: "Catalogue" },
   { id: "vendors", label: "Vendors" },
   { id: "fees", label: "Fees" },
@@ -36,6 +38,7 @@ const TABS: { id: Tab; label: string }[] = [
 const HEADLINES: Record<Tab, string> = {
   workflow: "Project workflow",
   templates: "Category templates",
+  specs: "Spec sheets",
   catalogue: "Material catalogue",
   vendors: "Vendors",
   fees: "Architect fee",
@@ -52,6 +55,7 @@ export function SetupPage() {
         <Segments<Tab> label="Setup" value={tab} onChange={setTab} options={TABS} />
         {tab === "workflow" && <WorkflowTab />}
         {tab === "templates" && <TemplatesTab />}
+        {tab === "specs" && <SpecsTab />}
         {tab === "catalogue" && <CatalogueTab />}
         {tab === "vendors" && <VendorsTab />}
         {tab === "fees" && <FeeRuleTab />}

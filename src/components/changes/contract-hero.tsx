@@ -3,6 +3,7 @@
  */
 "use client";
 
+import { withGst } from "@/lib/demo-data";
 import { useFirm, useProjection } from "@/lib/demo-store";
 import { addDays, formatDate, inr, inrDelta } from "@/lib/format";
 
@@ -40,6 +41,7 @@ export function ContractHero() {
           <span className="figure display-lg">{inr(shown)}</span>
           <span className="text-15 text-lime/75">+ GST</span>
         </p>
+        <p className="figure text-15 text-lime/75">{inr(withGst(shown).total)} with GST</p>
         {previewing && <p className="figure text-15 text-lime/75">{inrDelta(triedCost)} if approved</p>}
       </div>
 

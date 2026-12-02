@@ -236,7 +236,7 @@ export const WORKFLOW_TEMPLATE: WorkflowTemplate = {
         task("fa-pre-structure", "Design & cost approval - Pre structure", "approval", A, [B], { clientApproves: true }),
         task("fa-post-structure", "Design & cost approval - Post structure", "approval", A, [], { clientApproves: true }),
         task("fa-bom", "BOM", "approval", A, []),
-        task("fa-estimate", "Final estimation", "approval", F, [B], { clientApproves: true }),
+        task("fa-estimate", "Revised pricing", "approval", F, [B], { clientApproves: true }),
         task("fa-advance", "Receipt of mobilization advance (Milestone 1)", "payment", F, [B], { instalment: 1 }),
       ],
     },

@@ -18,6 +18,8 @@ import type { DuplicateView } from "./desk";
 import { deriveFirm, type Firm } from "./firm";
 import { BLANK_DRAFT_IDS, people, type DraftId, type Person, type PersonId, type ProjectId, type StaffRole } from "./firm-data";
 import { emailKey, phoneKey } from "./prospects";
+import { pricingIdOf, type RevisedAddOnInput } from "./pricing-data";
+import { findLine, type SpecId, type SpecLineStatus } from "./spec-sheets";
 
 // The tab's demo state, its writers and the projection live in demo-core.tsx, which the
 // sign-in page imports on its own. This module adds the firm's registers, which only the
@@ -280,8 +282,198 @@ function deskWriters(record: (event: NewEvent) => void) {
 
 export type DeskWriters = ReturnType<typeof deskWriters>;
 
-/** The tab's state and every writer: the client's, the staff `record`, and the BD and architect ones. */
+// ---- Spec sheet and revised pricing writers (pricing-data.ts events) ----
+
+/** What a revised pricing save holds: the final built-up area, the add-ons and a line for the client. */
+export type RevisedPricingInput = {
+  area: number;
+  addOns: (Omit<RevisedAddOnInput, "id"> & { id?: string })[];
+  note?: string;
+};
+
+/**
+ * The writers: each checks the firm as it stands, refuses anything out of order (an approval
+ * before it is sent, a second send, a change after approval) and records one event. Handlers
+ * and pause commits only. Revised pricing is one per project, so it is named by the project.
+ */
+function pricingWriters(record: (event: NewEvent) => void) {
+  const firm = () => firmOf(getDemoSnapshot());
+  const isAdmin = (by: PersonId) => firm().person(by)?.role === "admin";
+  /** A client of this project: named on it, or signed in with its client email. */
+  const isClientOf = (projectId: ProjectId, by: PersonId) => {
+    const f = firm();
+    const me = f.person(by);
+    const p = f.project(projectId);
+    if (me?.role !== "client" || !p) return false;
+    return p.clients.includes(me.name) || p.clientEmail.trim().toLowerCase() === me.email.trim().toLowerCase();
+  };
+  return {
+    /** Admin, in Setup: a master sheet's rate per sq ft before GST. Projects keep the rate they signed at. */
+    setSpecRate: (specId: SpecId, rate: number, reason?: string, by: PersonId = "shalini"): boolean => {
+      const from = firm().spec(specId).rate;
+      const to = Math.round(rate);
+      if (!isAdmin(by) || !(to > 0) || to === from) return false;
+      record({ kind: "spec.rate-set", specId, from, to, reason: reason?.trim() || undefined, by });
+      return true;
+    },
+    /** Admin, in Setup: a master line's words or status. */
+    editSpecLine: (
+      specId: SpecId,
+      lineId: string,
+      patch: { particular?: string; spec?: string; status?: SpecLineStatus },
+      reason?: string,
+      by: PersonId = "shalini",
+    ): boolean => {
+      const found = findLine(firm().spec(specId), lineId);
+      if (!isAdmin(by) || !found) return false;
+      const clean: { particular?: string; spec?: string; status?: SpecLineStatus } = {};
+      if (patch.particular !== undefined && patch.particular.trim() && patch.particular.trim() !== found.line.particular)
+        clean.particular = patch.particular.trim();
+      if (patch.spec !== undefined && patch.spec.trim() !== found.line.spec) clean.spec = patch.spec.trim();
+      if (patch.status !== undefined && patch.status !== found.line.status) clean.status = patch.status;
+      if (Object.keys(clean).length === 0) return false;
+      record({ kind: "spec.line-edited", specId, lineId, particular: found.line.particular, patch: clean, reason: reason?.trim() || undefined, by });
+      return true;
+    },
+    /** Admin, in Setup: a new line at the end of a section. Returns its id. */
+    addSpecLine: (
+      specId: SpecId,
+      sectionId: string,
+      line: { particular: string; spec: string; status: SpecLineStatus },
+      reason?: string,
+      by: PersonId = "shalini",
+    ): string | null => {
+      const sheet = firm().spec(specId);
+      if (!isAdmin(by) || !line.particular.trim() || !sheet.sections.some((s) => s.id === sectionId)) return null;
+      const id = `added-${getDemoSnapshot().events.length + 1}`;
+      record({
+        kind: "spec.line-added",
+        specId,
+        sectionId,
+        line: { id, particular: line.particular.trim(), spec: line.spec.trim(), status: line.status },
+        reason: reason?.trim() || undefined,
+        by,
+      });
+      return id;
+    },
+    /** Admin, in Setup: takes a line off a master sheet, with a reason. */
+    removeSpecLine: (specId: SpecId, lineId: string, reason: string, by: PersonId = "shalini"): boolean => {
+      const found = findLine(firm().spec(specId), lineId);
+      if (!isAdmin(by) || !found || !reason.trim()) return false;
+      record({ kind: "spec.line-removed", specId, lineId, particular: found.line.particular, reason: reason.trim(), by });
+      return true;
+    },
+    /** BD, the Project Head or the admin: one line changed for this client, with a reason. */
+    changeProjectSpecLine: (
+      projectId: ProjectId,
+      lineId: string,
+      change: { spec: string; status?: SpecLineStatus },
+      reason: string,
+      by: PersonId,
+    ): boolean => {
+      const f = firm();
+      const sheet = f.projectSpec(projectId);
+      const line = sheet?.sections.flatMap((s) => s.lines).find((l) => l.id === lineId);
+      const spec = change.spec.trim();
+      if (!sheet || !line || !f.canChangeSpec(projectId, by) || !reason.trim() || !spec) return false;
+      if (spec === line.spec && (change.status ?? line.status) === line.status) return false;
+      // Stored whenever it differs from the sheet, so a change to the words keeps a changed status.
+      const status = change.status ?? line.status;
+      const standard = line.standard?.status ?? line.status;
+      record({
+        kind: "project-spec.line-changed",
+        projectId,
+        lineId,
+        particular: line.particular,
+        spec,
+        status: status !== standard ? status : undefined,
+        was: line.spec,
+        reason: reason.trim(),
+        by,
+      });
+      return true;
+    },
+    /** Puts a changed line back to the sheet's words. */
+    resetProjectSpecLine: (projectId: ProjectId, lineId: string, reason: string, by: PersonId): boolean => {
+      const f = firm();
+      const line = f.projectSpec(projectId)?.changed.find((l) => l.id === lineId);
+      if (!line || !f.canChangeSpec(projectId, by) || !reason.trim()) return false;
+      record({ kind: "project-spec.line-reset", projectId, lineId, particular: line.standard?.particular ?? line.particular, reason: reason.trim(), by });
+      return true;
+    },
+
+    /** Project Head, BD or admin: saves the draft (new, or one the client returned). Returns its id. */
+    saveRevisedPricing: (projectId: ProjectId, input: RevisedPricingInput, by: PersonId): string | null => {
+      const f = firm();
+      const area = Math.round(input.area);
+      if (!f.pricingActions(projectId, by).save || !(area > 0)) return null;
+      const used = new Set<string>();
+      const addOns: RevisedAddOnInput[] = [];
+      for (const [i, a] of input.addOns.entries()) {
+        const name = a.name.trim();
+        if (!name) return null;
+        if ([a.qty, a.rate, a.amount].some((x) => x !== undefined && !(x >= 0))) return null;
+        let id = a.id && !used.has(a.id) ? a.id : `a${i + 1}`;
+        while (used.has(id)) id = `${id}x`;
+        used.add(id);
+        addOns.push({ ...a, id, name });
+      }
+      const pricingId = pricingIdOf(projectId);
+      record({ kind: "revised-pricing.saved", projectId, pricingId, area, addOns, note: input.note?.trim() || undefined, by });
+      return pricingId;
+    },
+    /** Sends the saved draft to the client (again, after a question, with an answer in `note`). */
+    sendRevisedPricing: (projectId: ProjectId, by: PersonId, note?: string): boolean => {
+      const f = firm();
+      const r = f.revisedPricingFor(projectId);
+      if (!r || !f.pricingActions(projectId, by).send) return false;
+      record({ kind: "revised-pricing.sent", projectId, pricingId: r.id, value: r.next.amount, note: note?.trim() || undefined, by });
+      return true;
+    },
+    /** Takes a sent one back to change it before the client answers. */
+    withdrawRevisedPricing: (projectId: ProjectId, by: PersonId, reason?: string): boolean => {
+      const f = firm();
+      const r = f.revisedPricingFor(projectId);
+      if (!r || !f.pricingActions(projectId, by).withdraw) return false;
+      record({ kind: "revised-pricing.withdrawn", projectId, pricingId: r.id, reason: reason?.trim() || undefined, by });
+      return true;
+    },
+    /** The client approves: it becomes the next addendum and the instalments not yet billed are re-spread. */
+    approveRevisedPricing: (projectId: ProjectId, options: { note?: string; schedule?: boolean } = {}, by: PersonId = "meera"): boolean => {
+      const r = firm().revisedPricingFor(projectId);
+      if (r?.state !== "sent" || !isClientOf(projectId, by)) return false;
+      record({
+        kind: "revised-pricing.approved",
+        projectId,
+        pricingId: r.id,
+        value: r.next.amount,
+        note: options.note?.trim() || undefined,
+        schedule: options.schedule || undefined,
+        by,
+      });
+      return true;
+    },
+    /** The client asks a question or sends it back with a note: it goes back to staff. */
+    returnRevisedPricing: (projectId: ProjectId, type: "question" | "change", note: string, by: PersonId = "meera"): boolean => {
+      const r = firm().revisedPricingFor(projectId);
+      if (r?.state !== "sent" || !note.trim() || !isClientOf(projectId, by)) return false;
+      record({ kind: "revised-pricing.returned", projectId, pricingId: r.id, type, note: note.trim(), by });
+      return true;
+    },
+    /** The client approves the new payment schedule, once the pricing is approved. */
+    approveRevisedSchedule: (projectId: ProjectId, by: PersonId = "meera"): boolean => {
+      const r = firm().revisedPricingFor(projectId);
+      if (r?.scheduleState !== "waiting" || !isClientOf(projectId, by)) return false;
+      record({ kind: "revised-pricing.schedule-approved", projectId, pricingId: r.id, by });
+      return true;
+    },
+  };
+}
+
+export type PricingWriters = ReturnType<typeof pricingWriters>;
+
+/** The tab's state and every writer: the client's, the staff `record`, the BD and architect ones, and specs and pricing. */
 export function useDemo() {
   const core = useCoreDemo();
-  return { ...core, ...deskWriters(core.record) };
+  return { ...core, ...deskWriters(core.record), ...pricingWriters(core.record) };
 }

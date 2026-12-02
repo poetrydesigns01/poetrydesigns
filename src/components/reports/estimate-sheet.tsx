@@ -11,6 +11,7 @@ import { useFirm } from "@/lib/demo-store";
 import { estimate, estimateInputFor, type EstimateInput } from "@/lib/estimate";
 import { templateOf, type ProjectId } from "@/lib/firm-data";
 import { formatDate, inr } from "@/lib/format";
+import { tierLabel } from "@/lib/spec-sheets";
 
 // An estimate as Poetry issues it, on an A4 sheet. Part A is the house: built-up area at
 // the category's rate, plus add-ons, with GST. Part B is the work around it, each item
@@ -129,6 +130,9 @@ export function EstimateSheet({
   const rule = quiet ? "" : "border-ink/10 print:border-ink";
   const result = estimate(input);
   const template = templateOf(input.category);
+  // The spec the client chose names the house line; the category stands in where there is none.
+  const spec = firm.projectSpec(projectId) ?? (projectId === "kulkarni" ? firm.draftSpec("kulkarni") : null);
+  const houseWords = spec ? `${tierLabel(input.rate)}, ${spec.name} (${spec.code})` : template.name;
 
   return (
     <div className="grid justify-items-start gap-6">
@@ -163,8 +167,8 @@ export function EstimateSheet({
           <ul className={rows}>
             <Line
               quiet={quiet}
-              words={`${template.name}, built-up area`}
-              detail={`${input.area.toLocaleString("en-IN")} sq ft × ${inr(input.rate)} per sq ft`}
+              words={houseWords}
+              detail={`Built-up area, ${input.area.toLocaleString("en-IN")} sq ft × ${inr(input.rate)} per sq ft`}
               value={result.partA.base}
             />
             {input.addOns.map((addOn) => (
@@ -193,7 +197,10 @@ export function EstimateSheet({
 
         <div className={`mt-10 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 py-4 ${quiet ? "" : `border-y ${rule}`}`}>
           <p className="text-17 font-semibold">Grand total, with GST</p>
-          <p className="figure text-22">{inr(result.grandTotal)}</p>
+          <p className="grid justify-items-end">
+            <span className="figure text-22">{inr(result.grandTotal)}</span>
+            <span className="figure text-15 text-ink-soft">{inr(result.grand.amount)} before GST</span>
+          </p>
         </div>
         <p className="mt-2 text-15 text-ink-soft">Valid until {formatDate(result.validUntil)}, 15 days from the day it was issued.</p>
 

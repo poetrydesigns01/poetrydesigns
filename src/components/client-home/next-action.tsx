@@ -11,6 +11,7 @@ import { ArrowIcon } from "./icons";
 
 const KINDS: [string, string, string][] = [
   ["pay", "payment", "payments"],
+  ["pricing", "pricing", "pricing"],
   ["design", "design", "designs"],
   ["fee", "cost", "costs"],
   ["change", "change", "changes"],

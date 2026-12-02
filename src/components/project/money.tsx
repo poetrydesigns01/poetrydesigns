@@ -8,6 +8,7 @@ import { Count, Empty, GlassTable, inrShort, Panel, StatCard } from "@/component
 import { StruckNote, TwoStepDelete } from "@/components/admin/two-step-delete";
 import { useStaffRole } from "@/components/register/staff-shell";
 import { StatusChip } from "@/components/register/status-chip";
+import { withGst } from "@/lib/demo-data";
 import { useFirm } from "@/lib/demo-store";
 import type { BillView } from "@/lib/firm";
 import type { ProjectId } from "@/lib/firm-data";
@@ -96,7 +97,15 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
       </Panel>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <Panel title="Contract value" aside={<span className="figure text-15">{inr(p.contractValue)}</span>}>
+        <Panel
+          title="Contract value"
+          aside={
+            <span className="grid justify-items-end">
+              <span className="figure text-15">{inr(p.contractValue)}</span>
+              <span className="figure text-13 text-ink-soft">{inr(withGst(p.contractValue).total)} with GST</span>
+            </span>
+          }
+        >
           <ul className="grid gap-1">
             {p.valueHistory.map((step, i) => (
               <li key={`${step.label}-${i}`} className="glass-row flex items-center justify-between gap-4 px-3 py-2.5">

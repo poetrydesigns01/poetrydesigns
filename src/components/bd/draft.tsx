@@ -156,6 +156,8 @@ export function DraftPage({ id }: { id: DraftId }) {
   const firm = useFirm();
   const draft = firm.drafts.find((d) => d.id === id);
   const [chosen, setChosen] = useState<StepNo | null>(null);
+  // Where an opened step should land: the agreement's spec opens step 2 at the client's sheet.
+  const [focus, setFocus] = useState<{ step: StepNo; to: "specs" } | null>(null);
   const stepsRef = useRef<HTMLDivElement>(null);
   const openRef = useRef<HTMLDivElement>(null);
   if (!draft) return null;
@@ -172,9 +174,15 @@ export function DraftPage({ id }: { id: DraftId }) {
   const onSaved = (step: StepNo) => {
     const next = STEPS.find((n) => n !== step && !done[n]);
     setChosen(next ?? step);
+    setFocus(null);
     const target = next ? stepsRef.current : openRef.current;
     target?.scrollIntoView({ block: "start" });
     target?.focus({ preventScroll: true });
+  };
+
+  const onOpen = (step: StepNo, to?: "specs") => {
+    setChosen(step);
+    setFocus(to ? { step, to } : null);
   };
 
   const Form = FORMS[open];
@@ -189,8 +197,16 @@ export function DraftPage({ id }: { id: DraftId }) {
       />
       <div className="mt-6 grid gap-4 lg:mt-8">
         <div ref={stepsRef} tabIndex={-1} className="grid scroll-mt-4 gap-4 outline-none">
-          <Stepper open={open} done={done} onChoose={setChosen} />
-          <Form key={`${draft.id}-${open}-${lastSave(open)}`} draft={draft} locked={draft.opened} onSaved={onSaved} primary={!ready} />
+          <Stepper open={open} done={done} onChoose={(n) => onOpen(n)} />
+          <Form
+            key={`${draft.id}-${open}-${lastSave(open)}`}
+            draft={draft}
+            locked={draft.opened}
+            onSaved={onSaved}
+            primary={!ready}
+            onOpen={onOpen}
+            focus={focus?.step === open ? focus.to : undefined}
+          />
         </div>
         <div ref={openRef} tabIndex={-1} className="grid scroll-mt-4 gap-4 outline-none">
           <OpenWorkspace draft={draft} ready={ready} />

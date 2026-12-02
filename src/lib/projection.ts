@@ -39,6 +39,7 @@ import {
 import { seedDesignItems, seedDrawings, siteTaskTitle as planSiteTaskTitle } from "./portal-data";
 import { fallsInMilestone, instalmentOf, workflowTask } from "./workflow-template";
 import { deskLogWords } from "./desk-log";
+import { pricingLogWords } from "./pricing-log";
 import { hoursBoughtInTab } from "./fees";
 import {
   addDays,
@@ -430,11 +431,11 @@ export function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | nu
       return {
         ...base,
         projectId: "iyer-cottage",
-        action: "Approved the final estimate for Iyer Farm Cottage, Addendum 1.",
+        action: "Approved the revised pricing for Iyer Farm Cottage, Addendum 1.",
         detail: event.note || undefined,
       };
     case "cottage-schedule.approved":
-      return { ...base, projectId: "iyer-cottage", action: "Approved the payment schedule for Iyer Farm Cottage." };
+      return { ...base, projectId: "iyer-cottage", action: "Approved the new payment schedule for Iyer Farm Cottage." };
     case "credits.requested":
       return { ...base, projectId: event.projectId, action: `Asked for ${hours(event.hours)} more of advisory time.` };
     case "credits.added":
@@ -618,8 +619,8 @@ export function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | nu
         reason: event.reason || undefined,
       };
     default: {
-      // Prospects, client requests and fees, feedback, architects on a project, pictures.
-      const words = deskLogWords(event, events, projectName, name);
+      // Prospects, client requests and fees, feedback, architects on a project, pictures; specs and revised pricing.
+      const words = deskLogWords(event, events, projectName, name) ?? pricingLogWords(event, projectName);
       return words ? { ...base, ...words } : null;
     }
   }
@@ -692,6 +693,18 @@ export function threadPosts(events: FirmEvent[]): Post[] {
           kind: "revision",
         });
         break;
+      case "revised-pricing.sent":
+        live.push({
+          id,
+          projectId: event.projectId,
+          by,
+          at,
+          text: `Revised pricing is ready: ${inr(withGst(event.value).total)} with GST.${event.note ? ` ${event.note}` : ""}`,
+          photos: [],
+          storey: null,
+          kind: "revision",
+        });
+        break;
       case "design.decided":
       case "change.decided":
       case "payment.client-paid":
@@ -702,7 +715,10 @@ export function threadPosts(events: FirmEvent[]): Post[] {
       case "stage.accepted":
       case "schedule.decided":
       case "estimate.approved":
-      case "cottage-schedule.approved": {
+      case "cottage-schedule.approved":
+      case "revised-pricing.approved":
+      case "revised-pricing.returned":
+      case "revised-pricing.schedule-approved": {
         const entry = logEntryOf(event, events);
         if (!entry) break;
         const anchor =

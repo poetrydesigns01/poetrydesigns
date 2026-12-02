@@ -36,6 +36,7 @@ import {
   type ProjectId,
 } from "./firm-data";
 import { addDays, datePart, daysBetween, inr } from "./format";
+import { PRICING_HREF } from "./pricing";
 import type { Tone } from "./portal";
 import {
   addMonths,
@@ -816,6 +817,12 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
             push(item({ id: `rev:${r.id}`, kind: "approval", what: r.item, projectId: id, since: r.raisedAt, due: r.heldUntil, href: DESK_HREF.clientChanges, action: "Decide", approval: true }));
         const ask = npsAsk(id);
         if (ask) push(item({ id: `nps:${id}:${ask.milestone}`, kind: "nps", what: "Rate us", detail: ask.point, projectId: id, since: ask.since, href: DESK_HREF.client, action: "Rate", approval: false }));
+        // Revised pricing to approve, then its new payment schedule.
+        const priced = core.revisedPricingFor(id);
+        if (priced?.state === "sent" && priced.sentAt)
+          push(item({ id: `pricing:${priced.id}`, kind: "approval", what: "Approve revised pricing", detail: `${inr(priced.next.total)} with GST`, projectId: id, since: priced.sentAt, due: priced.validUntil, href: PRICING_HREF.client, action: "Review", figure: inr(priced.next.total), approval: true }));
+        else if (priced?.scheduleState === "waiting" && priced.approvedAt)
+          push(item({ id: `pricing-schedule:${priced.id}`, kind: "approval", what: "Approve the new payment schedule", projectId: id, since: priced.approvedAt, href: PRICING_HREF.clientSchedule, action: "Approve", approval: true }));
       }
       return out;
     }
@@ -895,6 +902,19 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
         const latest = latestAnswer(p.id);
         if (latest && latest.band === "detractor" && waitedDaysOf(latest.at) <= 30)
           push(item({ id: `nps:${p.id}:${latest.milestone}`, kind: "nps", what: `Call ${p.clients[0] ?? "the client"}`, detail: `Scored ${latest.score}`, projectId: p.id, since: latest.at, href: DESK_HREF.project(p.id), action: "Call", approval: false }));
+      }
+    }
+
+    // ---- Revised pricing: a draft to send, or one the client returned, for its Project Head and
+    // BD person, and for finance (the final estimation's owner in Poetry's workbook) ----
+    if (me.role === "architect" || me.role === "bd" || me.role === "finance") {
+      for (const r of core.revisedPricing) {
+        const p = projectOf(r.projectId);
+        if (!p || (me.role !== "finance" && p.team.head !== person && advisorOf(p.id) !== person)) continue;
+        if (r.state === "returned" && r.returned)
+          push(item({ id: `pricing:${r.id}`, kind: "approval", what: r.returned.type === "question" ? "Answer on revised pricing" : "Revised pricing sent back", detail: r.returned.note, projectId: p.id, since: r.returned.at, href: PRICING_HREF.staff(p.id), action: "Open", figure: inr(r.next.total), approval: true }));
+        else if (r.state === "draft")
+          push(item({ id: `pricing:${r.id}`, kind: "approval", what: "Send revised pricing", detail: `${inr(r.next.amount)} before GST`, projectId: p.id, since: r.savedAt, href: PRICING_HREF.staff(p.id), action: "Send", figure: inr(r.next.total), approval: false }));
       }
     }
 

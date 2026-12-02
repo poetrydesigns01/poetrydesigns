@@ -9,23 +9,25 @@ import { PlotOutline } from "@/components/instruments/plot-outline";
 import { ClientPage, Sheet } from "@/components/page-band";
 import { client, withGst } from "@/lib/demo-data";
 import { useDemo, useFirm } from "@/lib/demo-store";
-import { cottageEstimate } from "@/lib/firm-data";
 import { formatDate, formatStamp, hours, inr } from "@/lib/format";
+import { PRICING_HREF } from "@/lib/pricing";
 
 // Meera's second house, in design. Nothing is built yet, so the table holds the plot as it
-// was set out, and her seal lands on it once she approves the final estimate. The page
-// answers what needs her (the estimate, then the schedule), what she has agreed to, her
-// hours before construction and who to call.
+// was set out, and her seal lands on it once she approves the revised pricing. The page
+// answers what needs her (the revised pricing, then the schedule), what she has agreed to,
+// her hours before construction and who to call. The figures are the general revised
+// pricing's (revisedPricingFor), so this page and /client/pricing always agree.
 
 export default function FarmCottageHome() {
   const demo = useDemo();
   const firm = useFirm();
   const cottage = firm.project("iyer-cottage");
-  const estimateApproved = firm.cottage.estimate === "approved";
-  const scheduleApproved = firm.cottage.schedule === "approved";
-  const scheduleAt = demo.events.find((e) => e.kind === "cottage-schedule.approved")?.at;
+  const pricing = firm.revisedPricingFor("iyer-cottage");
+  const estimateApproved = pricing?.state === "approved";
+  const scheduleApproved = pricing?.scheduleState === "approved";
+  const scheduleAt = pricing?.scheduleApprovedAt;
   const credits = firm.credits.find((c) => c.projectId === "iyer-cottage");
-  if (!cottage) return null;
+  if (!cottage || !pricing) return null;
 
   const signUp = cottage.milestones.find((m) => m.n === 0);
   const poc = firm.person(firm.advisorOf(cottage.id));
@@ -36,16 +38,16 @@ export default function FarmCottageHome() {
   let sentence: string;
   let primary: { label: string; href: string } | null = null;
   if (!estimateApproved) {
-    headline = `Your final estimate is ready, ${client.firstName}.`;
-    sentence = `It is valid until ${formatDate(cottageEstimate.validUntil)}.`;
-    primary = { label: "Review the estimate", href: "/client/farm-cottage/estimate" };
+    headline = `Your revised pricing is ready, ${client.firstName}.`;
+    sentence = pricing.validUntil ? `It is valid until ${formatDate(pricing.validUntil)}.` : "";
+    primary = { label: "Review the pricing", href: PRICING_HREF.client };
   } else if (!scheduleApproved) {
     headline = `Your payment schedule is ready, ${client.firstName}.`;
-    sentence = "The estimate is approved. The schedule sets when each payment falls due.";
-    primary = { label: "Review the schedule", href: "/client/farm-cottage/estimate#schedule" };
+    sentence = "The pricing is approved. The schedule sets when each payment falls due.";
+    primary = { label: "Review the schedule", href: PRICING_HREF.clientSchedule };
   } else {
     headline = `Nothing needs you on the cottage, ${client.firstName}.`;
-    sentence = "Your estimate and payment schedule are approved. The drawings come next.";
+    sentence = "Your pricing and payment schedule are approved. The drawings come next.";
   }
 
   return (
@@ -69,7 +71,7 @@ export default function FarmCottageHome() {
           </div>
           <p className="max-w-[40ch] text-17 text-lime/80">
             Your plot at {cottage.place}, set out. Nothing is built yet.
-            {estimateApproved && " The seal marks the estimate you approved."}
+            {estimateApproved && " The seal marks the pricing you approved."}
           </p>
         </div>
       }
@@ -83,19 +85,19 @@ export default function FarmCottageHome() {
           <div className="sheet-rows">
             {!estimateApproved && (
               <NeedRow
-                href="/client/farm-cottage/estimate"
-                title="The estimate for your cottage"
-                figure={inr(cottageEstimate.total)}
-                line="With GST, for the house. Approving it makes it Addendum 1 to your agreement."
+                href={PRICING_HREF.client}
+                title="Revised pricing for your cottage"
+                figure={inr(pricing.next.total)}
+                line={`With GST. Approving it makes it ${pricing.addendum} to your agreement.`}
               />
             )}
             <NeedRow
-              href="/client/farm-cottage/estimate#schedule"
+              href={PRICING_HREF.clientSchedule}
               title="When each payment falls due"
               line={
                 estimateApproved
-                  ? `Sign-up and ten milestones on ${inr(cottageEstimate.amount)} before GST.`
-                  : `Sign-up and ten milestones on ${inr(cottageEstimate.amount)} before GST, once the estimate is approved.`
+                  ? `Sign-up and ten instalments on ${inr(pricing.next.amount)} before GST.`
+                  : `Sign-up and ten instalments on ${inr(pricing.next.amount)} before GST, once the pricing is approved.`
               }
             />
           </div>
@@ -113,9 +115,9 @@ export default function FarmCottageHome() {
               {signUp.paidOn ? `, paid on ${formatDate(signUp.paidOn)}.` : "."}
             </li>
           )}
-          {estimateApproved && firm.cottage.approvedAt && (
+          {estimateApproved && pricing.approvedAt && (
             <li>
-              The final estimate, approved on {formatStamp(firm.cottage.approvedAt)} as Addendum 1. Your cottage is now{" "}
+              Revised pricing, approved on {formatStamp(pricing.approvedAt)} as {pricing.addendum}. Your cottage is now{" "}
               {inr(cottage.contractValue)} before GST.
             </li>
           )}

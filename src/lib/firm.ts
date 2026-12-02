@@ -7,7 +7,6 @@ import {
   DIVYA_ACCESS_AT,
   EARLIER_BILLS,
   LOW_HOURS,
-  cottageEstimate,
   designSummaries,
   firmCatalogue,
   people as seedPeople,
@@ -102,6 +101,10 @@ import { fallsInMilestone, instalmentOf, milestoneStage, WORKFLOW_TEMPLATE, type
 import { deriveDesk, type DeskApi } from "./desk";
 import { deriveClientRequests, deskEvents, hoursBoughtInTab } from "./fees";
 import { deriveProspects, draftStep1Of } from "./prospects";
+import { contractValue as contractOf, perimeterFromArea, type Priced } from "./estimate";
+import { derivePricing, PRICING_HREF, type PricingApi } from "./pricing";
+import { PROJECT_SPECS } from "./pricing-data";
+import { SPEC_FOR_CATEGORY, type SpecId } from "./spec-sheets";
 
 // The staff side's one pure derivation. Everything a register, a board or a ledger shows
 // is worked out here from the seed in firm-data.ts and the events recorded in this tab.
@@ -165,7 +168,10 @@ export type MilestoneView = Omit<MilestoneSeed, "state"> & {
 
 export type ProjectView = Omit<ProjectSeed, "milestones" | "plan"> & {
   milestones: MilestoneView[];
+  /** Before GST: as signed plus every addendum (revised pricing included). */
   contractValue: number;
+  /** The contract value before GST, its GST and with GST: payments and demand letters are paid with GST. */
+  contract: Priced;
   valueHistory: { label: string; amount: number; at: string }[];
   /** 11 cells, or 12 after a split. */
   strip: StripCell[];
@@ -391,8 +397,11 @@ export type DraftView = Draft & {
   opened: boolean;
   openedAt?: string;
   projectId?: ProjectId;
-  /** Filled in from a converted prospect's enquiry (step 1, the sign-up money); the rest is for step 2. */
-  fromProspect?: { prospectId: string; category: CategoryId; plotArea: number; bedrooms: number; budget: number };
+  /**
+   * Filled in from a converted prospect's enquiry (step 1, the sign-up money); the rest is for
+   * step 2, `specId` being the spec its category points to.
+   */
+  fromProspect?: { prospectId: string; category: CategoryId; specId: SpecId; plotArea: number; bedrooms: number; budget: number };
 };
 
 export type ProjectSchedule = ScheduleChange & { projectId: ProjectId };
@@ -446,6 +455,7 @@ export type FirmCore = {
   receipts: Receipt[];
   designs: DesignView[];
   scheduleChanges: ProjectSchedule[];
+  /** The cottage's revised pricing in the older screens' words; the record itself is revisedPricingFor("iyer-cottage"). */
   cottage: { estimate: "waiting" | "approved"; schedule: "waiting" | "approved"; approvedAt?: string };
   nextRequestNo: string;
   nextPoNo: string;
@@ -484,7 +494,7 @@ export type FirmCore = {
   plan: (id: ProjectId) => PlanView | null;
   /** Every plan task given to a person, open ones first, across projects. */
   planTasksFor: (person: PersonId) => PlanView["tasks"];
-};
+} & PricingApi;
 
 /** Everything the staff screens read: the registers, and the BD and architect refinement from desk.ts. */
 export type Firm = FirmCore & DeskApi;
@@ -755,6 +765,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         ? {
             prospectId: prospect.id,
             category: prospect.category,
+            specId: SPEC_FOR_CATEGORY[prospect.category],
             plotArea: prospect.plotArea,
             bedrooms: prospect.bedrooms,
             budget: prospect.budget,
@@ -763,9 +774,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     };
   });
 
-  // Project seeds with this tab's openings, team changes and the cottage's addendum.
-  const estimateApproved = of("estimate.approved")[0];
-  const cottageScheduleApproved = of("cottage-schedule.approved")[0];
+  // Project seeds with this tab's openings and team changes; revised pricing is laid over them below.
   const seeds: ProjectSeed[] = seedProjects.map((seed) => {
     const p: ProjectSeed = {
       ...seed,
@@ -777,13 +786,17 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       },
       milestones: seed.milestones.map((m) => ({ ...m })),
       revisions: [...seed.revisions],
+      specId: seed.specId ?? PROJECT_SPECS[seed.id]?.specId,
     };
     if (p.id === "kulkarni") {
       const draft = drafts.find((d) => d.id === "kulkarni");
       const opened = of("workspace.opened").find((e) => e.projectId === "kulkarni");
       if (opened && draft) {
-        const value = (draft.step2?.area ?? p.builtUpArea) * (draft.step2?.rate ?? p.ratePerSqFt);
+        // Built-up area x rate is the contract value; add-ons go on top.
+        const value = contractOf(draft.step2?.area ?? p.builtUpArea, draft.step2?.rate ?? p.ratePerSqFt, draft.step2?.addOns ?? []).amount;
         const template = templateOf(draft.step2?.category ?? p.category);
+        if (draft.step2?.category) p.category = draft.step2.category;
+        if (draft.step2?.specId) p.specId = draft.step2.specId;
         // The code from the layout and plot number BD entered, and the first client's initials.
         p.layout = draft.step1?.layout || p.layout;
         p.plotNo = draft.step1?.plotNo || p.plotNo;
@@ -797,6 +810,8 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         p.originalValue = value;
         p.builtUpArea = draft.step2?.area ?? p.builtUpArea;
         p.ratePerSqFt = draft.step2?.rate ?? p.ratePerSqFt;
+        // The compound wall as step 2 priced it: step 1's perimeter, else from the plot area.
+        p.plotPerimeter = draft.step1?.plotPerimeter || perimeterFromArea(draft.step2?.plotArea ?? 0) || p.plotPerimeter;
         p.handoff = p.handoff || "Opened in this demo.";
         if (draft.step4?.head) p.team.head = draft.step4.head;
         if (draft.step4?.poc) p.team.poc = draft.step4.poc;
@@ -808,17 +823,6 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
           ...template.milestones,
         ].map((row) => ({ ...row, amount: Math.round((value * row.percent) / 100), state: "to-come" as const }));
       }
-    }
-    if (p.id === "iyer-cottage" && estimateApproved) {
-      p.revisions.push({
-        id: "cottage-addendum-1",
-        label: "Addendum 1, final estimate",
-        amount: cottageEstimate.amount - p.originalValue,
-        days: 0,
-        approvedAt: estimateApproved.at,
-      });
-      p.builtUpArea = cottageEstimate.partA.area;
-      p.milestones = p.milestones.map((m) => ({ ...m, amount: cottageEstimate.schedule[m.n] ?? m.amount }));
     }
     for (const e of of("head.changed")) if (e.projectId === p.id) p.team.head = e.to;
     for (const e of of("member.added")) {
@@ -841,6 +845,11 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     }
     return p;
   });
+  // Specs and revised pricing: an approved revised pricing becomes the next addendum, sets the
+  // final area and re-spreads the instalments not yet billed (pricing.ts).
+  const pricing = derivePricing({ events, seeds, drafts, people });
+  pricing.applyTo(seeds);
+  const cottagePricing = pricing.api.revisedPricingFor("iyer-cottage");
   const seedOf = (id: ProjectId) => seeds.find((p) => p.id === id);
   const projectName = (id: ProjectId) => seedOf(id)?.name ?? id;
   const clientWord = (id: ProjectId) => (id === "iyer" || id === "iyer-cottage" ? "Meera" : "client");
@@ -1161,7 +1170,15 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
             const update = [...of("site-task.progress")].reverse().find((e) => e.taskId === taskId);
             return update ? { percent: update.percent, at: update.at } : null;
           },
-          designOf: (templateId) => seededDesignState(p.id, templateId, events),
+          designOf: (templateId) => {
+            // The final estimation is the project's revised pricing once there is one: under way
+            // once sent, done when the client approves it.
+            const revised = templateId === "fa-estimate" ? pricing.api.revisedPricingFor(p.id) : null;
+            if (revised?.state === "approved" && revised.approvedAt)
+              return { state: "done", startedOn: datePart(revised.sentAt ?? revised.createdAt), doneOn: datePart(revised.approvedAt) };
+            if (revised && revised.state !== "draft") return { state: "in-progress", startedOn: datePart(revised.sentAt ?? revised.createdAt) };
+            return seededDesignState(p.id, templateId, events);
+          },
         })
       : null;
     if (plan) planViews.set(p.id, plan);
@@ -1386,6 +1403,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       ...p,
       milestones,
       contractValue,
+      contract: withGst(contractValue),
       valueHistory,
       strip,
       stageWords,
@@ -2424,19 +2442,22 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     }
 
     if (me.role === "bd") {
-      const cottage = projectOf("iyer-cottage");
-      if (cottage && !estimateApproved && cottage.team.poc === person)
+      // Revised pricing with the client, on the projects this person holds.
+      for (const r of pricing.api.revisedPricing) {
+        const p = projectOf(r.projectId);
+        if (!p || r.state !== "sent" || p.team.poc !== person || !r.issuedOn) continue;
         items.push(
-          withClient(cottage, {
-            id: "estimate:iyer-cottage",
-            projectId: "iyer-cottage",
-            title: "Iyer Farm Cottage, final estimate",
-            sentence: `Issued ${formatShortDate(cottageEstimate.issuedOn)}, valid until ${formatShortDate(cottageEstimate.validUntil)}.`,
-            days: daysSince(cottageEstimate.issuedOn),
-            href: "/staff/bd/estimate/iyer-cottage",
-            figure: inr(cottageEstimate.amount),
+          withClient(p, {
+            id: `estimate:${p.id}`,
+            projectId: p.id,
+            title: `${p.name}, revised pricing`,
+            sentence: `Issued ${formatShortDate(r.issuedOn)}, valid until ${formatShortDate(r.validUntil ?? r.issuedOn)}.`,
+            days: daysSince(r.issuedOn),
+            href: p.id === "iyer-cottage" ? "/staff/bd/estimate/iyer-cottage" : PRICING_HREF.staff(p.id),
+            figure: inr(r.next.amount),
           }),
         );
+      }
     }
     return items;
   }
@@ -2646,9 +2667,9 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     designs: designViews,
     scheduleChanges,
     cottage: {
-      estimate: estimateApproved ? "approved" : "waiting",
-      schedule: cottageScheduleApproved ? "approved" : "waiting",
-      approvedAt: estimateApproved?.at,
+      estimate: cottagePricing?.state === "approved" ? "approved" : "waiting",
+      schedule: cottagePricing?.scheduleState === "approved" ? "approved" : "waiting",
+      approvedAt: cottagePricing?.approvedAt,
     },
     nextRequestNo: nextNumber("MR-2026-", allNumbers("MR-2026-", requests.map((r) => r.no)), 4),
     nextPoNo: nextNumber("PO-2026-", allNumbers("PO-2026-", pos.map((po) => po.no)), 4),
@@ -2684,6 +2705,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         .flatMap((plan) => plan.tasks.filter((t) => t.assignee === person))
         .sort((a, b) => order[a.state] - order[b.state] || a.plannedStart.localeCompare(b.plannedStart));
     },
+    ...pricing.api,
   };
   return { ...core, ...deriveDesk(core, events) };
 }

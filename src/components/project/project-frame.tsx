@@ -21,7 +21,9 @@ import { templateOf, type ProjectId, type StaffRole } from "@/lib/firm-data";
 // payment stages have come, then the row of tabs as glass pills. A
 // tab a role may not open is not drawn. A draft shows how far its setting up has gone.
 
-type Tab = { label: string; path: string; roles?: StaffRole[] };
+// `pricing`: drawn only once the project has revised pricing, or may have one (after design,
+// before construction).
+type Tab = { label: string; path: string; roles?: StaffRole[]; pricing?: true };
 
 const TABS: Tab[] = [
   { label: "Overview", path: "" },
@@ -30,6 +32,7 @@ const TABS: Tab[] = [
   { label: "Designs", path: "/designs" },
   { label: "Materials", path: "/materials" },
   { label: "Estimate", path: "/estimate" },
+  { label: "Revised pricing", path: "/pricing", pricing: true },
   { label: "Requests", path: "/hours" },
   { label: "Team", path: "/team" },
   { label: "Money", path: "/money", roles: ["finance", "admin"] },
@@ -62,7 +65,8 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
   if (!p) return null;
 
   const base = `/staff/projects/${p.id}`;
-  const tabs = TABS.filter((t) => !t.roles || t.roles.includes(role));
+  const priceable = !!firm.revisedPricingFor(p.id) || p.phase === "invited" || p.phase === "in-design";
+  const tabs = TABS.filter((t) => (!t.roles || t.roles.includes(role)) && (!t.pricing || priceable));
   // Matched against every tab, so a tab this role may not open is never shown as another.
   const active = TABS.find((t) => t.path !== "" && pathname.startsWith(`${base}${t.path}`)) ?? TABS[0];
   const home = PLACES[role][0];

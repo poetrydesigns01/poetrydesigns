@@ -28,7 +28,7 @@ const BD_WORDS: Record<string, string> = {
   "su-advance": "Sign-up advance",
   "pd-brief": "Design brief",
   "fa-pre-structure": "Design & cost approval",
-  "fa-estimate": "Final estimate",
+  "fa-estimate": "Revised pricing",
   "fa-advance": "Mobilisation advance",
   "in-final": "Final inspection",
   "ho-noc": "NOC",

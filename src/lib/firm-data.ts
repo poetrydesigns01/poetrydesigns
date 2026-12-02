@@ -13,6 +13,8 @@ import {
 } from "./demo-data";
 import type { StoreyGroup } from "./projection";
 import type { DeskEventBody } from "./bd-data";
+import type { DraftSpecChange, PricingEventBody } from "./pricing-data";
+import type { SpecId } from "./spec-sheets";
 import { projectCode, type PlanSeed } from "./workflow-plan";
 import { milestoneStage, WORKFLOW_TEMPLATE } from "./workflow-template";
 
@@ -597,6 +599,8 @@ export type ProjectSeed = {
   costNote?: string;
   /** The project plan generated from the workflow template, and how far it has got. */
   plan?: PlanSeed;
+  /** The spec sheet it was signed on (pricing-data.ts PROJECT_SPECS); set as the firm is derived. */
+  specId?: SpecId;
 };
 
 function mapsLink(lat: number, lng: number): string {
@@ -997,7 +1001,7 @@ export const projects: ProjectSeed[] = [
     onboardedBy: "rohan",
     originalValue: 5720000,
     revisions: [],
-    team: { poc: "rohan", head: "lakshmi", architects: ["karan"], engineers: [], procurement: ["prakash"] },
+    team: { poc: "rohan", head: "vikram", architects: ["karan"], engineers: [], procurement: ["prakash"] },
     handoff: "Rakesh wants the design fast; he has a plan approval appointment in December.",
     phase: "invited",
     milestones: schedule("cement-blocks", 5720000, { 0: { state: "paid", paidOn: "2026-11-06" } }),
@@ -1485,6 +1489,11 @@ export const registerNotes: RegisterNote[] = [
 /** The reason the client sees for splitting Iyer milestone 5. */
 export const SPLIT_REASON = "Your bank releases this stage in two parts.";
 
+/**
+ * The cottage's revised pricing as fixed figures, for older screens. The live record is the
+ * general one (pricing-data.ts seedPricingEvents, firm.revisedPricingFor("iyer-cottage")),
+ * which works out the same figures.
+ */
 export const cottageEstimate = {
   projectId: "iyer-cottage" as ProjectId,
   issuedOn: "2026-11-11",
@@ -2021,7 +2030,7 @@ export const seedLog: LogEntry[] = [
   { id: "l3", at: "2026-06-24T20:45", by: "meera", projectId: "iyer", kind: "client", action: "Approved the final draft floor plan, version 1." },
   { id: "l4", at: "2026-07-01T21:00", by: "meera", projectId: "iyer", kind: "client", action: "Approved the 3D final elevation, version 1." },
   { id: "l7", at: "2026-07-02T20:10", by: "meera", projectId: "iyer", kind: "client", action: "Approved the design and cost, pre structure." },
-  { id: "l9", at: "2026-07-10T21:00", by: "meera", projectId: "iyer", kind: "client", action: "Approved the final estimation." },
+  { id: "l9", at: "2026-07-10T21:00", by: "meera", projectId: "iyer", kind: "client", action: "Approved the revised pricing." },
   { id: "l8", at: "2026-07-13T18:40", by: "meera", projectId: "iyer", kind: "client", action: "Approved payment for Instalment 1, ₹15,64,680." },
   { id: "l10", at: "2026-09-01T21:02", by: "meera", projectId: "iyer", kind: "client", action: "Approved payment for Instalment 2, ₹15,41,670." },
   {
@@ -2155,11 +2164,20 @@ export type DraftStep1 = {
 };
 
 export type DraftStep2 = {
+  /** Set from the spec (SpecSheet.category); still saved for older steps that have no spec. */
   category: CategoryId;
+  /** Built-up area, sq ft. */
   area: number;
+  /** Before GST, per sq ft: the spec's rate when chosen, and still editable. */
   rate: number;
   addOns: { name: string; amount: number }[];
   partB: { id: string; name: string; amount: number }[];
+  /** The client's spec. */
+  specId?: SpecId;
+  /** Plot area, sq ft. */
+  plotArea?: number;
+  /** Lines changed for this client; they go with the project when the workspace opens. */
+  lineOverrides?: DraftSpecChange[];
 };
 
 export type DraftStep3 = {
@@ -2211,8 +2229,11 @@ export const seedDrafts: Draft[] = [
     },
     step2: {
       category: "eco",
+      specId: "eb6",
+      plotArea: 4800,
       area: 2400,
       rate: 2800,
+      lineOverrides: [{ lineId: "f-master", spec: "Kota Stone (Pre-polished)", reason: "Aditi wants Kota in every room." }],
       addOns: [],
       partB: [
         { id: "compound", name: "Compound wall, gate and setback works", amount: 820000 },
@@ -2235,7 +2256,8 @@ export const emailRules: { event: string; to: string }[] = [
   { event: "Client accepts a stage or approves a payment", to: "The Project Head and the accountant" },
   { event: "Material request raised", to: "Procurement for that site, with project, material and quantity" },
   { event: "Cost revision raised", to: "Everyone on the project, client included" },
-  { event: "Cost revision or final estimate approved", to: "The Project Head, procurement lead, accountant and admin" },
+  { event: "Revised pricing sent", to: "The client" },
+  { event: "Cost revision or revised pricing approved", to: "The Project Head, procurement lead, accountant and admin" },
   { event: "Schedule change proposed", to: "The client" },
   { event: "Client asks for more hours", to: "Business development and admin" },
   { event: "Hours added", to: "The client and the accountant" },
@@ -2299,7 +2321,9 @@ export type EventBody =
   | ({ kind: "schedule.proposed"; parts: [number, number]; reason: string } & At)
   | ({ kind: "schedule.decided"; status: "approved" | "changes-asked"; comment?: string } & At)
   | ({ kind: "milestone.revised"; from: string; to: string; reason: string } & At)
+  /** Older screens' approval of the cottage's revised pricing: read as revised-pricing.approved. */
   | { kind: "estimate.approved"; projectId: "iyer-cottage"; note?: string }
+  /** Older screens' approval of the cottage's new schedule: read as revised-pricing.schedule-approved. */
   | { kind: "cottage-schedule.approved" }
   | { kind: "credits.requested"; projectId: ProjectId; hours: number }
   | { kind: "credits.added"; addition: CreditAddition }
@@ -2372,7 +2396,9 @@ export type EventBody =
   /** The admin gave a plan task to someone else. `taskId` is the template task id ("m4-ff-blocks"). */
   | { kind: "plan.task-assigned"; projectId: ProjectId; taskId: string; to: PersonId; from?: PersonId; reason?: string }
   // ---- Prospects, client requests and fees, client feedback, architects on a project, pictures (bd-data.ts) ----
-  | DeskEventBody;
+  | DeskEventBody
+  // ---- Spec sheets and revised pricing (pricing-data.ts) ----
+  | PricingEventBody;
 
 /** One entry in the record. `id` is "e1", "e2", ... in order; `at` comes from stampNow(). */
 export type FirmEvent = EventBody & { id: string; at: string; by: PersonId };

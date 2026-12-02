@@ -54,7 +54,9 @@ export function EstimatePage({ id }: { id: ProjectId }) {
                 Grand total
               </h2>
               <p className="figure text-32">{inr(result.grandTotal)}</p>
-              <p className="text-13 text-lime/75">With GST</p>
+              <p className="text-13 text-lime/75">
+                With GST · <span className="figure">{inr(result.grand.amount)}</span> before GST
+              </p>
             </section>
           </aside>
           <div className="min-w-0 lg:col-start-1 lg:row-start-1">

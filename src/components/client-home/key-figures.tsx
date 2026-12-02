@@ -3,6 +3,7 @@
  */
 import type { ReactNode } from "react";
 import { StatusChip } from "@/components/register/status-chip";
+import { withGst } from "@/lib/demo-data";
 import { formatDate, inr } from "@/lib/format";
 import type { PaymentStageView, Tone } from "@/lib/portal";
 import { ContractIcon, KeyIcon, PaidIcon, RupeeIcon } from "./icons";
@@ -45,7 +46,12 @@ export function KeyFigures({
     <ul className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4" aria-label="Key figures">
       <Stat icon={<ContractIcon className="size-4" />} label="Contract value">
         <p className="figure text-17 text-ink min-[360px]:text-22">{inr(contractValue)}</p>
-        <p className="mt-auto text-13 text-ink-soft">Before GST</p>
+        <p className="mt-auto grid text-13 text-ink-soft">
+          <span>Before GST</span>
+          <span>
+            <span className="figure">{inr(withGst(contractValue).total)}</span> with GST
+          </span>
+        </p>
       </Stat>
       <Stat icon={<PaidIcon className="size-4" />} label="Paid">
         <p className="figure text-17 text-ink min-[360px]:text-22">{inr(paid)}</p>

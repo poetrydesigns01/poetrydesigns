@@ -4,16 +4,24 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Chip, ChipGroup, field } from "@/components/register/chips";
 import { DropZone } from "@/components/register/drop-zone";
 import { Field } from "@/components/register/field";
 import { usePause } from "@/components/register/recording-pause";
+import { Icon, ROW_ACTION } from "@/components/admin/glass-kit";
+import { ClientSheet, type ClientLineChange } from "@/components/specs/edit-client-sheet";
+import { SpecCard } from "@/components/specs/spec-card";
+import { Chevron } from "@/components/specs/edit-lines";
 import { TODAY } from "@/lib/demo-data";
 import { useDemo, useFirm } from "@/lib/demo-store";
+import { GST_PERCENT, perimeterFromArea, type EstimateResult } from "@/lib/estimate";
 import { estimate, type DraftView } from "@/lib/firm";
 import type { CategoryId, PersonId, Template } from "@/lib/firm-data";
 import { formatDate, formatStampShort, inr } from "@/lib/format";
+import type { DraftSpecChange } from "@/lib/pricing-data";
+import { specSheetView } from "@/lib/pricing";
+import { findLine, SPEC_FOR_CATEGORY, type SpecId, type SpecSheet } from "@/lib/spec-sheets";
 import { customerInitials, layoutCode, plotNumber, projectCode } from "@/lib/workflow-plan";
 import { StatusChip } from "@/components/register/status-chip";
 import { budgetWords, coordinateWords, draftName, parseMaps } from "./bd-words";
@@ -46,6 +54,10 @@ export type StepProps = {
   onSaved: (step: StepNo) => void;
   /** The save is the screen's one primary action until every step is done. */
   primary?: boolean;
+  /** Opens another step; "specs" lands on step 2's client sheet. */
+  onOpen?: (step: StepNo, focus?: "specs") => void;
+  /** Where the step was opened to land. */
+  focus?: "specs";
 };
 
 /** Which steps hold what the workspace needs, as the record counts them. */
@@ -58,6 +70,11 @@ export function stepsDone(draft: DraftView): Record<StepNo, boolean> {
   };
 }
 
+/** The plot perimeter for the compound wall: step 1's, or worked out from step 2's plot area. */
+function perimeterOfDraft(draft: DraftView, plotArea = draft.step2?.plotArea ?? 0): number {
+  return draft.step1?.plotPerimeter || perimeterFromArea(plotArea);
+}
+
 /** The money in a draft as the estimate works it out, from what step 1 and step 2 hold. */
 function estimateOf(draft: DraftView, step2: NonNullable<DraftView["step2"]>, templates: Template[], perimeter?: number) {
   return estimate({
@@ -68,7 +85,7 @@ function estimateOf(draft: DraftView, step2: NonNullable<DraftView["step2"]>, te
     area: step2.area,
     rate: step2.rate,
     addOns: step2.addOns,
-    plotPerimeter: perimeter ?? draft.step1?.plotPerimeter ?? 0,
+    plotPerimeter: perimeter ?? perimeterOfDraft(draft, step2.plotArea),
     partB: step2.partB,
     issuedOn: TODAY,
     milestones: templateIn(templates, step2.category).milestones,
@@ -143,9 +160,23 @@ function SaveStep({
   );
 }
 
-/** A step's sheet: its title with the sheet's rule, then its fields. Locked, it is a record. */
-function StepSheet({ step, locked, children }: { step: StepNo; locked: boolean; children: ReactNode }) {
+/**
+ * A step's sheet: its title with the sheet's rule, then its fields. Locked, it is a record.
+ * An `aside` stands in the right-hand column from 1024 px (above the fields on a phone),
+ * outside the fields, so it still opens when the step is locked.
+ */
+function StepSheet({ step, locked, aside, children }: { step: StepNo; locked: boolean; aside?: ReactNode; children: ReactNode }) {
   const id = useId();
+  const form = (
+    <form
+      onSubmit={(event) => event.preventDefault()}
+      className={`grid min-w-0 gap-5 ${aside ? "lg:col-start-1 lg:row-start-1" : ""}`}
+    >
+      <fieldset disabled={locked} className="grid min-w-0 gap-5">
+        {children}
+      </fieldset>
+    </form>
+  );
   return (
     <section aria-labelledby={id} className="glass-strong grid gap-5 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -155,11 +186,84 @@ function StepSheet({ step, locked, children }: { step: StepNo; locked: boolean; 
         </h2>
         {locked && <StatusChip tone="locked">Locked</StatusChip>}
       </div>
-      <form onSubmit={(event) => event.preventDefault()} className="grid gap-5">
-        <fieldset disabled={locked} className="grid min-w-0 gap-5">
-          {children}
-        </fieldset>
-      </form>
+      {aside ? (
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_17rem] xl:grid-cols-[minmax(0,1fr)_19rem]">
+          <div className="min-w-0 lg:col-start-2 lg:row-start-1">{aside}</div>
+          {form}
+        </div>
+      ) : (
+        form
+      )}
+    </section>
+  );
+}
+
+/** The sign-up and ten instalments: each share before GST (from 640 px) and with GST, which is what is billed. */
+function ScheduleTable({ rows }: { rows: EstimateResult["schedule"] }) {
+  return (
+    <table className="w-full border-collapse text-15">
+      <caption className="sr-only">Sign-up and ten instalments on Part A, before and with GST</caption>
+      <thead>
+        <tr>
+          <th scope="col" className="w-full pb-1 text-left">
+            <span className="sr-only">Payment</span>
+          </th>
+          <th scope="col" className="pb-1 text-right">
+            <span className="sr-only">Share</span>
+          </th>
+          <th scope="col" className="lettering hidden pb-1 pl-3 text-right font-semibold text-ink-soft sm:table-cell">
+            Before GST
+          </th>
+          <th scope="col" className="lettering pb-1 pl-3 text-right font-semibold text-ink">
+            With GST
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.n} className="border-t border-ink/10 align-baseline">
+            <th scope="row" className="py-1.5 pr-3 text-left font-normal">
+              {row.n === 0 ? "Sign-up" : `${row.n}. ${row.name}`}
+            </th>
+            <td className="py-1.5 text-right text-ink-soft">{row.percent}%</td>
+            <td className="figure hidden whitespace-nowrap py-1.5 pl-3 text-right text-ink-soft sm:table-cell">{inr(row.amount)}</td>
+            <td className="figure whitespace-nowrap py-1.5 pl-3 text-right text-17">{inr(row.total)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** The contract value, before GST and with GST side by side: built-up area × rate, add-ons on top. */
+function ContractHero({ area, rate, value }: { area: number; rate: number; value: EstimateResult["partA"] }) {
+  const id = useId();
+  // A crore and more takes a size down on the narrowest phones, so both figures keep one line.
+  const size = value.total >= 1e7 ? "text-17 min-[400px]:text-22 lg:text-32" : "text-22 lg:text-32";
+  return (
+    <section aria-labelledby={id} className="glass-dark grid gap-3 p-4 sm:p-5" aria-live="polite">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h3 id={id} className="lettering text-lime/75">
+          Contract value
+        </h3>
+        <p className="figure text-13 text-lime/75">
+          {area.toLocaleString("en-IN")} sq ft × {inr(rate)}
+          {value.addOns > 0 ? ` + ${inr(value.addOns)} add-ons` : ""}
+        </p>
+      </div>
+      <dl className="grid grid-cols-2 gap-2 sm:gap-3">
+        <div className="glass-inner min-w-0 px-3 py-2.5">
+          <dt className="lettering text-lime/75">Before GST</dt>
+          <dd className={`figure whitespace-nowrap ${size}`}>{inr(value.amount)}</dd>
+        </div>
+        <div className="glass-inner min-w-0 px-3 py-2.5">
+          <dt className="lettering text-lime/75">With GST</dt>
+          <dd className={`figure whitespace-nowrap ${size}`}>{inr(value.total)}</dd>
+        </div>
+      </dl>
+      <p className="text-13 text-lime/75">
+        GST {GST_PERCENT}%, {inr(value.gst)}. Payments are billed with GST.
+      </p>
     </section>
   );
 }
@@ -200,7 +304,7 @@ function NumberInput({
         value={value}
         onChange={(event) => onChange(Math.max(0, Number(event.target.value) || 0))}
       />
-      {unit && <span className="text-15 text-ink">{unit}</span>}
+      {unit && <span className="whitespace-nowrap text-15 text-ink">{unit}</span>}
     </span>
   );
 }
@@ -433,69 +537,146 @@ function partBRows(template: Template, saved: NonNullable<DraftView["step2"]> | 
   });
 }
 
-export function StepEstimate({ draft, locked, onSaved, primary }: StepProps) {
+/**
+ * The five specs to choose from: the four main ones (cement and eco block, 6 and 8 inch) and,
+ * on its own row, the farmhouse. Each reads by its rate, then its name and code.
+ */
+function SpecPicker({ specs, value, onChoose }: { specs: SpecSheet[]; value: SpecId | null; onChoose: (id: SpecId) => void }) {
+  const id = useId();
+  const chip = (s: SpecSheet) => (
+    <Chip key={s.id} pressed={value === s.id} onClick={() => onChoose(s.id)} detail={s.code}>
+      <span className="figure block">{inr(s.rate)}</span>
+      <span className="block text-15">{s.name}</span>
+    </Chip>
+  );
+  return (
+    <div role="group" aria-labelledby={id}>
+      <p id={id} className="text-15 font-semibold">
+        Spec
+      </p>
+      <div className="mt-2 grid grid-cols-2 gap-2 lg:grid-cols-4">{specs.filter((s) => s.id !== "farmhouse").map(chip)}</div>
+      <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">{specs.filter((s) => s.id === "farmhouse").map(chip)}</div>
+    </div>
+  );
+}
+
+export function StepEstimate({ draft, locked, onSaved, primary, focus }: StepProps) {
   const saved = draft.step2;
   const ids = useId();
-  const { templates } = useFirm();
+  const firm = useFirm();
+  const { templates } = firm;
   const templateOf = (id: CategoryId) => templateIn(templates, id);
-  // A converted prospect's enquiry says which category to start from.
-  const startCategory: CategoryId = saved?.category ?? draft.fromProspect?.category ?? "city-villa";
-  const [category, setCategory] = useState<CategoryId>(startCategory);
+  // A saved step keeps its spec; a converted prospect's enquiry suggests one; otherwise BD picks.
+  const startSpec: SpecId | null = saved?.specId ?? (saved ? SPEC_FOR_CATEGORY[saved.category] : (draft.fromProspect?.specId ?? null));
+  const startCategory: CategoryId =
+    saved?.category ?? (startSpec ? firm.spec(startSpec).category : (draft.fromProspect?.category ?? "city-villa"));
+  const [specId, setSpecId] = useState<SpecId | null>(startSpec);
+  const [plotArea, setPlotArea] = useState(saved?.plotArea ?? draft.fromProspect?.plotArea ?? 0);
   const [area, setArea] = useState(saved?.area ?? 0);
-  const [rate, setRate] = useState(saved?.rate ?? templateOf(startCategory).ratePerSqFt);
+  const [rate, setRate] = useState(saved?.rate ?? (startSpec ? firm.specDefaults(startSpec).rate : 0));
+  const [overrides, setOverrides] = useState<DraftSpecChange[]>(() => (saved?.lineOverrides ?? []).map((c) => ({ ...c })));
   const [addOns, setAddOns] = useState(saved?.addOns ?? []);
   const [partB, setPartB] = useState<PartBRow[]>(() => partBRows(templateOf(startCategory), saved));
-  const perimeter = draft.step1?.plotPerimeter ?? 0;
-  const template = templateOf(category);
+  const [showSchedule, setShowSchedule] = useState(false);
+  const specsRef = useRef<HTMLElement>(null);
+  const sheet = specId ? firm.spec(specId) : null;
+  // The spec sets the milestone template the project follows.
+  const category: CategoryId = sheet?.category ?? startCategory;
+  const perimeter = perimeterOfDraft(draft, plotArea);
+  const fromPlot = !draft.step1?.plotPerimeter && perimeter > 0;
+  // The client's sheet with the lines changed here, before they are saved.
+  const view = sheet ? specSheetView(sheet, rate, overrides) : null;
+
+  // Opened from the agreement's spec: land on the client's sheet.
+  useEffect(() => {
+    if (focus === "specs") specsRef.current?.scrollIntoView({ block: "start" });
+  }, [focus]);
 
   const step2 = {
     category,
+    specId: specId ?? undefined,
+    plotArea,
     area,
     rate,
     addOns: addOns.filter((a) => a.name.trim() && a.amount > 0),
     partB: partB.filter((p) => p.on && (p.computed || p.amount > 0)).map((p) => ({ id: p.id, name: p.name, amount: p.amount })),
+    // Only the lines that differ from the sheet, so a reset line goes back to the standard.
+    lineOverrides: (view?.changed ?? []).map(
+      (l): DraftSpecChange => ({
+        lineId: l.id,
+        spec: l.spec,
+        ...(l.standard && l.status !== l.standard.status ? { status: l.status } : {}),
+        ...(l.change?.reason ? { reason: l.change.reason } : {}),
+      }),
+    ),
   };
   const result = estimateOf(draft, step2, templates, perimeter);
   const wall = result.partB.items.find((item) => item.name === partB.find((p) => p.computed)?.name);
 
   const check = () => {
-    if (!(area > 0)) return "Add the area";
+    if (!specId) return "Choose the spec";
+    if (!(plotArea > 0)) return "Add the plot area";
+    if (!(area > 0)) return "Add the built-up area";
     if (!(rate > 0)) return "Add the rate";
     if (addOns.some((a) => (a.name.trim() === "") !== (a.amount === 0))) return "Complete or remove each add-on";
     if (partB.some((p) => p.on && p.computed) && !(perimeter > 0)) return "Add the plot perimeter in step 1";
     return "";
   };
 
-  const choose = (id: CategoryId) => {
-    setCategory(id);
-    // Choosing a category loads its template rate; the area stays as typed.
-    setRate(templateOf(id).ratePerSqFt);
+  const choose = (id: SpecId) => {
+    if (id === specId) return;
+    // Choosing a spec loads its rate (still editable) and keeps the lines it shares.
+    const next = firm.spec(id);
+    setSpecId(id);
+    setRate(firm.specDefaults(id).rate);
+    setOverrides((list) => list.filter((c) => findLine(next, c.lineId)));
   };
+
+  const changeLine = (c: ClientLineChange) => {
+    const found = sheet ? findLine(sheet, c.lineId) : undefined;
+    if (!found) return;
+    const standard = c.spec === found.line.spec && c.status === found.line.status;
+    setOverrides((list) => {
+      const rest = list.filter((o) => o.lineId !== c.lineId);
+      if (standard) return rest;
+      return [
+        ...rest,
+        {
+          lineId: c.lineId,
+          spec: c.spec,
+          ...(c.status !== found.line.status ? { status: c.status } : {}),
+          ...(c.reason ? { reason: c.reason } : {}),
+        },
+      ];
+    });
+  };
+  const resetLine = (lineId: string) => setOverrides((list) => list.filter((o) => o.lineId !== lineId));
 
   return (
     <StepSheet step={2} locked={locked}>
-      <ChipGroup label="Category" columns={2}>
-        {templates.map((t) => (
-          <Chip key={t.id} pressed={category === t.id} onClick={() => choose(t.id)} detail={`${inr(t.ratePerSqFt)} per sq ft`}>
-            {t.name}
-          </Chip>
-        ))}
-      </ChipGroup>
-      <div className="grid gap-5 sm:grid-cols-2">
+      <SpecPicker specs={firm.specs} value={specId} onChoose={choose} />
+      <div className="grid gap-5 sm:grid-cols-3">
+        <Field label="Plot area" hint={draft.fromProspect ? "From the enquiry" : undefined}>
+          <NumberInput value={plotArea} onChange={setPlotArea} unit="sq ft" step={100} wide />
+        </Field>
         <Field
           label="Built-up area"
-          hint={
-            draft.fromProspect
-              ? `Enquiry: plot ${draft.fromProspect.plotArea.toLocaleString("en-IN")} sq ft · ${draft.fromProspect.bedrooms} BHK · ${budgetWords(draft.fromProspect.budget)}`
-              : undefined
-          }
+          hint={draft.fromProspect ? `${draft.fromProspect.bedrooms} BHK · ${budgetWords(draft.fromProspect.budget)}` : undefined}
         >
-          <NumberInput value={area} onChange={setArea} unit="sq ft" step={50} />
+          <NumberInput value={area} onChange={setArea} unit="sq ft" step={50} wide />
         </Field>
-        <Field label="Rate before GST" hint={`Template ${inr(template.ratePerSqFt)}`}>
-          <NumberInput value={rate} onChange={setRate} unit="₹ per sq ft" step={50} />
+        <Field label="Rate per sq ft" hint={sheet ? `Sheet ${inr(sheet.rate)}` : undefined}>
+          <NumberInput value={rate} onChange={setRate} step={50} wide rupees />
         </Field>
       </div>
+
+      {result.contract.amount > 0 ? (
+        <ContractHero area={area} rate={rate} value={result.partA} />
+      ) : (
+        <p className="glass-inner px-4 py-3 text-15 text-ink-soft">{specId ? "Add the built-up area" : "Choose the spec"}</p>
+      )}
+
+      {view && <ClientSheet ref={specsRef} view={view} locked={locked} onChange={changeLine} onReset={resetLine} />}
 
       <fieldset className="grid min-w-0 gap-3">
         <legend className="mb-1 text-15 font-semibold">Add-ons</legend>
@@ -551,7 +732,8 @@ export function StepEstimate({ draft, locked, onSaved, primary }: StepProps) {
                   <p className="text-15 text-ink-soft">
                     {row.on && wall ? (
                       <>
-                        {wall.formula}, <span className="figure text-17 text-ink">{inr(wall.amount)}</span>
+                        {wall.formula}
+                        {fromPlot ? " (from the plot area)" : ""}, <span className="figure text-17 text-ink">{inr(wall.amount)}</span>
                       </>
                     ) : (
                       row.formula
@@ -578,18 +760,49 @@ export function StepEstimate({ draft, locked, onSaved, primary }: StepProps) {
         </ul>
       </fieldset>
 
-      <section aria-labelledby={`${ids}-sum`} className="glass-inner grid gap-1 p-4">
+      <section aria-labelledby={`${ids}-sum`} className="glass-inner grid gap-2 p-4">
         <h3 id={`${ids}-sum`} className="text-15 font-semibold">
           Estimate
         </h3>
-        <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-15">
-          <dt>Part A with GST</dt>
-          <dd className="figure text-right text-17">{inr(result.partA.total)}</dd>
-          <dt>Part B with GST</dt>
-          <dd className="figure text-right text-17">{inr(result.partB.total)}</dd>
-          <dt className="font-semibold">Total with GST</dt>
-          <dd className="figure text-right text-22">{inr(result.grandTotal)}</dd>
-        </dl>
+        <table className="w-full border-collapse text-15">
+          <caption className="sr-only">Part A, Part B and the total, before and with GST</caption>
+          <thead>
+            <tr>
+              <th scope="col" className="w-full pb-1 text-left">
+                <span className="sr-only">Part</span>
+              </th>
+              <th scope="col" className="lettering pb-1 pl-3 text-right font-semibold text-ink-soft">
+                Before GST
+              </th>
+              <th scope="col" className="lettering pb-1 pl-3 text-right font-semibold text-ink">
+                With GST
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr className="border-t border-ink/10 align-baseline">
+              <th scope="row" className="py-1.5 text-left font-normal">
+                Part A
+              </th>
+              <td className="figure whitespace-nowrap py-1.5 pl-3 text-right text-ink-soft">{inr(result.partA.amount)}</td>
+              <td className="figure whitespace-nowrap py-1.5 pl-3 text-right text-17">{inr(result.partA.total)}</td>
+            </tr>
+            <tr className="border-t border-ink/10 align-baseline">
+              <th scope="row" className="py-1.5 text-left font-normal">
+                Part B
+              </th>
+              <td className="figure whitespace-nowrap py-1.5 pl-3 text-right text-ink-soft">{inr(result.partB.amount)}</td>
+              <td className="figure whitespace-nowrap py-1.5 pl-3 text-right text-17">{inr(result.partB.total)}</td>
+            </tr>
+            <tr className="border-t border-ink/10 align-baseline">
+              <th scope="row" className="py-1.5 text-left font-semibold">
+                Total
+              </th>
+              <td className="figure whitespace-nowrap py-1.5 pl-3 text-right text-ink-soft">{inr(result.grand.amount)}</td>
+              <td className="figure whitespace-nowrap py-1.5 pl-3 text-right text-22">{inr(result.grand.total)}</td>
+            </tr>
+          </tbody>
+        </table>
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <StatusChip tone="waiting">Valid until {formatDate(result.validUntil)}</StatusChip>
           {draft.id === "kulkarni" && (
@@ -600,6 +813,30 @@ export function StepEstimate({ draft, locked, onSaved, primary }: StepProps) {
         </div>
       </section>
 
+      {result.contract.amount > 0 && (
+        <section aria-labelledby={`${ids}-pay`} className="glass-inner grid gap-2 px-3 py-1.5">
+          <h3 id={`${ids}-pay`}>
+            <button
+              type="button"
+              aria-expanded={showSchedule}
+              aria-controls={showSchedule ? `${ids}-rows` : undefined}
+              onClick={() => setShowSchedule(!showSchedule)}
+              className="flex min-h-11 w-full cursor-pointer items-center gap-3 text-left"
+            >
+              <span className="flex-1 text-15 font-semibold">Payment schedule</span>
+              <span className="text-15 text-ink-soft">Sign-up</span>
+              <span className="figure text-17">{inr(result.schedule[0]?.total ?? 0)}</span>
+              <Chevron open={showSchedule} />
+            </button>
+          </h3>
+          {showSchedule && (
+            <div id={`${ids}-rows`} className="pb-2">
+              <ScheduleTable rows={result.schedule} />
+            </div>
+          )}
+        </section>
+      )}
+
       <SaveStep draft={draft} step={2} locked={locked} primary={primary} check={check} onSaved={onSaved} data={() => step2} />
     </StepSheet>
   );
@@ -607,7 +844,27 @@ export function StepEstimate({ draft, locked, onSaved, primary }: StepProps) {
 
 // ---- Step 3, agreement and schedule ----
 
-export function StepAgreement({ draft, locked, onSaved, primary }: StepProps) {
+/**
+ * The client's spec by its tier, in the agreement's right-hand column: the card opens the
+ * whole sheet; "Change lines" goes back to step 2's client sheet.
+ */
+function AgreementSpec({ draft, locked, onOpen }: { draft: DraftView; locked: boolean; onOpen?: StepProps["onOpen"] }) {
+  const specId = draft.step2?.specId;
+  if (!specId) return null;
+  return (
+    <div className="grid gap-1">
+      <SpecCard specId={specId} draftId={draft.id} />
+      {!locked && onOpen && (
+        <button type="button" className={`${ROW_ACTION} justify-self-start`} onClick={() => onOpen(2, "specs")}>
+          <Icon name="pencil" />
+          Change lines
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function StepAgreement({ draft, locked, onSaved, primary, onOpen }: StepProps) {
   const saved = draft.step3 as Step3Saved | undefined;
   const surname = (draft.step1?.clients[0] ?? "Client").split(" ").slice(-1)[0];
   const [files, setFiles] = useState<string[]>(saved?.agreementFile ? [saved.agreementFile] : []);
@@ -630,7 +887,7 @@ export function StepAgreement({ draft, locked, onSaved, primary }: StepProps) {
   };
 
   return (
-    <StepSheet step={3} locked={locked}>
+    <StepSheet step={3} locked={locked} aside={step2?.specId ? <AgreementSpec draft={draft} locked={locked} onOpen={onOpen} /> : undefined}>
       <DropZone
         label="Signed agreement (PDF)"
         accept="pdf"
@@ -643,17 +900,27 @@ export function StepAgreement({ draft, locked, onSaved, primary }: StepProps) {
         <Field label="Signed on">
           <input type="date" className={field} value={signedOn} max={TODAY} onChange={(e) => setSignedOn(e.target.value)} />
         </Field>
-        <div className="sm:col-span-2">
-          <p className="text-15 font-semibold">Contract value</p>
-          {result ? (
-            <>
-              <p className="figure mt-1.5 text-22">{inr(value)}</p>
-              <p className="text-15 text-ink-soft">Part A, before GST</p>
-            </>
-          ) : (
+        {result ? (
+          <div role="group" aria-label="Contract value" className="grid grid-cols-2 gap-5 sm:col-span-2">
+            <div className="min-w-0">
+              <p className="text-15 font-semibold">Contract value</p>
+              <p className="figure mt-1.5 text-22">{inr(result.contract.amount)}</p>
+              <p className="text-15 text-ink-soft">Before GST</p>
+            </div>
+            <div className="min-w-0">
+              <p className="text-15 font-semibold">With GST</p>
+              <p className="figure mt-1.5 text-22">{inr(result.contract.total)}</p>
+              <p className="text-15 text-ink-soft">
+                GST {GST_PERCENT}%, {inr(result.contract.gst)}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="sm:col-span-2">
+            <p className="text-15 font-semibold">Contract value</p>
             <p className="mt-1.5 text-15 text-ink-soft">From step 2</p>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       <fieldset className="grid min-w-0 gap-5 sm:grid-cols-3">
@@ -672,20 +939,7 @@ export function StepAgreement({ draft, locked, onSaved, primary }: StepProps) {
       {result && (
         <section aria-label="Payment schedule" className="glass-inner grid gap-2 p-3">
           <p className="text-15 font-semibold">Payment schedule</p>
-          <table className="w-full border-collapse text-15">
-            <caption className="sr-only">Sign-up and ten milestones on Part A, with GST</caption>
-            <tbody>
-              {result.schedule.map((row) => (
-                <tr key={row.n} className="border-t border-ink/10 align-baseline">
-                  <th scope="row" className="py-1.5 pr-3 text-left font-normal">
-                    {row.n === 0 ? "Sign-up" : `${row.n}. ${row.name}`}
-                  </th>
-                  <td className="py-1.5 pr-3 text-right text-ink-soft">{row.percent}%</td>
-                  <td className="figure whitespace-nowrap py-1.5 text-right text-17">{inr(row.total)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ScheduleTable rows={result.schedule} />
         </section>
       )}
 
