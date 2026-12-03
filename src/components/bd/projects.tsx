@@ -13,7 +13,7 @@ import type { NpsBand } from "@/lib/desk";
 import { useFirm } from "@/lib/demo-store";
 import type { Tone } from "@/lib/portal";
 import { Segmented } from "./bd-ui";
-import { ME } from "./prospect-bits";
+import { useMe } from "./prospect-bits";
 
 // The clients' projects as tiles, each with its picture (the 3D elevation once uploaded)
 // and the client's latest score. Rohan's own clients first; everyone's on a tap. "Pictures"
@@ -23,14 +23,15 @@ const BAND_TONE: Record<NpsBand, Tone> = { promoter: "done", passive: "waiting",
 
 export function BdProjects() {
   const firm = useFirm();
+  const meId = useMe();
   const [who, setWho] = useState<"mine" | "all">("mine");
   const [pictures, setPictures] = useState(false);
   const live = firm.projects
     .filter((p) => p.phase !== "draft")
     .sort((a, b) => (b.onboardedOn ?? "").localeCompare(a.onboardedOn ?? ""));
-  const mine = live.filter((p) => firm.advisorOf(p.id) === ME);
+  const mine = live.filter((p) => firm.advisorOf(p.id) === meId);
   const shown = who === "mine" ? mine : live;
-  const nps = firm.npsForPerson(ME);
+  const nps = firm.npsForPerson(meId);
 
   return (
     <>
@@ -70,7 +71,7 @@ export function BdProjects() {
               {shown.map((p) => (
                 <li key={p.id} className="glass-row grid gap-2 px-3 py-3">
                   <p className="truncate text-15 font-semibold text-ink">{p.name}</p>
-                  <ThumbnailUpload projectId={p.id} by={ME} />
+                  <ThumbnailUpload projectId={p.id} by={meId} />
                 </li>
               ))}
             </ul>

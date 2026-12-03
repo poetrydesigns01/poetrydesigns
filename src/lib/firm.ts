@@ -4,6 +4,7 @@
 import { changes, TODAY, withGst } from "./demo-data";
 import type { DemoState } from "./demo-store";
 import {
+  BUSINESS_HEAD,
   DIVYA_ACCESS_AT,
   EARLIER_BILLS,
   LOW_HOURS,
@@ -103,6 +104,7 @@ import { deriveClientRequests, deskEvents, hoursBoughtInTab } from "./fees";
 import { deriveProspects, draftStep1Of } from "./prospects";
 import { contractValue as contractOf, perimeterFromArea, type Priced } from "./estimate";
 import { derivePricing, PRICING_HREF, type PricingApi } from "./pricing";
+import { deriveRateApprovals, draftRateApproval, type RateApi, type RateApprovalView } from "./rate-approval";
 import { deriveDrawings, type DrawingsApi } from "./drawings";
 import { REGISTER_PLAN_TASKS } from "./drawing-schedule";
 import { PROJECT_SPECS } from "./pricing-data";
@@ -404,6 +406,12 @@ export type DraftView = Draft & {
    * step 2, `specId` being the spec its category points to.
    */
   fromProspect?: { prospectId: string; category: CategoryId; specId: SpecId; plotArea: number; bedrooms: number; budget: number };
+  /**
+   * The step 2 rate against its spec sheet (rate-approval.ts); null until a spec is saved. When
+   * `blocked`, the agreement (step 3) cannot be saved nor the workspace opened: a rate below the
+   * sheet waits for the Business Head's approval. `missing` then names it.
+   */
+  rateApproval: RateApprovalView | null;
 };
 
 export type ProjectSchedule = ScheduleChange & { projectId: ProjectId };
@@ -497,6 +505,7 @@ export type FirmCore = {
   /** Every plan task given to a person, open ones first, across projects. */
   planTasksFor: (person: PersonId) => PlanView["tasks"];
 } & PricingApi &
+  RateApi &
   DrawingsApi;
 
 /** Everything the staff screens read: the registers, and the BD and architect refinement from desk.ts. */
@@ -746,8 +755,17 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     const done = [siteDone, draft.step2, draft.step3?.agreementFile ? draft.step3 : undefined, draft.step4?.head ? draft.step4 : undefined];
     const stepsDone = done.filter(Boolean).length;
     const nextIndex = done.findIndex((step) => !step);
-    const missing =
-      nextIndex === 0
+    // A rate below the spec sheet holds the agreement and the opening until the Business Head approves it.
+    const rateApproval = opened ? null : draftRateApproval(draft, events, firstOf);
+    const rateHeld = !!rateApproval?.blocked && (nextIndex < 0 || nextIndex >= 2);
+    const head = firstOf(BUSINESS_HEAD);
+    const missing = rateHeld
+      ? rateApproval?.state === "requested"
+        ? `The rate is with ${head} for approval.`
+        : rateApproval?.state === "declined"
+          ? `${head} declined the rate.`
+          : `The rate needs ${head}’s approval.`
+      : nextIndex === 0
         ? "The client and site are not entered."
         : nextIndex === 1
           ? "The category and estimate are not entered."
@@ -774,6 +792,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
             budget: prospect.budget,
           }
         : undefined,
+      rateApproval,
     };
   });
 
@@ -852,6 +871,26 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
   // final area and re-spreads the instalments not yet billed (pricing.ts).
   const pricing = derivePricing({ events, seeds, drafts, people });
   pricing.applyTo(seeds);
+  // Part B's compound wall and sump are Poetry's rack rates (Setup > Rack rates): the templates
+  // read them, so onboarding and the templates show one figure. One not entered says so.
+  const wallRack = pricing.api.rackRate("compound-wall");
+  const sumpRack = pricing.api.rackRate("sump");
+  const entered = (n: number | null | undefined): n is number => typeof n === "number" && n > 0;
+  for (const t of liveTemplates)
+    t.partB = t.partB.map((item) =>
+      item.id === "compound"
+        ? {
+            ...item,
+            formula: entered(wallRack.rate) && entered(wallRack.fixed) ? `perimeter × ${inr(wallRack.rate)} + ${inr(wallRack.fixed)}` : "No rack rate yet",
+            perimeterRate: entered(wallRack.rate) ? wallRack.rate : undefined,
+            fixed: entered(wallRack.fixed) ? wallRack.fixed : undefined,
+          }
+        : item.id === "sump"
+          ? { ...item, formula: entered(sumpRack.rate) ? inr(sumpRack.rate) : "No rack rate yet", fixed: entered(sumpRack.rate) ? sumpRack.rate : undefined }
+          : item,
+    );
+  // Rates below their spec sheet: drafts and signed projects, and who may ask or decide.
+  const rates = deriveRateApprovals({ events, drafts, seeds, people });
   const cottagePricing = pricing.api.revisedPricingFor("iyer-cottage");
   const seedOf = (id: ProjectId) => seeds.find((p) => p.id === id);
   const projectName = (id: ProjectId) => seedOf(id)?.name ?? id;
@@ -2445,19 +2484,55 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     }
 
     if (me.role === "bd") {
-      // Revised pricing with the client, on the projects this person holds.
+      const head = firstOf(BUSINESS_HEAD);
+      // Revised pricing with the client, on the projects this person holds or prepared.
       for (const r of pricing.api.revisedPricing) {
         const p = projectOf(r.projectId);
-        if (!p || r.state !== "sent" || p.team.poc !== person || !r.issuedOn) continue;
+        if (!p || (p.team.poc !== person && r.preparedBy !== person)) continue;
+        if (r.state === "sent" && r.issuedOn)
+          items.push(
+            withClient(p, {
+              id: `estimate:${p.id}`,
+              projectId: p.id,
+              title: `${p.name}, revised pricing`,
+              sentence: `Issued ${formatShortDate(r.issuedOn)}, valid until ${formatShortDate(r.validUntil ?? r.issuedOn)}.`,
+              days: daysSince(r.issuedOn),
+              href: p.id === "iyer-cottage" ? "/staff/bd/estimate/iyer-cottage" : PRICING_HREF.staff(p.id),
+              figure: inr(r.next.amount),
+            }),
+          );
+        // Sent to the Business Head for approval: with him, for the executive who sent it.
+        else if (r.state === "submitted" && r.submittedAt && r.submittedBy === person) {
+          const days = daysSince(r.submittedAt);
+          items.push(
+            withStamps({
+              id: `estimate:${p.id}`,
+              projectId: p.id,
+              title: `${p.name}, revised pricing`,
+              sentence: `Sent for approval ${formatShortDate(datePart(r.submittedAt))}.`,
+              margin: `With ${head}`,
+              marginSub: ageWords(days),
+              days,
+              href: PRICING_HREF.staff(p.id),
+              figure: inr(r.next.amount),
+            }),
+          );
+        }
+      }
+      // A rate below the sheet on this person's draft, asked and waiting on the Business Head.
+      for (const d of drafts) {
+        const v = d.rateApproval;
+        if (d.by !== person || d.opened || v?.state !== "requested" || !v.request || v.sheetRate === null) continue;
         items.push(
-          withClient(p, {
-            id: `estimate:${p.id}`,
-            projectId: p.id,
-            title: `${p.name}, revised pricing`,
-            sentence: `Issued ${formatShortDate(r.issuedOn)}, valid until ${formatShortDate(r.validUntil ?? r.issuedOn)}.`,
-            days: daysSince(r.issuedOn),
-            href: p.id === "iyer-cottage" ? "/staff/bd/estimate/iyer-cottage" : PRICING_HREF.staff(p.id),
-            figure: inr(r.next.amount),
+          withStamps({
+            id: `rate:${d.id}`,
+            title: `${v.name}, rate`,
+            sentence: `${inr(v.rate)} on the ${inr(v.sheetRate)} sheet. Asked ${formatShortDate(datePart(v.request.at))}.`,
+            margin: `With ${head}`,
+            marginSub: ageWords(v.waitedDays),
+            days: v.waitedDays,
+            href: `/staff/bd/onboard/${d.id}`,
+            figure: `${inr(v.rate)}/sq ft`,
           }),
         );
       }
@@ -2714,6 +2789,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         .sort((a, b) => order[a.state] - order[b.state] || a.plannedStart.localeCompare(b.plannedStart));
     },
     ...pricing.api,
+    ...rates,
     ...drawingsApi,
   };
   return { ...core, ...deriveDesk(core, events) };
@@ -2723,8 +2799,13 @@ function seedThreadReadsFor(id: ProjectId): { by: PersonId; at: string }[] {
   return seedThreadReads.filter((r) => r.projectId === id).map((r) => ({ by: r.by, at: r.at }));
 }
 
-/** The draft ids BD can open, for static params. */
+/** The draft ids BD can open, for static params. "new-3" is Kavya's draft for Ritu Bhandari. */
 export const DRAFT_IDS: DraftId[] = ["kulkarni", "new", "new-2", "new-3"];
+
+/** The project a draft opens into: only Kulkarni Eco Home has one waiting. */
+export function projectOfDraft(id: DraftId): ProjectId | null {
+  return id === "kulkarni" ? "kulkarni" : null;
+}
 
 /** Who a role is viewed as by default. */
 export const DEFAULT_VIEWER: Record<StaffRole, PersonId> = {

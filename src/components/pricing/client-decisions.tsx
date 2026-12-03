@@ -21,7 +21,7 @@ export function PricingDecision({ projectId, by = "meera" }: { projectId: Projec
   const demo = useDemo();
   const firm = useFirm();
   const view = firm.revisedPricingFor(projectId);
-  if (!view || view.state === "draft" || view.state === "returned") return null;
+  if (!view || !view.forClient || view.state === "returned") return null;
   const approved = view.state === "approved";
 
   return (

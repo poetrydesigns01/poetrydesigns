@@ -22,6 +22,7 @@ import {
   people,
   projects,
   seedAdditions,
+  seedDrafts,
   seedLog,
   seedPosts,
   seedReceipts,
@@ -39,7 +40,7 @@ import {
 import { seedDesignItems, siteTaskTitle as planSiteTaskTitle } from "./portal-data";
 import { fallsInMilestone, instalmentOf, workflowTask } from "./workflow-template";
 import { deskLogWords } from "./desk-log";
-import { pricingLogWords } from "./pricing-log";
+import { pricingLogWords, pricingSentToClient } from "./pricing-log";
 import { drawingLogWords } from "./drawing-log";
 import { drawingWords } from "./drawings";
 import { hoursBoughtInTab } from "./fees";
@@ -512,11 +513,11 @@ export function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | nu
     }
     case "post.added":
       return { ...base, projectId: event.post.projectId, action: `Posted in the ${projectName(event.post.projectId)} thread.` };
-    case "draft.saved":
-      return {
-        ...base,
-        action: `Saved step ${event.step} of the ${event.draftId === "kulkarni" ? "Kulkarni Eco Home" : "new"} draft.`,
-      };
+    case "draft.saved": {
+      const client = seedDrafts.find((d) => d.id === event.draftId)?.step1?.clients[0];
+      const draft = event.draftId === "kulkarni" ? "the Kulkarni Eco Home draft" : client ? `${client}’s draft` : "the new draft";
+      return { ...base, action: `Saved step ${event.step} of ${draft}.` };
+    }
     case "workspace.opened": {
       const opened = projects.find((p) => p.id === event.projectId);
       return {
@@ -648,6 +649,7 @@ export function newestFirst<T extends { at: string }>(list: T[]): T[] {
 /** Every thread post on every project, newest first: the seed, posts made here and posts that events write. */
 export function threadPosts(events: FirmEvent[]): Post[] {
   const live: Post[] = [];
+  const toClient = pricingSentToClient(events);
   for (const event of events) {
     const id = `p-${event.id}`;
     const by = event.by;
@@ -695,17 +697,24 @@ export function threadPosts(events: FirmEvent[]): Post[] {
         });
         break;
       case "revised-pricing.sent":
+      case "revised-pricing.head-approved": {
+        // It reaches the client on the Business Head's approval (with the executive's line, from
+        // her, as the client's page says) or his own send; one the record ignores posts nothing.
+        const from = toClient.get(event.id);
+        if (!from) break;
+        const line = event.kind === "revised-pricing.sent" ? event.note : event.clientNote;
         live.push({
           id,
           projectId: event.projectId,
-          by,
+          by: from,
           at,
-          text: `Revised pricing is ready: ${inr(withGst(event.value).total)} with GST.${event.note ? ` ${event.note}` : ""}`,
+          text: `Revised pricing is ready: ${inr(withGst(event.value).total)} with GST.${line ? ` ${line}` : ""}`,
           photos: [],
           storey: null,
           kind: "revision",
         });
         break;
+      }
       case "design.decided":
       case "change.decided":
       case "payment.client-paid":

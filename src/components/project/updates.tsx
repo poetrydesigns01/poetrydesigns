@@ -22,7 +22,7 @@ export function ProjectUpdates({ projectId }: { projectId: ProjectId }) {
   return (
     // As wide as the header and tabs above; the bubbles hold their own measure.
     <div className="w-full">
-      <Chat projectId={projectId} viewer={viewerIdOf(role, demo.viewers)} title="Team and client" fill="staff" />
+      <Chat projectId={projectId} viewer={viewerIdOf(role, demo.viewers, demo.session)} title="Team and client" fill="staff" />
     </div>
   );
 }

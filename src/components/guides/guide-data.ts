@@ -71,7 +71,7 @@ export const GUIDES: Record<GuideRole, Guide> = {
   bd: {
     role: "bd",
     title: "Business development",
-    who: "For Rohan Menon.",
+    who: "For Rohan Menon and Kavya Reddy.",
     home: { label: "Back to Today", href: "/staff/bd" },
     steps: [
       {

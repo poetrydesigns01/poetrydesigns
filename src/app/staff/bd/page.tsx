@@ -3,7 +3,7 @@
  */
 import { BdToday } from "@/components/bd/today";
 
-// Business development, Today: Rohan Menon's home.
+// Business development, Today: home for the Business Head and the business executives.
 export default function BdTodayPage() {
   return <BdToday />;
 }

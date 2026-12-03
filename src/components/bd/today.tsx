@@ -19,16 +19,20 @@ import { useDemo, useFirm } from "@/lib/demo-store";
 import { addDays } from "@/lib/format";
 import { UNDER_DISCUSSION } from "@/lib/prospects";
 import { todayItems } from "@/lib/today-count";
-import { ME } from "./prospect-bits";
+import { useMe } from "./prospect-bits";
 import { BdTaskRow, bdTasksOf } from "./plan-panel";
+import { AskApprovals, askRows, DraftsPanel, HeadApprovals, headApprovalRows, openDraftsOf } from "./approvals";
 
-// Rohan's Today: everything waiting on him, urgent first and marked in brick, with how long
-// each has waited; the projects that need him; and how his clients feel (NPS, with its count,
-// and how fast he answers them).
+// BD Today: everything waiting on the person, urgent first and marked in brick, with how long
+// each has waited; the projects that need them; and how their clients feel (NPS, with its
+// count, and how fast they answer). The Business Head's approvals (rates below the sheet,
+// revised pricing) come first, answered in the row; an executive sees what she asked him and
+// what came back, then her drafts.
 
 /** "Resend" on a client's invitation not taken up: one press, then the pause. */
 function ResendInvite({ item }: { item: AttentionItem }) {
   const demo = useDemo();
+  const meId = useMe();
   const pause = usePause();
   const projectId = item.projectId;
   if (!projectId) return null;
@@ -43,7 +47,7 @@ function ResendInvite({ item }: { item: AttentionItem }) {
         pause.start({
           what: `Invite for ${item.projectName ?? "the client"}, sent again`,
           origin: event.currentTarget,
-          commit: () => record({ kind: "invite.resent", projectId, by: ME }),
+          commit: () => record({ kind: "invite.resent", projectId, by: meId }),
         });
       }}
     >
@@ -54,28 +58,43 @@ function ResendInvite({ item }: { item: AttentionItem }) {
 
 export function BdToday() {
   const firm = useFirm();
+  const meId = useMe();
   const scope = useScope("bd");
-  const me = firm.person(ME);
+  const me = firm.person(meId);
   const first = me?.first ?? "Rohan";
   const inScope = (projectId?: string) => scope === "all" || projectId === scope;
 
   // The rows the rail's Today figure counts: a lead has no project, so it shows under all projects only.
-  const items = todayItems(firm, "bd", ME, scope);
+  const items = todayItems(firm, "bd", meId, scope);
   const urgent = items.filter((x) => x.tier === "urgent").length;
-  const projects = firm.projectsNeedingAttention(ME).filter((x) => inScope(x.projectId));
-  const nps = firm.npsForPerson(ME);
-  const engagement = firm.engagement(ME);
 
-  const prospects = firm.prospectsFor(ME).filter((p) => p.status === "active");
+  // The Business Head answers approvals in their own block; an executive's answers from him and
+  // her drafts have theirs. A row shown there is left out of "Waiting on you".
+  const head = firm.isBusinessHead(meId);
+  const headRows = head ? headApprovalRows(firm, items, scope) : [];
+  const asks = head ? [] : askRows(firm, meId, items, scope);
+  const drafts = head || scope !== "all" ? [] : openDraftsOf(firm, meId);
+  const shown = new Set<string>([
+    ...headRows.map((r) => r.id),
+    ...asks.flatMap((r) => (r.attentionId ? [r.attentionId] : [])),
+    ...drafts.map((d) => `draft:${d.id}`),
+  ]);
+  const waiting = items.filter((x) => !shown.has(x.id));
+  const waitingUrgent = waiting.filter((x) => x.tier === "urgent").length;
+  const projects = firm.projectsNeedingAttention(meId).filter((x) => inScope(x.projectId));
+  const nps = firm.npsForPerson(meId);
+  const engagement = firm.engagement(meId);
+
+  const prospects = firm.prospectsFor(meId).filter((p) => p.status === "active");
   const followUps = prospects.filter((p) => p.followUpDue).length;
-  const setting = firm.drafts.filter((d) => d.by === ME && !d.opened && (d.stepsDone > 0 || d.fromProspect)).length;
-  const escalations = firm.escalationsFor(ME).filter((r) => r.escalation?.open && inScope(r.projectId)).length;
+  const setting = firm.drafts.filter((d) => d.by === meId && !d.opened && (d.stepsDone > 0 || d.fromProspect)).length;
+  const escalations = firm.escalationsFor(meId).filter((r) => r.escalation?.open && inScope(r.projectId)).length;
 
   // Plan tasks the business team supports (sign-up, design brief, approvals), open and
   // started or starting within two weeks, on the clients Rohan holds.
   const soon = addDays(TODAY, 14);
   const bdTasks = firm.projects
-    .filter((p) => p.phase !== "draft" && firm.advisorOf(p.id) === ME && inScope(p.id))
+    .filter((p) => p.phase !== "draft" && firm.advisorOf(p.id) === meId && inScope(p.id))
     .flatMap((p) => bdTasksOf(firm, p.id).map((task) => ({ ...task, project: p.name })))
     .filter((x) => x.t.state !== "done" && x.t.plannedStart <= soon)
     .sort((a, b) => b.t.daysLate - a.t.daysLate || a.t.plannedStart.localeCompare(b.t.plannedStart));
@@ -95,26 +114,31 @@ export function BdToday() {
         <Stats label="At a glance">
           <Stat label={UNDER_DISCUSSION} value={prospects.length} href={DESK_HREF.prospects} />
           <Stat label="Follow-ups due" value={followUps} tone={followUps > 0 ? "late" : undefined} href={DESK_HREF.prospects} />
-          <Stat label="Onboarding" value={setting} href="/staff/bd/onboard" />
+          {/* Her own drafts in setup; the rail's Onboarding figure counts the rows waiting there. */}
+          <Stat label="In setup" value={setting} href="/staff/bd/onboard" />
           <Stat label="Escalations" value={escalations} tone={escalations > 0 ? "late" : undefined} href={DESK_HREF.escalations} />
         </Stats>
 
         <div className="grid items-start gap-4 min-[1200px]:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
           <div className="grid min-w-0 gap-4">
+            {head ? <HeadApprovals rows={headRows} me={meId} /> : <AskApprovals rows={asks} />}
+
             <section className="grid gap-2" aria-labelledby="bd-waiting">
               <div className="flex items-center justify-between gap-2 px-1">
                 <h2 id="bd-waiting" className="text-17 font-semibold text-ink">
                   Waiting on you
                 </h2>
-                {urgent > 0 && <span className="glass-chip chip-late">{urgent} urgent</span>}
+                {waitingUrgent > 0 && <span className="glass-chip chip-late">{waitingUrgent} urgent</span>}
               </div>
               <AttentionList
-                items={items}
+                items={waiting}
                 label="Waiting on you"
                 empty="Nothing waiting"
-                action={(item) => (item.id.startsWith("invite:") ? <ResendInvite item={item} /> : taskActionFor(firm, item.id, ME))}
+                action={(item) => (item.id.startsWith("invite:") ? <ResendInvite item={item} /> : taskActionFor(firm, item.id, meId))}
               />
             </section>
+
+            <DraftsPanel drafts={drafts} />
 
             {bdTasks.length > 0 && (
               <Panel title="Business team">

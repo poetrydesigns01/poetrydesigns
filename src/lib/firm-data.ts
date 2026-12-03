@@ -99,7 +99,7 @@ export const people: Person[] = [
     name: "Rohan Menon",
     first: "Rohan",
     role: "bd",
-    title: "Business development",
+    title: "Business Head",
     senior: true,
     phone: "+91 98450 01100",
     email: "rohan@poetry.example.com",
@@ -112,7 +112,7 @@ export const people: Person[] = [
     name: "Kavya Reddy",
     first: "Kavya",
     role: "bd",
-    title: "Client relations",
+    title: "Business executive",
     senior: false,
     lead: "rohan",
     phone: "+91 98450 01122",
@@ -274,9 +274,26 @@ export const people: Person[] = [
 /** When Divya was given finance access, for the people page and the log. */
 export const DIVYA_ACCESS_AT = "2026-11-03T15:00";
 
-/** The people a staff role can be viewed as in the demo. BD is always Rohan, admin always Shalini. */
+/**
+ * The Business Head: approves a rate below the spec sheet and revised pricing before the client
+ * sees it. Business executives (the other BD people) prepare them. One person, named here only.
+ */
+export const BUSINESS_HEAD: PersonId = "rohan";
+
+/** True for the Business Head (by id or person). */
+export function isBusinessHead(person: PersonId | Pick<Person, "id"> | null | undefined): boolean {
+  const id = typeof person === "string" ? person : person?.id;
+  return id === BUSINESS_HEAD;
+}
+
+/** A business executive: in business development, and not the Business Head. */
+export function isBusinessExecutive(person: Pick<Person, "id" | "role"> | null | undefined): boolean {
+  return !!person && person.role === "bd" && !isBusinessHead(person.id);
+}
+
+/** The people a staff role can be viewed as in the demo. Admin is always Shalini. */
 export const ROLE_PEOPLE: Record<StaffRole, PersonId[]> = {
-  bd: ["rohan"],
+  bd: ["rohan", "kavya"],
   architect: ["vikram", "ananya"],
   site: ["suresh", "manjunath"],
   finance: ["prakash", "divya"],
@@ -301,6 +318,8 @@ export type Template = {
   note?: string;
 };
 
+// The compound wall's and the sump's figures are Poetry's rack rates (Setup > Rack rates):
+// firm.templates reads them from there. These are the figures the portal starts with.
 const PART_B: Template["partB"] = [
   {
     id: "compound",
@@ -2143,8 +2162,8 @@ export const designSummaries: DesignSummary[] = [
 
 export type DraftId = "kulkarni" | "new" | "new-2" | "new-3";
 
-/** The blank onboarding drafts a prospect's sign-up fills, first free first. */
-export const BLANK_DRAFT_IDS: DraftId[] = ["new", "new-2", "new-3"];
+/** The blank onboarding drafts a prospect's sign-up fills, first free first. ("new-3" is Kavya's draft for Ritu Bhandari.) */
+export const BLANK_DRAFT_IDS: DraftId[] = ["new", "new-2"];
 
 export type DraftStep1 = {
   clients: string[];
@@ -2172,7 +2191,8 @@ export type DraftStep2 = {
   /** Before GST, per sq ft: the spec's rate when chosen, and still editable. */
   rate: number;
   addOns: { name: string; amount: number }[];
-  partB: { id: string; name: string; amount: number }[];
+  /** Before GST. The compound wall keeps the rack rate per ft and fixed sum it was saved at (₹2,000 and ₹3,00,000 when none). */
+  partB: { id: string; name: string; amount: number; rate?: number; fixed?: number }[];
   /** The client's spec. */
   specId?: SpecId;
   /** Plot area, sq ft. */
@@ -2244,7 +2264,38 @@ export const seedDrafts: Draft[] = [
   },
   { id: "new", startedAt: "", by: "rohan" },
   { id: "new-2", startedAt: "", by: "rohan" },
-  { id: "new-3", startedAt: "", by: "rohan" },
+  // Kavya's: Ritu Bhandari paid the sign-up on 9 Nov. Her ₹2,450 is under the ₹2,600 sheet (CB8)
+  // and waits for Rohan's approval (pricing-data.ts seedRateEvents), so the agreement waits too.
+  {
+    id: "new-3",
+    startedAt: "2026-11-09T15:00",
+    by: "kavya",
+    step1: {
+      clients: ["Ritu Bhandari"],
+      email: "ritu.bhandari@example.com",
+      phone: "+91 99860 41207",
+      address: "Jakkur Main Road, Bengaluru 560064",
+      layout: "JLV",
+      plotNo: "14",
+      maps: mapsLink(13.078, 77.606),
+      lat: 13.078,
+      lng: 77.606,
+      plotPerimeter: 200,
+      underWay: false,
+    },
+    step2: {
+      category: "city-villa",
+      specId: "cb8",
+      plotArea: 2400,
+      area: 2600,
+      rate: 2450,
+      addOns: [],
+      partB: [
+        { id: "compound", name: "Compound wall, gate and setback works", amount: 700000 },
+        { id: "sump", name: "Underground sump", amount: 150000 },
+      ],
+    },
+  },
 ];
 
 // ---- Emails (only ever shown as previews) ----
@@ -2257,6 +2308,7 @@ export const emailRules: { event: string; to: string }[] = [
   { event: "Client accepts a stage or approves a payment", to: "The Project Head and the accountant" },
   { event: "Material request raised", to: "Procurement for that site, with project, material and quantity" },
   { event: "Cost revision raised", to: "Everyone on the project, client included" },
+  { event: "Rate below the spec sheet, or revised pricing, for approval", to: "The Business Head" },
   { event: "Revised pricing sent", to: "The client" },
   { event: "Cost revision or revised pricing approved", to: "The Project Head, procurement lead, accountant and admin" },
   { event: "Schedule change proposed", to: "The client" },

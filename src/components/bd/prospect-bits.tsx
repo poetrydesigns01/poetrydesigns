@@ -11,7 +11,7 @@ import { field } from "@/components/register/chips";
 import { usePause } from "@/components/register/recording-pause";
 import { TODAY } from "@/lib/demo-data";
 import { DESK_HREF } from "@/lib/desk";
-import { useDemo, useFirm } from "@/lib/demo-store";
+import { useDemo, useFirm, useViewer } from "@/lib/demo-store";
 import type { Firm } from "@/lib/firm";
 import { BLANK_DRAFT_IDS, type PersonId } from "@/lib/firm-data";
 import { FACING_WORDS, PROSPECT_LEVELS, toCall, type ProspectView } from "@/lib/prospects";
@@ -22,8 +22,10 @@ import { Segmented } from "./bd-ui";
 // A prospect under discussion: the card on the pipeline and the actions that move it (set
 // the level, sign-up paid, drop with a reason). Each action waits in the pause bar first.
 
-/** The BD person the screens are seen as. */
-export const ME: PersonId = "rohan";
+/** The BD person the screens are seen as: Rohan (the Business Head) or Kavya (a business executive). */
+export function useMe(): PersonId {
+  return useViewer("bd").id;
+}
 
 /** The onboarding draft a sign-up would fill, or the draft that is in the way. */
 export function draftSlot(firm: Firm): { free: true } | { free: false; name: string; href: string } {
@@ -61,6 +63,7 @@ type Mode = "idle" | "signup" | "drop";
 export function ProspectActions({ p, className = "" }: { p: ProspectView; className?: string }) {
   const firm = useFirm();
   const demo = useDemo();
+  const meId = useMe();
   const pause = usePause();
   const router = useRouter();
   const ids = useId();
@@ -79,7 +82,7 @@ export function ProspectActions({ p, className = "" }: { p: ProspectView; classN
     pause.start({
       what: `${p.owner} to ${PROSPECT_LEVELS[level].label}`,
       origin,
-      commit: () => setProspectLevel(p.id, level, ME),
+      commit: () => setProspectLevel(p.id, level, meId),
     });
   };
 
@@ -94,7 +97,7 @@ export function ProspectActions({ p, className = "" }: { p: ProspectView; classN
       what: `Sign-up paid, ${p.owner}`,
       origin,
       commit: () => {
-        const result = convertProspect(p.id, { amount: Math.round(rupees), on, reference: reference.trim() }, ME);
+        const result = convertProspect(p.id, { amount: Math.round(rupees), on, reference: reference.trim() }, meId);
         if (result.ok) router.push(DESK_HREF.onboard(result.draftId));
       },
     });
@@ -109,7 +112,7 @@ export function ProspectActions({ p, className = "" }: { p: ProspectView; classN
       what: `${p.owner}, dropped`,
       origin,
       commit: () => {
-        dropProspect(p.id, reason, ME);
+        dropProspect(p.id, reason, meId);
         setMode("idle");
       },
     });
@@ -260,7 +263,8 @@ export function ProspectCard({
   showAdvisor: boolean;
 }) {
   const firm = useFirm();
-  const mine = p.advisor === ME;
+  const meId = useMe();
+  const mine = p.advisor === meId;
   const advisor = firm.person(p.advisor)?.first ?? p.advisor;
   return (
     <li

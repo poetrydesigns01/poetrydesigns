@@ -7,7 +7,7 @@ import Link from "next/link";
 import { Brand } from "@/components/brand";
 import { ChalkTick } from "@/components/staff/chalk-tick";
 import { ACCOUNTS } from "@/lib/demo-accounts";
-import { useDemo, useFirm, type DemoState, type FirmEvent } from "@/lib/demo-store";
+import { mayViewBdAs, useDemo, useFirm, type DemoState, type FirmEvent } from "@/lib/demo-store";
 import type { StaffRole } from "@/lib/firm-data";
 import { datePart, formatShortDate, formatTime, inr } from "@/lib/format";
 
@@ -64,6 +64,8 @@ function StepRow({ n, step, turn }: { n: number; step: Step; turn: boolean }) {
     if (as.role === "architect") demo.setViewer("architect", as.person);
     if (as.role === "site") demo.setViewer("site", as.person);
     if (as.role === "finance") demo.setViewer("finance", as.person);
+    // The guide's business development steps are Rohan's; a business executive signed in stays herself.
+    if (as.role === "bd" && mayViewBdAs(demo.session, "rohan")) demo.setViewer("bd", "rohan");
     // A shared staff route such as a project record shows the last role's places.
     if (as.role !== "client") demo.setLastRole(as.role);
     if (o.focus) demo.setFocusRow({ href: o.href.split("#")[0], id: o.focus });

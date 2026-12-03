@@ -21,6 +21,7 @@ type Stored = readonly [salt: string, key: string];
 const KEYS = new Map<string, Stored>([
   ["meera.iyer", ["RQJBNSndG96jT6sEndk/Rw==", "lZrG1I3cXtjVFw2yePA2Ky7HieA7CmdyWByYiXiSlCk="]],
   ["rohan.menon", ["mJuYKTdhl6AEiaUkE9eKxQ==", "Btg14zhCB7/4WoR7WE2yq5R4HXIb+IHvHrbDSO2AsRw="]],
+  ["kavya.reddy", ["YeUUCr3OuEtrVvcGZ+7Odg==", "1NLBF9O8YFQyKy7CbIiyuV0U+M9Rzleq7d9woodZfqU="]],
   ["vikram.desai", ["rKkbAdYZ8VadisAEN5avyQ==", "VfayUVVr2bLpPhQ2slBv2GsYqSPl7+XrYiBxGOX3Z/o="]],
   ["ananya.rao", ["SOWbdb0ldl6SZ2fbGSr7Mw==", "5iIe+Y/00uv6lo2yGa/u2dOFLroHxdoGYlbn3EcNHPg="]],
   ["suresh.gowda", ["NlDTxmfaKNePjnBg0KCqpw==", "EUrVYrRvoFeOVQqPBLfHkFCXGaaEqd52TMpN39Byx5s="]],

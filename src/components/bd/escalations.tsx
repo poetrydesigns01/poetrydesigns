@@ -18,13 +18,14 @@ import type { ClientRequestView } from "@/lib/fees";
 import type { PersonId } from "@/lib/firm-data";
 import { hours, inr } from "@/lib/format";
 import { Segmented } from "./bd-ui";
-import { ME } from "./prospect-bits";
+import { useMe } from "./prospect-bits";
 
 // Escalations: only the client requests a Project Head passed to BD because they are
 // commercial (waive the fee or not). Routine hour and design requests stay with the head.
 
 function SettleForm({ r, onDone }: { r: ClientRequestView; onDone: () => void }) {
   const demo = useDemo();
+  const meId = useMe();
   const pause = usePause();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [note, setNote] = useState("");
@@ -47,7 +48,7 @@ function SettleForm({ r, onDone }: { r: ClientRequestView; onDone: () => void })
           what: `${r.title}, settled`,
           origin: buttonRef.current,
           commit: () => {
-            settleEscalation(r.id, note, waive === "waive", ME);
+            settleEscalation(r.id, note, waive === "waive", meId);
             onDone();
           },
         });
@@ -93,11 +94,12 @@ function SettleForm({ r, onDone }: { r: ClientRequestView; onDone: () => void })
 
 export function Escalations() {
   const firm = useFirm();
+  const meId = useMe();
   const scope = useScope("bd");
   const [openId, setOpenId] = useState<string | null>(null);
   useOnHidden(() => setOpenId(null));
 
-  const mine = firm.escalationsFor(ME).filter((r) => scope === "all" || r.projectId === scope);
+  const mine = firm.escalationsFor(meId).filter((r) => scope === "all" || r.projectId === scope);
   const open = mine
     .filter((r) => r.escalation?.open)
     .sort((a, b) => (a.escalation?.at ?? "").localeCompare(b.escalation?.at ?? ""));

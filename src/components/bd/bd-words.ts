@@ -3,6 +3,7 @@
  */
 import { TODAY } from "@/lib/demo-data";
 import type { DraftView, ProjectView } from "@/lib/firm";
+import type { PersonId } from "@/lib/firm-data";
 import { formatDate } from "@/lib/format";
 import type { Tone } from "@/lib/portal";
 
@@ -73,10 +74,10 @@ export function firstNames(clients: string[]): string {
   return `${firsts.slice(0, -1).join(", ")} and ${firsts[firsts.length - 1]}`;
 }
 
-/** Every project BD onboarded and that is past drafting, newest first. */
-export function pipeline(projects: ProjectView[]): ProjectView[] {
+/** Every project this BD person onboarded (Rohan unless named) that is past drafting, newest first. */
+export function pipeline(projects: ProjectView[], by: PersonId = "rohan"): ProjectView[] {
   return projects
-    .filter((p) => p.phase !== "draft" && p.onboardedBy === "rohan")
+    .filter((p) => p.phase !== "draft" && p.onboardedBy === by)
     .sort((a, b) => (b.onboardedOn ?? "").localeCompare(a.onboardedOn ?? ""));
 }
 

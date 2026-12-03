@@ -20,7 +20,8 @@ Each role's screens open by signing in on the first screen. These accounts are f
 | ID | Password | Person | Role | Opens |
 |---|---|---|---|---|
 | `meera.iyer` | `Meera@2026` | Meera Iyer | Client (homeowner) | `/client` |
-| `rohan.menon` | `Rohan@2026` | Rohan Menon | Business development | `/staff/bd` |
+| `rohan.menon` | `Rohan@2026` | Rohan Menon | Business Head | `/staff/bd` |
+| `kavya.reddy` | `Kavya@2026` | Kavya Reddy | Business executive | `/staff/bd` |
 | `vikram.desai` | `Vikram@2026` | Vikram Desai | Senior architect, Project Head | `/staff/architect` |
 | `ananya.rao` | `Ananya@2026` | Ananya Rao | Junior architect | `/staff/architect` |
 | `suresh.gowda` | `Suresh@2026` | Suresh Gowda | Site engineer | `/staff/site` |

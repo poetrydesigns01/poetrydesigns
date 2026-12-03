@@ -10,7 +10,7 @@ import { field } from "@/components/register/chips";
 import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
 import { TODAY } from "@/lib/demo-data";
-import { useDemo, useFirm } from "@/lib/demo-store";
+import { useDemo, useFirm, useViewer } from "@/lib/demo-store";
 import type { DraftView, Firm } from "@/lib/firm";
 import type { ProjectId } from "@/lib/firm-data";
 import { datePart, shortWeekdayDate } from "@/lib/format";
@@ -168,6 +168,7 @@ function Figure({ label, value }: { label: string; value: string }) {
 function Generate({ draft, id }: { draft: DraftView; id: ProjectId }) {
   const demo = useDemo();
   const firm = useFirm();
+  const meId = useViewer("bd").id;
   const pause = usePause();
   const startId = useId();
   const p = firm.project(id);
@@ -198,7 +199,7 @@ function Generate({ draft, id }: { draft: DraftView; id: ProjectId }) {
     pause.start({
       what: `Plan for ${p.name}, from ${shortWeekdayDate(from)}`,
       origin,
-      commit: () => record({ kind: "plan.generated", projectId: id, preStart: from, by: "rohan" }),
+      commit: () => record({ kind: "plan.generated", projectId: id, preStart: from, by: meId }),
     });
   };
 

@@ -11,17 +11,24 @@ import { useFirm } from "@/lib/demo-store";
 import { DESK_HREF } from "@/lib/desk";
 import { ONBOARDING, UNDER_DISCUSSION } from "@/lib/prospects";
 import { draftName } from "./bd-words";
+import { useMe } from "./prospect-bits";
 import { STEP_NAMES, type StepNo } from "./draft-steps";
+import { DraftsPanel } from "./approvals";
 
 // Onboarding: customers who paid the sign-up, their workspaces being set up (the four steps
 // as dots) and the ones opened. Prospects stay under discussion until the sign-up is paid.
+// The Business Head also sees the executives' drafts, whose rates below the sheet he approves.
 
 export function OnboardList() {
   const firm = useFirm();
-  const drafts = firm.drafts.filter((d) => d.by === "rohan");
+  const meId = useMe();
+  const drafts = firm.drafts.filter((d) => d.by === meId);
   const working = drafts.filter((d) => !d.opened && (d.stepsDone > 0 || d.fromProspect));
   const signedUpOn = (prospectId?: string) => (prospectId ? firm.prospect(prospectId)?.signUp?.on : undefined);
   const opened = drafts.filter((d) => d.opened);
+  const team = firm.isBusinessHead(meId)
+    ? firm.drafts.filter((d) => d.by !== meId && !d.opened && (d.stepsDone > 0 || d.fromProspect))
+    : [];
 
   return (
     <>
@@ -46,8 +53,12 @@ export function OnboardList() {
                         {d.nextStep ? `Next: ${STEP_NAMES[d.nextStep as StepNo]}` : "Ready to open"}
                       </span>
                     </span>
-                    {signedUpOn(d.fromProspect?.prospectId) && (
-                      <StatusChip tone="done">Signed up {dated(signedUpOn(d.fromProspect?.prospectId) ?? "")}</StatusChip>
+                    {d.rateApproval?.blocked ? (
+                      <StatusChip tone={d.rateApproval.tone}>Rate · {d.rateApproval.stateWords}</StatusChip>
+                    ) : (
+                      signedUpOn(d.fromProspect?.prospectId) && (
+                        <StatusChip tone="done">Signed up {dated(signedUpOn(d.fromProspect?.prospectId) ?? "")}</StatusChip>
+                      )
                     )}
                     <StepDots done={d.stepsDone} label={`${d.stepsDone} of 4 steps`} />
                     <IconArrow className="text-ink-soft" />
@@ -57,6 +68,7 @@ export function OnboardList() {
             </ul>
           )}
         </Panel>
+        {team.length > 0 && <DraftsPanel drafts={team} title="Executives" owners link={false} />}
         <Panel title="Opened">
           {opened.length === 0 ? (
             <Empty>None yet</Empty>

@@ -14,8 +14,17 @@ import { ClientSheet, type ClientLineChange } from "@/components/specs/edit-clie
 import { SpecCard } from "@/components/specs/spec-card";
 import { Chevron } from "@/components/specs/edit-lines";
 import { TODAY } from "@/lib/demo-data";
-import { useDemo, useFirm } from "@/lib/demo-store";
-import { GST_PERCENT, perimeterFromArea, type EstimateResult } from "@/lib/estimate";
+import { useDemo, useFirm, useViewer } from "@/lib/demo-store";
+import {
+  draftSigned,
+  GST_PERCENT,
+  partBRack,
+  perimeterFromArea,
+  WALL_FIXED,
+  WALL_RATE,
+  wallAmount,
+  type EstimateResult,
+} from "@/lib/estimate";
 import { estimate, type DraftView } from "@/lib/firm";
 import type { CategoryId, PersonId, Template } from "@/lib/firm-data";
 import { formatDate, formatStampShort, inr } from "@/lib/format";
@@ -25,6 +34,7 @@ import { findLine, SPEC_FOR_CATEGORY, type SpecId, type SpecSheet } from "@/lib/
 import { customerInitials, layoutCode, plotNumber, projectCode } from "@/lib/workflow-plan";
 import { StatusChip } from "@/components/register/status-chip";
 import { budgetWords, coordinateWords, draftName, parseMaps } from "./bd-words";
+import { RateGate, RateHeld } from "./rate-gate";
 
 // The four steps of opening a client's workspace, each a glass form saved after the pause.
 // A step counts as done once it holds what the workspace needs: the client and site, the
@@ -51,7 +61,8 @@ export type StepProps = {
   draft: DraftView;
   /** The workspace is open: the steps are a record now and cannot be changed here. */
   locked: boolean;
-  onSaved: (step: StepNo) => void;
+  /** `stay`: keep this step open after the save (a rate the Business Head must approve first). */
+  onSaved: (step: StepNo, stay?: boolean) => void;
   /** The save is the screen's one primary action until every step is done. */
   primary?: boolean;
   /** Opens another step; "specs" lands on step 2's client sheet. */
@@ -75,9 +86,19 @@ function perimeterOfDraft(draft: DraftView, plotArea = draft.step2?.plotArea ?? 
   return draft.step1?.plotPerimeter || perimeterFromArea(plotArea);
 }
 
-/** The money in a draft as the estimate works it out, from what step 1 and step 2 hold. */
-function estimateOf(draft: DraftView, step2: NonNullable<DraftView["step2"]>, templates: Template[], perimeter?: number) {
+/**
+ * The money in a draft as the estimate works it out, from what step 1 and step 2 hold. `wall`:
+ * the compound wall's rack rate as it stands, for a draft not yet signed.
+ */
+function estimateOf(
+  draft: DraftView,
+  step2: NonNullable<DraftView["step2"]>,
+  templates: Template[],
+  perimeter?: number,
+  wall?: { rate: number; fixed: number },
+) {
   return estimate({
+    wall,
     projectId: "kulkarni",
     name: draftName(draft),
     clients: draft.step1?.clients ?? [],
@@ -114,10 +135,13 @@ function SaveStep({
   onSaved: (step: StepNo) => void;
 }) {
   const demo = useDemo();
+  const meId = useViewer("bd").id;
   const pause = usePause();
   const [error, setError] = useState("");
   const last = demo.events.findLast((e) => e.kind === "draft.saved" && e.draftId === draft.id && e.step === step);
-  const savedSeed = !last && draft[`step${step}`] !== undefined && draft.startedAt;
+  // A seeded step counts as saved once it holds what the record counts (a sign-up filled in
+  // from the prospect is not a saved agreement).
+  const savedSeed = !last && stepsDone(draft)[step] && draft.startedAt;
   const receipt = last ? last.at : savedSeed ? draft.startedAt : "";
   const waiting = pause.pending !== null;
 
@@ -137,17 +161,17 @@ function SaveStep({
           onClick={(event) => {
             event.preventDefault();
             if (waiting) return;
-            const problem = check();
+            // The agreement waits while the rate is below the sheet and not approved.
+            const problem = check() || (step === 3 && draft.rateApproval?.blocked ? draft.rateApproval.gateWords : "");
             setError(problem);
             if (problem) return;
             const payload = data();
-            const { record } = demo;
+            const { saveDraftStep } = demo;
             pause.start({
               what: `${STEP_NAMES[step]} for ${draftName(draft)}`,
               origin: event.currentTarget,
               commit: () => {
-                record({ kind: "draft.saved", draftId: draft.id, step, data: payload, by: "rohan" });
-                onSaved(step);
+                if (saveDraftStep(draft.id, step, payload, meId)) onSaved(step);
               },
             });
           }}
@@ -515,24 +539,36 @@ export function StepClient({ draft, locked, onSaved, primary }: StepProps) {
 
 // ---- Step 2, category and estimate ----
 
-type PartBRow = { id: string; name: string; formula: string; on: boolean; amount: number; computed: boolean };
+/** A Part B row; the compound wall (`computed`) carries the rate per ft and fixed sum it is priced at. */
+type PartBRow = { id: string; name: string; formula: string; on: boolean; amount: number; computed: boolean; rate?: number; fixed?: number };
 
 /** A category's template as the admin left it, or the first one if it has gone. */
 function templateIn(templates: Template[], id: CategoryId): Template {
   return templates.find((t) => t.id === id) ?? templates[0];
 }
 
-function partBRows(template: Template, saved: NonNullable<DraftView["step2"]> | undefined): PartBRow[] {
+/**
+ * Part B as step 2 starts it. Not signed yet (`rack` given), the compound wall is at the rack
+ * rate as it stands and a new sump at its rack figure; signed, both keep what was saved.
+ */
+function partBRows(
+  template: Template,
+  saved: NonNullable<DraftView["step2"]> | undefined,
+  rack: { wall: { rate: number; fixed: number }; sump: number } | null,
+): PartBRow[] {
   return template.partB.map((item) => {
     const kept = saved?.partB.find((p) => p.id === item.id);
     const usual = item.id === "compound" || item.id === "sump";
+    const computed = item.id === "compound";
+    const wall = computed ? (rack?.wall ?? { rate: kept?.rate ?? WALL_RATE, fixed: kept?.fixed ?? WALL_FIXED }) : null;
     return {
       id: item.id,
       name: item.name,
       formula: item.formula,
       on: saved ? Boolean(kept) : usual,
-      amount: kept?.amount ?? item.fixed ?? 0,
-      computed: item.id === "compound",
+      amount: kept?.amount ?? (item.id === "sump" && rack ? rack.sump : (item.fixed ?? 0)),
+      computed,
+      ...(wall ? { rate: wall.rate, fixed: wall.fixed } : {}),
     };
   });
 }
@@ -576,7 +612,9 @@ export function StepEstimate({ draft, locked, onSaved, primary, focus }: StepPro
   const [rate, setRate] = useState(saved?.rate ?? (startSpec ? firm.specDefaults(startSpec).rate : 0));
   const [overrides, setOverrides] = useState<DraftSpecChange[]>(() => (saved?.lineOverrides ?? []).map((c) => ({ ...c })));
   const [addOns, setAddOns] = useState(saved?.addOns ?? []);
-  const [partB, setPartB] = useState<PartBRow[]>(() => partBRows(templateOf(startCategory), saved));
+  // Not signed yet, the compound wall and a new sump are at Poetry's rack rates as they stand.
+  const rack = draftSigned(draft) ? null : partBRack(firm);
+  const [partB, setPartB] = useState<PartBRow[]>(() => partBRows(templateOf(startCategory), saved, rack));
   const [showSchedule, setShowSchedule] = useState(false);
   const specsRef = useRef<HTMLElement>(null);
   const sheet = specId ? firm.spec(specId) : null;
@@ -599,7 +637,20 @@ export function StepEstimate({ draft, locked, onSaved, primary, focus }: StepPro
     area,
     rate,
     addOns: addOns.filter((a) => a.name.trim() && a.amount > 0),
-    partB: partB.filter((p) => p.on && (p.computed || p.amount > 0)).map((p) => ({ id: p.id, name: p.name, amount: p.amount })),
+    // The compound wall is saved with its amount and the rate per ft and fixed sum it is priced at.
+    partB: partB
+      .filter((p) => p.on && (p.computed || p.amount > 0))
+      .map((p) =>
+        p.computed
+          ? {
+              id: p.id,
+              name: p.name,
+              amount: (p.rate ?? 0) > 0 && (p.fixed ?? 0) > 0 ? wallAmount(perimeter, p.rate, p.fixed) : 0,
+              rate: p.rate,
+              fixed: p.fixed,
+            }
+          : { id: p.id, name: p.name, amount: p.amount },
+      ),
     // Only the lines that differ from the sheet, so a reset line goes back to the standard.
     lineOverrides: (view?.changed ?? []).map(
       (l): DraftSpecChange => ({
@@ -610,8 +661,15 @@ export function StepEstimate({ draft, locked, onSaved, primary, focus }: StepPro
       }),
     ),
   };
-  const result = estimateOf(draft, step2, templates, perimeter);
+  const result = estimateOf(draft, step2, templates, perimeter, rack?.wall);
   const wall = result.partB.items.find((item) => item.name === partB.find((p) => p.computed)?.name);
+  // A rate below the sheet that is not approved keeps step 2 open after the save, where it is asked.
+  const me = useViewer("bd");
+  // The Business Head's save approves it as his own when the draft is his or the save sets the rate.
+  const atRate = draft.rateApproval?.steps.findLast((s) => s.specId === specId && s.rate === rate);
+  const ownApproval =
+    firm.isBusinessHead(me.id) && (draft.by === firm.businessHead || saved?.specId !== specId || saved?.rate !== rate);
+  const rateWaits = !!sheet && rate > 0 && rate < sheet.rate && atRate?.kind !== "approved" && !ownApproval;
 
   const check = () => {
     if (!specId) return "Choose the spec";
@@ -619,7 +677,11 @@ export function StepEstimate({ draft, locked, onSaved, primary, focus }: StepPro
     if (!(area > 0)) return "Add the built-up area";
     if (!(rate > 0)) return "Add the rate";
     if (addOns.some((a) => (a.name.trim() === "") !== (a.amount === 0))) return "Complete or remove each add-on";
-    if (partB.some((p) => p.on && p.computed) && !(perimeter > 0)) return "Add the plot perimeter in step 1";
+    const wallOn = partB.find((p) => p.on && p.computed);
+    if (wallOn && !(perimeter > 0)) return "Add the plot perimeter in step 1";
+    if (wallOn && !((wallOn.rate ?? 0) > 0 && (wallOn.fixed ?? 0) > 0)) return "No rack rate for the compound wall yet. Take it off for now";
+    const sump = partB.find((p) => p.on && p.id === "sump");
+    if (sump && !(sump.amount > 0)) return "Enter the sump figure, or take it off";
     return "";
   };
 
@@ -669,6 +731,16 @@ export function StepEstimate({ draft, locked, onSaved, primary, focus }: StepPro
           <NumberInput value={rate} onChange={setRate} step={50} wide rupees />
         </Field>
       </div>
+      {/* A rate below the sheet waits for the Business Head before the agreement. */}
+      <RateGate
+        draft={draft}
+        specId={specId}
+        rate={rate}
+        sheetRate={sheet?.rate ?? null}
+        locked={locked}
+        check={check}
+        payload={() => step2}
+      />
 
       {result.contract.amount > 0 ? (
         <ContractHero area={area} rate={rate} value={result.partA} />
@@ -837,7 +909,15 @@ export function StepEstimate({ draft, locked, onSaved, primary, focus }: StepPro
         </section>
       )}
 
-      <SaveStep draft={draft} step={2} locked={locked} primary={primary} check={check} onSaved={onSaved} data={() => step2} />
+      <SaveStep
+        draft={draft}
+        step={2}
+        locked={locked}
+        primary={primary}
+        check={check}
+        onSaved={(step) => onSaved(step, rateWaits)}
+        data={() => step2}
+      />
     </StepSheet>
   );
 }
@@ -888,6 +968,7 @@ export function StepAgreement({ draft, locked, onSaved, primary, onOpen }: StepP
 
   return (
     <StepSheet step={3} locked={locked} aside={step2?.specId ? <AgreementSpec draft={draft} locked={locked} onOpen={onOpen} /> : undefined}>
+      <RateHeld draft={draft} onOpen={onOpen ? () => onOpen(2) : undefined} />
       <DropZone
         label="Signed agreement (PDF)"
         accept="pdf"

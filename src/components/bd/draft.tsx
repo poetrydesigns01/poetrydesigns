@@ -6,11 +6,12 @@
 import Link from "next/link";
 import { useRef, useState, type ReactNode } from "react";
 import { dated, IconArrow, IconCheck, IconSend, Panel } from "@/components/architect/glass-ui";
+import { Icon } from "@/components/admin/glass-kit";
 import { EmailPreview } from "@/components/register/email-preview";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
-import { useDemo, useFirm } from "@/lib/demo-store";
+import { useDemo, useFirm, useViewer } from "@/lib/demo-store";
 import { DRAWING_HREF, drawingAssignee } from "@/lib/drawing-schedule";
 import type { DraftView } from "@/lib/firm";
 import { templateOf, type DraftId, type PersonId } from "@/lib/firm-data";
@@ -45,10 +46,13 @@ const FORMS: Record<StepNo, (props: StepProps) => ReactNode> = {
 function Stepper({
   open,
   done,
+  held,
   onChoose,
 }: {
   open: StepNo;
   done: Record<StepNo, boolean>;
+  /** A step that waits for the rate's approval: drawn with a lock. */
+  held?: StepNo;
   onChoose: (n: StepNo) => void;
 }) {
   return (
@@ -66,16 +70,23 @@ function Stepper({
                   current ? "bg-rosewood text-lime" : "text-ink hover:bg-white/55"
                 }`}
               >
+                {/* A saved agreement whose rate now waits for approval is drawn held, not done. */}
                 <span
                   className={`grid size-7 shrink-0 place-items-center rounded-full text-13 font-semibold ${
-                    done[n] ? (current ? "bg-lime text-rosewood" : "bg-kota text-lime") : current ? "border border-lime/60" : "border border-ink/30"
+                    done[n] && held !== n
+                      ? current
+                        ? "bg-lime text-rosewood"
+                        : "bg-kota text-lime"
+                      : current
+                        ? "border border-lime/60"
+                        : "border border-ink/30"
                   }`}
                 >
-                  {done[n] ? <IconCheck /> : n}
+                  {held === n ? <Icon name="lock" className="size-3.5" /> : done[n] ? <IconCheck /> : n}
                 </span>
                 <span className="min-w-0 text-15 leading-tight">
                   {STEP_NAMES[n]}
-                  <span className="sr-only">{done[n] ? ", done" : ", to do"}</span>
+                  <span className="sr-only">{held === n ? ", held for the rate" : done[n] ? ", done" : ", to do"}</span>
                 </span>
               </button>
             </li>
@@ -135,9 +146,12 @@ function DrawingTasks({ draft }: { draft: DraftView }) {
   );
 }
 
-function OpenWorkspace({ draft, ready }: { draft: DraftView; ready: boolean }) {
+function OpenWorkspace({ draft, ready: stepsReady }: { draft: DraftView; ready: boolean }) {
   const demo = useDemo();
   const firm = useFirm();
+  const meId = useViewer("bd").id;
+  // Every step saved, and a rate below the sheet approved by the Business Head.
+  const ready = stepsReady && !draft.rateApproval?.blocked;
   const pause = usePause();
   const name = draftName(draft);
   const clients = draft.step1?.clients ?? [];
@@ -170,6 +184,9 @@ function OpenWorkspace({ draft, ready }: { draft: DraftView; ready: boolean }) {
           <DrawingTasks draft={draft} />
         </div>
       )}
+      {!draft.opened && draft.rateApproval?.blocked && (
+        <p className="px-1 pb-2 text-15 text-ink-soft">Opens once {firm.person(firm.businessHead)?.first ?? "Rohan"} approves the rate.</p>
+      )}
       {!draft.opened && openable && (
         <div className="grid gap-2 px-1 pb-1">
           <DrawingTasks draft={draft} />
@@ -180,13 +197,13 @@ function OpenWorkspace({ draft, ready }: { draft: DraftView; ready: boolean }) {
               aria-disabled={!ready || waiting}
               onClick={(event) => {
                 if (!ready || waiting) return;
-                const { record } = demo;
+                const { openWorkspace } = demo;
                 pause.start({
                   what: `Workspace for ${name}, invite to ${firstNames(clients)}${
                     draft.step2 ? `, ${firm.drawingTemplate(draft.step2.category).items.length} drawing tasks` : ""
                   }`,
                   origin: event.currentTarget,
-                  commit: () => record({ kind: "workspace.opened", draftId: draft.id, projectId: "kulkarni", by: "rohan" }),
+                  commit: () => void openWorkspace(draft.id, meId),
                 });
               }}
             >
@@ -202,7 +219,7 @@ function OpenWorkspace({ draft, ready }: { draft: DraftView; ready: boolean }) {
               `${name} is ready for you on the Poetry Designs portal.`,
               "Use the link in this email to set your password. It works for 7 days.",
               ...(poc ? [`${poc} is your point of contact.`] : []),
-              "Rohan Menon, Poetry Designs",
+              `${firm.person(meId)?.name ?? "Rohan Menon"}, Poetry Designs`,
             ]}
           />
         </div>
@@ -211,11 +228,24 @@ function OpenWorkspace({ draft, ready }: { draft: DraftView; ready: boolean }) {
   );
 }
 
+/**
+ * The step a draft opens on: the next one to do, or the rate (step 2) while a rate waiting for
+ * the Business Head holds the agreement. Worked out when the page opens only, so an approval or
+ * a decline answered on this page leaves it where it is.
+ */
+function openingStep(draft: DraftView | undefined): StepNo {
+  if (!draft) return 1;
+  const done = stepsDone(draft);
+  const next = draft.nextStep as StepNo | null;
+  const rateHeld = !draft.opened && !!draft.rateApproval?.blocked && done[2] && (next === null || next >= 3);
+  return rateHeld ? 2 : (next ?? 4);
+}
+
 export function DraftPage({ id }: { id: DraftId }) {
   const demo = useDemo();
   const firm = useFirm();
   const draft = firm.drafts.find((d) => d.id === id);
-  const [chosen, setChosen] = useState<StepNo | null>(null);
+  const [chosen, setChosen] = useState<StepNo>(() => openingStep(draft));
   // Where an opened step should land: the agreement's spec opens step 2 at the client's sheet.
   const [focus, setFocus] = useState<{ step: StepNo; to: "specs" } | null>(null);
   const stepsRef = useRef<HTMLDivElement>(null);
@@ -223,7 +253,7 @@ export function DraftPage({ id }: { id: DraftId }) {
   if (!draft) return null;
 
   const done = stepsDone(draft);
-  const open: StepNo = chosen ?? ((draft.nextStep as StepNo | null) ?? 4);
+  const open: StepNo = chosen;
   const ready = STEPS.every((n) => done[n]);
   const name = draftName(draft);
 
@@ -231,11 +261,12 @@ export function DraftPage({ id }: { id: DraftId }) {
   const lastSave = (step: StepNo) =>
     demo.events.findLast((e) => e.kind === "draft.saved" && e.draftId === draft.id && e.step === step)?.id ?? "seed";
 
-  const onSaved = (step: StepNo) => {
-    const next = STEPS.find((n) => n !== step && !done[n]);
+  const onSaved = (step: StepNo, stay = false) => {
+    // A rate saved below the sheet and not approved stays on step 2, where it is asked for.
+    const next = stay ? undefined : STEPS.find((n) => n !== step && !done[n]);
     setChosen(next ?? step);
     setFocus(null);
-    const target = next ? stepsRef.current : openRef.current;
+    const target = next || stay ? stepsRef.current : openRef.current;
     target?.scrollIntoView({ block: "start" });
     target?.focus({ preventScroll: true });
   };
@@ -257,7 +288,7 @@ export function DraftPage({ id }: { id: DraftId }) {
       />
       <div className="mt-6 grid gap-4 lg:mt-8">
         <div ref={stepsRef} tabIndex={-1} className="grid scroll-mt-4 gap-4 outline-none">
-          <Stepper open={open} done={done} onChoose={(n) => onOpen(n)} />
+          <Stepper open={open} done={done} held={!draft.opened && draft.rateApproval?.blocked ? 3 : undefined} onChoose={(n) => onOpen(n)} />
           <Form
             key={`${draft.id}-${open}-${lastSave(open)}`}
             draft={draft}

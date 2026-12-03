@@ -15,6 +15,8 @@ import {
 } from "./estimate";
 import type { DraftView } from "./firm";
 import {
+  BUSINESS_HEAD,
+  isBusinessHead,
   seedReceipts,
   type CategoryId,
   type DraftId,
@@ -25,15 +27,20 @@ import {
   type ProjectId,
   type ProjectSeed,
 } from "./firm-data";
-import { addDays, datePart } from "./format";
+import { addDays, datePart, inr } from "./format";
 import {
   PRICING_KINDS,
   PROJECT_SPECS,
   REVISED_PRESETS,
+  SEED_RACK_RATES,
   pricingIdOf,
+  rackRateFields,
   seedPricingEvents,
   type DraftSpecChange,
   type PricingEventBody,
+  type RackRateField,
+  type RackRateId,
+  type RackRateSeed,
   type RevisedAddOnInput,
   type RevisedPreset,
 } from "./pricing-data";
@@ -52,8 +59,10 @@ import {
 
 // Specs and revised pricing, worked out from the seed and this tab's events: the master
 // sheets as the admin left them, the sheet each project signed on with its client's changed
-// lines, the sheet a draft is pricing on, and each project's revised pricing (its figures,
-// its new schedule and where it stands). Pure: TODAY, never the clock.
+// lines, the sheet a draft is pricing on, each project's revised pricing (its figures, its new
+// schedule and where it stands) and the add-on rack rates. Revised pricing is prepared by a
+// business executive and approved by the Business Head before the client sees it; his own
+// goes straight to the client. Pure: TODAY, never the clock.
 
 // ---- Where rows link (screens may move; change them here) ----
 
@@ -148,7 +157,11 @@ export function specSheetView(sheet: SpecSheet, rate: number, changes: LineChang
 
 // ---- Revised pricing views ----
 
-export type RevisedPricingState = "draft" | "sent" | "returned" | "approved";
+/**
+ * draft (with staff) -> submitted (with the Business Head) -> sent (with the client) ->
+ * approved; the Business Head may decline it back to draft, the client may return it.
+ */
+export type RevisedPricingState = "draft" | "submitted" | "sent" | "returned" | "approved";
 
 export type RevisedAddOnView = RevisedAddOnInput &
   Priced & {
@@ -157,7 +170,8 @@ export type RevisedAddOnView = RevisedAddOnInput &
   };
 
 export type RevisedPricingStep = {
-  kind: "saved" | "sent" | "withdrawn" | "returned" | "approved" | "schedule-approved";
+  /** "head-approved" also sends it to the client; "sent" is the Business Head's own send. */
+  kind: "saved" | "submitted" | "head-approved" | "head-declined" | "sent" | "withdrawn" | "returned" | "approved" | "schedule-approved";
   at: string;
   by: PersonId;
   note?: string;
@@ -170,10 +184,12 @@ export type RevisedPricingView = {
   projectId: ProjectId;
   projectName: string;
   state: RevisedPricingState;
-  /** "Draft", "With Meera", "Meera asked a question", "Sent back", "Approved, Addendum 1". */
+  /** "Draft", "With Rohan", "Rohan declined", "With Meera", "Meera asked a question", "Meera sent it back", "Approved, Addendum 1". */
   stateWords: string;
-  /** Who moves next; null once approved with its schedule. */
-  waitingOn: "staff" | "client" | null;
+  /** Who moves next: the executive ("staff"), the Business Head ("head"), the client; null once approved with its schedule. */
+  waitingOn: "staff" | "head" | "client" | null;
+  /** The client sees it: sent, returned or approved (never a draft or one with the Business Head). */
+  forClient: boolean;
   /** Per sq ft before GST: the signed rate, which revised pricing never changes. */
   rate: number;
   specId: SpecId | null;
@@ -203,7 +219,19 @@ export type RevisedPricingView = {
   createdBy: PersonId;
   savedAt: string;
   savedBy: PersonId;
+  /** Who prepared it: the last save's person. Their Today has its declines and the client's questions. */
+  preparedBy: PersonId;
+  /** Sent to the Business Head (state "submitted"), with the line for the client. */
+  submittedAt?: string;
+  submittedBy?: PersonId;
+  submitNote?: string;
+  /** The Business Head's approval of what reaches the client; `own` when he sent his own. */
+  headApproval?: { at: string; by: PersonId; note?: string; own: boolean };
+  /** The Business Head's decline, shown while it is back in draft for rework. */
+  declined?: { at: string; by: PersonId; note: string };
+  /** When it reached the client (the Business Head's approval or his own send). */
   sentAt?: string;
+  /** Who the client hears it from: the executive who submitted it, or the Business Head for his own. */
   sentBy?: PersonId;
   /** A line sent with it (an answer to a question, say). */
   sentNote?: string;
@@ -239,12 +267,50 @@ export type PricingApi = {
   revisedPricingOf: (id: string) => RevisedPricingView | undefined;
   /** A project's revised pricing (one per project), or null. */
   revisedPricingFor: (projectId: ProjectId) => RevisedPricingView | null;
-  /** May this person prepare and send revised pricing on the project (Project Head, BD, finance, admin; before construction)? */
+  /**
+   * May this person prepare revised pricing on the project? Business development only (the
+   * executives, and the Business Head), before construction. The Project Head, finance and the
+   * admin read it.
+   */
   canPrice: (projectId: ProjectId, person: PersonId) => boolean;
   /** What this person can do to the project's revised pricing now. */
-  pricingActions: (projectId: ProjectId, person: PersonId) => { save: boolean; send: boolean; withdraw: boolean };
+  pricingActions: (projectId: ProjectId, person: PersonId) => PricingActions;
+  /** Revised pricing waiting on the Business Head (submitted), longest waiting first. */
+  pricingForHead: RevisedPricingView[];
+  /** Poetry's add-on rack rates as the admin left them (Setup). Empty ones need a figure on each line. */
+  rackRates: RackRateView[];
+  rackRate: (id: RackRateId) => RackRateView;
+  /** A preset as a new add-on line for the project, at the rack rate as it stands. */
+  presetAddOn: (preset: RevisedPreset, id: string, projectId: ProjectId) => RevisedAddOnInput;
   /** May this person change a line of the project's sheet for its client (BD, Project Head, admin)? */
   canChangeSpec: (projectId: ProjectId, person: PersonId) => boolean;
+};
+
+/**
+ * What a person can do to a project's revised pricing now. `send` moves it on: to the client
+ * for the Business Head (his own, recorded as approved by him), to the Business Head for an
+ * executive (the same as `submit`); `forward` says which.
+ */
+export type PricingActions = {
+  save: boolean;
+  submit: boolean;
+  send: boolean;
+  forward: "client" | "head" | null;
+  withdraw: boolean;
+  /** The Business Head approves a submitted one: it goes to the client. */
+  approve: boolean;
+  /** The Business Head declines a submitted one, with a note. */
+  decline: boolean;
+};
+
+/** A rack rate as it stands, with who changed it last. */
+export type RackRateView = RackRateSeed & {
+  /** A figure the line needs is not entered: lines priced on it need one typed in. */
+  empty: boolean;
+  /** "₹1,50,000", "₹35,000 · ₹60,000 eco", "₹2,000 per ft + ₹3,00,000", "₹1,200 per sq ft", "Not set". */
+  words: string;
+  changed?: { at: string; by: PersonId; reason?: string };
+  history: { at: string; by: PersonId; field: RackRateField; from: number | null; to: number | null; reason?: string }[];
 };
 
 export type PricingInput = {
@@ -307,6 +373,11 @@ type Rec = {
   createdBy: PersonId;
   savedAt: string;
   savedBy: PersonId;
+  submittedAt?: string;
+  submittedBy?: PersonId;
+  submitNote?: string;
+  headApproval?: RevisedPricingView["headApproval"];
+  declined?: RevisedPricingView["declined"];
   sentAt?: string;
   sentBy?: PersonId;
   sentNote?: string;
@@ -425,19 +496,50 @@ export function derivePricing({ events, seeds, drafts, people }: PricingInput): 
       next.note = e.note;
       next.savedAt = e.at;
       next.savedBy = e.by;
+      next.declined = undefined;
       step(next, { kind: "saved", at: e.at, by: e.by });
       recs.set(e.pricingId, next);
-    } else if (e.kind === "revised-pricing.sent") {
+    } else if (e.kind === "revised-pricing.submitted") {
+      // A business executive sends it to the Business Head; his own needs no second approval.
       const r = recs.get(e.pricingId);
-      if (!r || (r.state !== "draft" && r.state !== "returned")) continue;
+      if (!r || (r.state !== "draft" && r.state !== "returned") || isBusinessHead(e.by)) continue;
+      r.state = "submitted";
+      r.submittedAt = e.at;
+      r.submittedBy = e.by;
+      r.submitNote = e.note;
+      r.declined = undefined;
+      step(r, { kind: "submitted", at: e.at, by: e.by, note: e.note });
+    } else if (e.kind === "revised-pricing.head-approved") {
+      // The Business Head's approval sends it to the client, with the executive's line.
+      const r = recs.get(e.pricingId);
+      if (r?.state !== "submitted" || !isBusinessHead(e.by)) continue;
       r.state = "sent";
+      r.headApproval = { at: e.at, by: e.by, note: e.note, own: false };
+      r.sentAt = e.at;
+      r.sentBy = r.submittedBy ?? e.by;
+      r.sentNote = e.clientNote ?? r.submitNote;
+      step(r, { kind: "head-approved", at: e.at, by: e.by, note: e.note });
+    } else if (e.kind === "revised-pricing.head-declined") {
+      const r = recs.get(e.pricingId);
+      if (r?.state !== "submitted" || !isBusinessHead(e.by)) continue;
+      r.state = "draft";
+      r.declined = { at: e.at, by: e.by, note: e.note };
+      step(r, { kind: "head-declined", at: e.at, by: e.by, note: e.note });
+    } else if (e.kind === "revised-pricing.sent") {
+      // Only the Business Head sends straight to the client: his own, recorded as approved by him.
+      const r = recs.get(e.pricingId);
+      if (!r || (r.state !== "draft" && r.state !== "returned") || !isBusinessHead(e.by)) continue;
+      r.state = "sent";
+      r.headApproval = { at: e.at, by: e.by, own: true };
       r.sentAt = e.at;
       r.sentBy = e.by;
       r.sentNote = e.note;
+      r.declined = undefined;
       step(r, { kind: "sent", at: e.at, by: e.by, note: e.note });
     } else if (e.kind === "revised-pricing.withdrawn") {
+      // Taken back from the Business Head or from the client, before either answers.
       const r = recs.get(e.pricingId);
-      if (r?.state !== "sent") continue;
+      if (r?.state !== "sent" && r?.state !== "submitted") continue;
       r.state = "draft";
       step(r, { kind: "withdrawn", at: e.at, by: e.by, note: e.reason });
     } else if (e.kind === "revised-pricing.returned") {
@@ -526,16 +628,21 @@ export function derivePricing({ events, seeds, drafts, people }: PricingInput): 
     const client = clientFirst(p);
     const scheduleState: RevisedPricingView["scheduleState"] =
       r.state === "approved" ? (r.scheduleApprovedAt ? "approved" : "waiting") : null;
+    const head = personOf(BUSINESS_HEAD)?.first ?? "the Business Head";
     const stateWords =
       r.state === "draft"
-        ? "Draft"
-        : r.state === "sent"
-          ? `With ${client}`
-          : r.state === "returned"
-            ? r.returned?.type === "question"
-              ? `${client} asked a question`
-              : `${client} sent it back`
-            : `Approved, ${addendum}`;
+        ? r.declined
+          ? `${personOf(r.declined.by)?.first ?? head} declined`
+          : "Draft"
+        : r.state === "submitted"
+          ? `With ${head}`
+          : r.state === "sent"
+            ? `With ${client}`
+            : r.state === "returned"
+              ? r.returned?.type === "question"
+                ? `${client} asked a question`
+                : `${client} sent it back`
+              : `Approved, ${addendum}`;
     const issuedOn = r.sentAt ? datePart(r.sentAt) : undefined;
     views.push({
       id: r.id,
@@ -544,7 +651,14 @@ export function derivePricing({ events, seeds, drafts, people }: PricingInput): 
       state: r.state,
       stateWords,
       waitingOn:
-        r.state === "draft" || r.state === "returned" ? "staff" : r.state === "sent" || scheduleState === "waiting" ? "client" : null,
+        r.state === "draft" || r.state === "returned"
+          ? "staff"
+          : r.state === "submitted"
+            ? "head"
+            : r.state === "sent" || scheduleState === "waiting"
+              ? "client"
+              : null,
+      forClient: r.state === "sent" || r.state === "returned" || r.state === "approved",
       rate: p.ratePerSqFt,
       specId: projectSpecs.get(p.id)?.specId ?? p.specId ?? null,
       area: { before: p.builtUpArea, after: r.area, change: r.area - p.builtUpArea },
@@ -568,6 +682,12 @@ export function derivePricing({ events, seeds, drafts, people }: PricingInput): 
       createdBy: r.createdBy,
       savedAt: r.savedAt,
       savedBy: r.savedBy,
+      preparedBy: r.savedBy,
+      submittedAt: r.submittedAt,
+      submittedBy: r.submittedBy,
+      submitNote: r.submitNote,
+      headApproval: r.headApproval,
+      declined: r.state === "draft" ? r.declined : undefined,
       sentAt: r.sentAt,
       sentBy: r.sentBy,
       sentNote: r.sentNote,
@@ -607,19 +727,47 @@ export function derivePricing({ events, seeds, drafts, people }: PricingInput): 
     }
   };
 
+  // ---- Rack rates: the seed, then the admin's changes ----
+  const rackRates: RackRateView[] = SEED_RACK_RATES.map((seed) => {
+    const rate: RackRateView = { ...seed, empty: false, words: "", history: [] };
+    for (const e of events) {
+      if (e.kind !== "rack-rate.set" || e.rateId !== seed.id || !rackRateFields(seed.id).includes(e.field)) continue;
+      const to = e.to === null ? null : Math.max(0, Math.round(e.to));
+      rate[e.field] = to;
+      rate.history.push({ at: e.at, by: e.by, field: e.field, from: e.from, to, reason: e.reason });
+      rate.changed = { at: e.at, by: e.by, reason: e.reason };
+    }
+    rate.empty = rackRateFields(seed.id).some((f) => !((rate[f] ?? 0) > 0));
+    rate.words = rackRateWords(rate);
+    return rate;
+  });
+  const rackRate = (id: RackRateId) => rackRates.find((r) => r.id === id) ?? rackRates[0];
+
   // ---- Who may do what ----
   const roleOf = (person: PersonId) => personOf(person)?.role;
+  /** Business development prepares it (the executives and the Business Head), before construction. */
   const canPrice = (projectId: ProjectId, person: PersonId) => {
     const p = seedOf(projectId);
-    const role = roleOf(person);
-    // Finance owns the final estimation in Poetry's workbook, with BD; the Project Head prepares it too.
-    return (
-      !!p &&
-      PRICING_PHASES.has(p.phase) &&
-      (role === "admin" || role === "bd" || role === "finance" || p.team.head === person)
-    );
+    const me = personOf(person);
+    return !!p && PRICING_PHASES.has(p.phase) && me?.role === "bd" && me.active;
   };
   const viewFor = (projectId: ProjectId) => views.find((v) => v.projectId === projectId) ?? null;
+  const pricingActions = (projectId: ProjectId, person: PersonId): PricingActions => {
+    const v = viewFor(projectId);
+    const may = canPrice(projectId, person);
+    const head = may && isBusinessHead(person);
+    const open = !v || v.state === "draft" || v.state === "returned";
+    const forward = may && !!v && open ? (head ? "client" : "head") : null;
+    return {
+      save: may && open,
+      submit: forward === "head",
+      send: forward !== null,
+      forward,
+      withdraw: may && (v?.state === "sent" || v?.state === "submitted"),
+      approve: head && v?.state === "submitted",
+      decline: head && v?.state === "submitted",
+    };
+  };
 
   return {
     applyTo,
@@ -633,11 +781,15 @@ export function derivePricing({ events, seeds, drafts, people }: PricingInput): 
       revisedPricingOf: (id) => views.find((v) => v.id === id),
       revisedPricingFor: viewFor,
       canPrice,
-      pricingActions: (projectId, person) => {
-        const v = viewFor(projectId);
-        const may = canPrice(projectId, person);
-        const open = !v || v.state === "draft" || v.state === "returned";
-        return { save: may && open, send: may && !!v && open, withdraw: may && v?.state === "sent" };
+      pricingActions,
+      pricingForHead: views
+        .filter((v) => v.state === "submitted")
+        .sort((a, b) => (a.submittedAt ?? "").localeCompare(b.submittedAt ?? "")),
+      rackRates,
+      rackRate,
+      presetAddOn: (preset, id, projectId) => {
+        const p = seedOf(projectId);
+        return presetAddOn(preset, id, { plotPerimeter: p?.plotPerimeter ?? 0, specId: projectSpecs.get(projectId)?.specId ?? p?.specId }, rackRates);
       },
       canChangeSpec: (projectId, person) => {
         const p = seedOf(projectId);
@@ -648,21 +800,44 @@ export function derivePricing({ events, seeds, drafts, people }: PricingInput): 
   };
 }
 
-// ---- Add-on presets ----
+// ---- Add-on presets and rack rates ----
+
+/** The spec sheets whose main gate is priced at the eco figure. */
+const ECO_SPECS = new Set<SpecId>(["eb6", "eb8"]);
+
+/** "₹1,50,000", "₹35,000 · ₹60,000 eco", "₹2,000 per ft + ₹3,00,000", "₹1,200 per sq ft", or "Not set". */
+export function rackRateWords(rate: Pick<RackRateSeed, "id" | "basis" | "unit" | "rate" | "eco" | "fixed">): string {
+  const set = (n: number | null | undefined): n is number => typeof n === "number" && n > 0;
+  if (!set(rate.rate)) return "Not set";
+  if (rate.basis === "per-unit-plus")
+    return `${inr(rate.rate)} per ${rate.unit ?? "unit"}${set(rate.fixed) ? ` + ${inr(rate.fixed)}` : ""}`;
+  if (rate.basis === "per-unit") return `${inr(rate.rate)} per ${rate.unit ?? "unit"}`;
+  return rate.id === "main-gate" && set(rate.eco) ? `${inr(rate.rate)} · ${inr(rate.eco)} eco` : inr(rate.rate);
+}
 
 /**
- * A preset as a new add-on line for a project: the compound wall from its perimeter, the
- * main gate at its sheet's value (₹60,000 on the eco sheets), the rest at the preset's figure.
+ * A preset as a new add-on line for a project, at the rack rate: the compound wall from its
+ * perimeter × the rate per ft + the fixed sum, the main gate at its figure (the eco figure on the
+ * eco sheets), the rest at their figure. A rack rate not set gives a line at ₹0, which cannot be
+ * saved until a figure is typed in. Pass `firm.rackRates` (or use `firm.presetAddOn`); without
+ * them the rack rates as the portal starts are used.
  */
 export function presetAddOn(
   preset: RevisedPreset,
   id: string,
   project: { plotPerimeter: number; specId?: SpecId | null },
+  rates: readonly RackRateSeed[] = SEED_RACK_RATES,
 ): RevisedAddOnInput {
   const info = REVISED_PRESETS.find((x) => x.id === preset) ?? REVISED_PRESETS[0];
-  if (preset === "compound-wall") return { id, preset, name: info.name, qty: project.plotPerimeter, unit: "ft", rate: info.rate };
-  if (preset === "main-gate")
-    return { id, preset, name: info.name, amount: project.specId === "eb6" || project.specId === "eb8" ? 60000 : (info.amount ?? 0) };
-  if (info.rate !== undefined) return { id, preset, name: info.name, qty: 0, unit: info.unit, rate: info.rate };
-  return { id, preset, name: info.name, amount: info.amount ?? 0 };
+  const rack = rates.find((r) => r.id === preset) ?? SEED_RACK_RATES.find((r) => r.id === preset);
+  const figure = (n: number | null | undefined) => (typeof n === "number" && n > 0 ? n : 0);
+  if (preset === "compound-wall")
+    return { id, preset, name: info.name, qty: project.plotPerimeter, unit: "ft", rate: figure(rack?.rate), fixed: figure(rack?.fixed) };
+  if (preset === "main-gate") {
+    const eco = project.specId ? ECO_SPECS.has(project.specId) : false;
+    // An eco sheet takes the eco figure only: one not entered leaves the line to be typed in.
+    return { id, preset, name: info.name, amount: figure(eco ? rack?.eco : rack?.rate) };
+  }
+  if (rack?.basis === "per-unit") return { id, preset, name: info.name, qty: 0, unit: rack.unit, rate: figure(rack.rate) };
+  return { id, preset, name: info.name, amount: figure(rack?.rate) };
 }

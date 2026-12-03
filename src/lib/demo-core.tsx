@@ -32,7 +32,8 @@ export type DemoState = {
   trying: string[];
   /** Append-only; never edited or removed. */
   events: FirmEvent[];
-  viewers: { architect: "vikram" | "ananya"; site: "suresh" | "manjunath"; finance: "prakash" | "divya" };
+  /** Who each staff role is viewed as. `bd` is missing from a tab saved before Kavya signed in: read it with bdViewerOf. */
+  viewers: { architect: "vikram" | "ananya"; site: "suresh" | "manjunath"; finance: "prakash" | "divya"; bd?: "rohan" | "kavya" };
   lastRole: StaffRole;
   scope: Partial<Record<StaffRole, ProjectId | "all">>;
   clientProject: "iyer" | "iyer-cottage";
@@ -56,7 +57,7 @@ const initialState: DemoState = {
   creditsRequested: false,
   trying: [],
   events: [],
-  viewers: { architect: "vikram", site: "suresh", finance: "prakash" },
+  viewers: { architect: "vikram", site: "suresh", finance: "prakash", bd: "rohan" },
   lastRole: "admin",
   scope: {},
   clientProject: "iyer",
@@ -67,6 +68,11 @@ const initialState: DemoState = {
 };
 
 export const DEMO_STORAGE_KEY = "poetry-demo-state";
+
+/** Who business development is viewed as: Rohan (the Business Head) unless Kavya signed in or was chosen. */
+export function bdViewerOf(viewers: DemoState["viewers"]): "rohan" | "kavya" {
+  return viewers.bd ?? "rohan";
+}
 
 /** The milestone waiting for her approval when the demo starts; its approval is also `paymentApproved`. */
 const SEED_DUE = milestones.find((m) => m.status === "awaiting-approval")?.id ?? -1;
@@ -321,7 +327,7 @@ export function useDemo() {
       const now = read();
       const { role, person } = account;
       const viewers =
-        role === "architect" || role === "site" || role === "finance"
+        role === "architect" || role === "site" || role === "finance" || role === "bd"
           ? ({ ...now.viewers, [role]: person } as DemoState["viewers"])
           : now.viewers;
       write({
@@ -337,7 +343,7 @@ export function useDemo() {
     },
 
     // ---- UI state ----
-    setViewer: <R extends keyof DemoState["viewers"]>(role: R, person: DemoState["viewers"][R]) =>
+    setViewer: <R extends keyof DemoState["viewers"]>(role: R, person: NonNullable<DemoState["viewers"][R]>) =>
       write({ ...read(), viewers: { ...read().viewers, [role]: person } }),
     setLastRole: (role: StaffRole) => {
       if (read().lastRole !== role) write({ ...read(), lastRole: role });

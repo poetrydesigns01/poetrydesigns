@@ -936,16 +936,38 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
       }
     }
 
-    // ---- Revised pricing: a draft to send, or one the client returned, for its Project Head and
-    // BD person, and for finance (the final estimation's owner in Poetry's workbook) ----
-    if (me.role === "architect" || me.role === "bd" || me.role === "finance") {
+    // ---- Rates below the spec sheet and revised pricing (business development only) ----
+    // The Business Head: rates and revised pricing waiting on his approval, with how long. The
+    // executive who prepared one: a decline to rework, the client's question or send-back, and a
+    // draft to send on; on her own drafts, a rate below the sheet to ask about or rework.
+    if (me.role === "bd") {
+      const head = core.isBusinessHead(person);
+      for (const v of core.rateApprovals) {
+        if (!v.draftId || v.sheetRate === null) continue;
+        const sheet = `${inr(v.rate)} on the ${inr(v.sheetRate)} sheet`;
+        if (head && v.state === "requested" && v.request)
+          push(item({ id: `rate:${v.draftId}`, kind: "approval", what: `Approve the rate, ${v.name}`, detail: `${sheet} · ${firstOf(v.request.by)}`, since: v.request.at, href: DESK_HREF.onboard(v.draftId), action: "Decide", figure: `${inr(v.rate)}/sq ft`, approval: true }));
+        else if (!head && v.owner === person && v.state === "declined" && v.decision)
+          push(item({ id: `rate:${v.draftId}`, kind: "approval", what: `Rework the rate, ${v.name}`, detail: v.decision.note ?? `${firstOf(v.decision.by)} declined ${sheet}`, since: v.decision.at, href: DESK_HREF.onboard(v.draftId), action: "Open", figure: `${inr(v.rate)}/sq ft`, approval: false }));
+        else if (!head && v.owner === person && v.state === "needed") {
+          const saved = events.findLast((e) => e.kind === "draft.saved" && e.draftId === v.draftId && e.step === 2)?.at;
+          const since = saved ?? core.drafts.find((d) => d.id === v.draftId)?.startedAt ?? TODAY;
+          push(item({ id: `rate:${v.draftId}`, kind: "approval", what: `Ask ${firstOf(core.businessHead)} to approve the rate`, detail: `${v.name} · ${sheet}`, since: since || TODAY, href: DESK_HREF.onboard(v.draftId), action: "Ask", figure: `${inr(v.rate)}/sq ft`, approval: false }));
+        }
+      }
+      if (head)
+        for (const r of core.pricingForHead)
+          push(item({ id: `pricing:${r.id}`, kind: "approval", what: "Approve revised pricing", detail: `From ${firstOf(r.submittedBy ?? r.preparedBy)} · ${inr(r.next.amount)} before GST`, projectId: r.projectId, since: r.submittedAt ?? r.savedAt, href: PRICING_HREF.staff(r.projectId), action: "Review", figure: inr(r.next.total), approval: true }));
       for (const r of core.revisedPricing) {
-        const p = projectOf(r.projectId);
-        if (!p || (me.role !== "finance" && p.team.head !== person && advisorOf(p.id) !== person)) continue;
+        // Whoever prepared it (the last save); one prepared outside business development falls to the client's BD person.
+        const owner = personOf(r.preparedBy)?.role === "bd" ? r.preparedBy : advisorOf(r.projectId);
+        if (owner !== person) continue;
         if (r.state === "returned" && r.returned)
-          push(item({ id: `pricing:${r.id}`, kind: "approval", what: r.returned.type === "question" ? "Answer on revised pricing" : "Revised pricing sent back", detail: r.returned.note, projectId: p.id, since: r.returned.at, href: PRICING_HREF.staff(p.id), action: "Open", figure: inr(r.next.total), approval: true }));
+          push(item({ id: `pricing:${r.id}`, kind: "approval", what: r.returned.type === "question" ? "Answer on revised pricing" : "Revised pricing sent back", detail: r.returned.note, projectId: r.projectId, since: r.returned.at, href: PRICING_HREF.staff(r.projectId), action: "Open", figure: inr(r.next.total), approval: true }));
+        else if (r.state === "draft" && r.declined)
+          push(item({ id: `pricing:${r.id}`, kind: "approval", what: "Rework revised pricing", detail: r.declined.note, projectId: r.projectId, since: r.declined.at, href: PRICING_HREF.staff(r.projectId), action: "Open", figure: inr(r.next.total), approval: false }));
         else if (r.state === "draft")
-          push(item({ id: `pricing:${r.id}`, kind: "approval", what: "Send revised pricing", detail: `${inr(r.next.amount)} before GST`, projectId: p.id, since: r.savedAt, href: PRICING_HREF.staff(p.id), action: "Send", figure: inr(r.next.total), approval: false }));
+          push(item({ id: `pricing:${r.id}`, kind: "approval", what: head ? "Send revised pricing" : "Send revised pricing for approval", detail: `${inr(r.next.amount)} before GST`, projectId: r.projectId, since: r.savedAt, href: PRICING_HREF.staff(r.projectId), action: "Send", figure: inr(r.next.total), approval: false }));
       }
     }
 
@@ -966,6 +988,8 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
         approval = r?.status === "New";
       } else if (t.id.startsWith("draft:")) {
         const d = core.drafts.find((x) => `draft:${x.id}` === t.id);
+        // A rate to ask about or rework on this draft is already on the list.
+        if (d && has(`rate:${d.id}`)) continue;
         if (d?.startedAt) since = d.startedAt;
         kind = "draft";
       } else if (t.id.startsWith("invite:")) {

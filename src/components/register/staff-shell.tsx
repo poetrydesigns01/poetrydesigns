@@ -227,7 +227,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
     if (row && row.href.split(/[?#]/)[0] !== pathname) clear();
   }, [pathname]);
 
-  const personId = viewerIdOf(role, demo.viewers);
+  const personId = viewerIdOf(role, demo.viewers, demo.session);
   const person = firm.person(personId);
   const places = PLACES[role].filter((place) => !place.leads || person?.senior);
   const active = activeHref(pathname, role, places);

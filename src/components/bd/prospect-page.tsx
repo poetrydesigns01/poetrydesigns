@@ -23,7 +23,7 @@ import {
   UNDER_DISCUSSION,
 } from "@/lib/prospects";
 import { budgetWords } from "./bd-words";
-import { IdleChip, ME, ProspectActions } from "./prospect-bits";
+import { IdleChip, ProspectActions, useMe } from "./prospect-bits";
 
 // One prospect: the enquiry as taken, and where the discussion stands, with the level, the
 // sign-up and dropping at the side. A dropped lead of one's own can be reopened.
@@ -40,6 +40,7 @@ function Fact({ label, children, wide }: { label: string; children: ReactNode; w
 export function ProspectPage({ id }: { id: string }) {
   const firm = useFirm();
   const demo = useDemo();
+  const meId = useMe();
   const pause = usePause();
   const p = firm.prospect(id);
 
@@ -53,7 +54,7 @@ export function ProspectPage({ id }: { id: string }) {
   }
 
   const advisor = firm.person(p.advisor);
-  const mine = p.advisor === ME;
+  const mine = p.advisor === meId;
 
   return (
     <>
@@ -175,7 +176,7 @@ export function ProspectPage({ id }: { id: string }) {
                     pause.start({
                       what: `${p.owner}, reopened`,
                       origin: event.currentTarget,
-                      commit: () => void reopenProspect(p.id, ME),
+                      commit: () => void reopenProspect(p.id, meId),
                     });
                   }}
                 >

@@ -8,6 +8,7 @@ import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { dayWords } from "@/components/admin/admin-data";
 import { Empty, Icon, Panel, Segments } from "@/components/admin/glass-kit";
 import { CLIENT_PAGE, PageHead } from "@/components/client-home/page-frame";
+import { draftName } from "@/components/bd/bd-words";
 import { BackIcon } from "@/components/craft/glass-icons";
 import { useProjectViewer } from "@/components/project/viewer";
 import { PaperSheet } from "@/components/register/paper-sheet";
@@ -136,7 +137,8 @@ export function DraftSpecSheet({ draftId }: { draftId: DraftId }) {
   const firm = useFirm();
   const draft = firm.drafts.find((d) => d.id === draftId);
   const sheet = firm.draftSpec(draftId);
-  const name = draft?.step1?.name ?? projects.find((p) => p.id === draftId)?.name ?? "New project";
+  // The name the draft's own page and tab give it ("Bhandari home").
+  const name = draft ? draftName(draft) : (projects.find((p) => p.id === draftId)?.name ?? "New project");
   const back = { label: name, href: `/staff/bd/onboard/${draftId}` };
   return (
     <>

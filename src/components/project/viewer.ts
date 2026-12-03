@@ -16,5 +16,5 @@ export type ProjectViewer = { id: PersonId; role: StaffRole; admin: boolean };
 export function useProjectViewer(): ProjectViewer {
   const demo = useDemo();
   const role = useStaffRole();
-  return { id: viewerIdOf(role, demo.viewers), role, admin: role === "admin" };
+  return { id: viewerIdOf(role, demo.viewers, demo.session), role, admin: role === "admin" };
 }

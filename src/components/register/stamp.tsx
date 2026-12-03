@@ -4,7 +4,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useDemo, useFirm } from "@/lib/demo-store";
+import { mayViewBdAs, useDemo, useFirm } from "@/lib/demo-store";
 import { carbonLine, type StampView } from "@/lib/firm";
 import { ROLE_PEOPLE, type Person, type PersonId, type StaffRole } from "@/lib/firm-data";
 import { formatStampShort } from "@/lib/format";
@@ -63,13 +63,14 @@ function seeAsTarget(
   href: string,
   person: (id: PersonId) => Person | undefined,
   self: PersonId | null,
+  allowed: (p: Person) => boolean = () => true,
 ): Person | undefined {
   const role = roleOfHref(href);
   if (!role) return undefined;
   for (const id of to) {
     if (id === self) continue;
     const p = person(id);
-    if (p && p.role === role && viewable(p)) return p;
+    if (p && p.role === role && viewable(p) && allowed(p)) return p;
   }
   return undefined;
 }
@@ -86,18 +87,20 @@ export function CarbonLine({ stamp }: { stamp: StampView }) {
   // Who is looking now: the client is always Meera; a shared staff route such as a project
   // record is seen as the last staff role used.
   const here = roleOfHref(pathname) ?? (pathname.startsWith("/staff/") ? demo.lastRole : null);
-  const self = here === null ? null : here === "client" ? "meera" : viewerIdOf(here, demo.viewers);
-  const person = seeAsTarget(carbon.to, carbon.href, firm.person, self);
+  const self = here === null ? null : here === "client" ? "meera" : viewerIdOf(here, demo.viewers, demo.session);
+  // A business executive signed in never sees a business screen as the Business Head.
+  const person = seeAsTarget(carbon.to, carbon.href, firm.person, self, (p) => p.role !== "bd" || mayViewBdAs(demo.session, p.id));
   // Site screens are used outdoors on a phone: their targets are 56 px.
   const site = pathname === "/staff/site" || pathname.startsWith("/staff/site/");
 
   const seeAs = () => {
     if (!person) return;
-    // BD is always Rohan, admin always Shalini and the client always Meera: only the
-    // three roles with two people have a viewer to set.
+    // Admin is always Shalini and the client always Meera: only the four roles with two
+    // people have a viewer to set.
     if (person.role === "architect") demo.setViewer("architect", person.id as "vikram" | "ananya");
     else if (person.role === "site") demo.setViewer("site", person.id as "suresh" | "manjunath");
     else if (person.role === "finance") demo.setViewer("finance", person.id as "prakash" | "divya");
+    else if (person.role === "bd") demo.setViewer("bd", person.id as "rohan" | "kavya");
     demo.setFocusRow({ href: carbon.href, id: carbon.rowId });
     router.push(carbon.href);
   };

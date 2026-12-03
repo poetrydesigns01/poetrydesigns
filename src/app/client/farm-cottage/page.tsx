@@ -16,18 +16,21 @@ import { PRICING_HREF } from "@/lib/pricing";
 // was set out, and her seal lands on it once she approves the revised pricing. The page
 // answers what needs her (the revised pricing, then the schedule), what she has agreed to,
 // her hours before construction and who to call. The figures are the general revised
-// pricing's (revisedPricingFor), so this page and /client/pricing always agree.
+// pricing's (revisedPricingFor), so this page and /client/pricing always agree. She sees a
+// revised pricing only once the Business Head has approved it (forClient): one still with
+// staff or with him, or taken back, shows none of its figures.
 
 export default function FarmCottageHome() {
   const demo = useDemo();
   const firm = useFirm();
   const cottage = firm.project("iyer-cottage");
-  const pricing = firm.revisedPricingFor("iyer-cottage");
+  const record = firm.revisedPricingFor("iyer-cottage");
+  const pricing = record?.forClient ? record : null;
   const estimateApproved = pricing?.state === "approved";
   const scheduleApproved = pricing?.scheduleState === "approved";
   const scheduleAt = pricing?.scheduleApprovedAt;
   const credits = firm.credits.find((c) => c.projectId === "iyer-cottage");
-  if (!cottage || !pricing) return null;
+  if (!cottage) return null;
 
   const signUp = cottage.milestones.find((m) => m.n === 0);
   const poc = firm.person(firm.advisorOf(cottage.id));
@@ -37,7 +40,10 @@ export default function FarmCottageHome() {
   let headline: string;
   let sentence: string;
   let primary: { label: string; href: string } | null = null;
-  if (!estimateApproved) {
+  if (!pricing) {
+    headline = `Nothing needs you on the cottage, ${client.firstName}.`;
+    sentence = "Your revised pricing is being prepared.";
+  } else if (!estimateApproved) {
     headline = `Your revised pricing is ready, ${client.firstName}.`;
     sentence = pricing.validUntil ? `It is valid until ${formatDate(pricing.validUntil)}.` : "";
     primary = { label: "Review the pricing", href: PRICING_HREF.client };
@@ -77,7 +83,9 @@ export default function FarmCottageHome() {
       }
     >
       <Sheet title="What needs you">
-        {estimateApproved && scheduleApproved ? (
+        {!pricing ? (
+          <p className="max-w-[58ch] text-17">Nothing yet. We email you when the revised pricing is ready.</p>
+        ) : estimateApproved && scheduleApproved ? (
           <p className="max-w-[58ch] text-17">
             All done for now. We email you when a drawing or a payment is ready.
           </p>
@@ -115,7 +123,7 @@ export default function FarmCottageHome() {
               {signUp.paidOn ? `, paid on ${formatDate(signUp.paidOn)}.` : "."}
             </li>
           )}
-          {estimateApproved && pricing.approvedAt && (
+          {estimateApproved && pricing?.approvedAt && (
             <li>
               Revised pricing, approved on {formatStamp(pricing.approvedAt)} as {pricing.addendum}. Your cottage is now{" "}
               {inr(cottage.contractValue)} before GST.

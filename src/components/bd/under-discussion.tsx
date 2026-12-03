@@ -13,7 +13,7 @@ import { useFirm } from "@/lib/demo-store";
 import type { ProspectLevel } from "@/lib/bd-data";
 import { PROSPECT_LEVELS, UNDER_DISCUSSION, toCall, type ProspectView } from "@/lib/prospects";
 import { Segmented } from "./bd-ui";
-import { ME, ProspectCard } from "./prospect-bits";
+import { ProspectCard, useMe } from "./prospect-bits";
 
 // Under discussion: prospects before they pay the sign-up, by level. From 1024 px the four
 // levels stand side by side as columns; on a phone a level filter sits over one list. Quiet
@@ -29,16 +29,17 @@ function byUrgency(a: ProspectView, b: ProspectView): number {
 
 export function UnderDiscussion() {
   const firm = useFirm();
+  const meId = useMe();
   const [who, setWho] = useState<Who>("mine");
   const [level, setLevel] = useState<LevelFilter>("all");
   const [open, setOpen] = useState<string | null>(null);
   useOnHidden(() => setOpen(null));
 
-  const pool = who === "mine" ? firm.prospectsFor(ME) : firm.prospects;
+  const pool = who === "mine" ? firm.prospectsFor(meId) : firm.prospects;
   const active = pool.filter((p) => p.status === "active");
   const dropped = pool.filter((p) => p.status === "dropped");
   // His own to move, whichever list is shown: the same rows his Today and the rail count.
-  const own = firm.prospectsFor(ME).filter((p) => p.status === "active");
+  const own = firm.prospectsFor(meId).filter((p) => p.status === "active");
   const quiet = own.filter((p) => p.followUpDue).length;
   const calls = own.filter(toCall).length;
   const state = [quiet > 0 ? `${quiet} to follow up` : "", calls > 0 ? `${calls} to call` : ""].filter(Boolean).join(" · ");
@@ -59,7 +60,7 @@ export function UnderDiscussion() {
           <Segmented
             label="Whose leads"
             options={[
-              { id: "mine", label: "Mine", count: firm.prospectsFor(ME).filter((p) => p.status === "active").length },
+              { id: "mine", label: "Mine", count: firm.prospectsFor(meId).filter((p) => p.status === "active").length },
               { id: "all", label: "Everyone", count: firm.prospects.filter((p) => p.status === "active").length },
             ]}
             value={who}

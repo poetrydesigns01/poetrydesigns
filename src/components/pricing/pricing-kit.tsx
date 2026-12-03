@@ -23,13 +23,14 @@ export function clientPricingOf(views: RevisedPricingView[]): RevisedPricingView
   const rank = (v: RevisedPricingView) =>
     v.waitingOn === "client" ? 0 : v.state === "returned" ? 1 : 2;
   return views
-    .filter((v) => CLIENT_PRICING_PROJECTS.includes(v.projectId) && v.state !== "draft")
+    .filter((v) => CLIENT_PRICING_PROJECTS.includes(v.projectId) && v.forClient)
     .sort((a, b) => rank(a) - rank(b) || (b.sentAt ?? "").localeCompare(a.sentAt ?? ""));
 }
 
 export function stateTone(view: RevisedPricingView): Tone {
   if (view.state === "approved") return view.scheduleState === "waiting" ? "waiting" : "done";
-  if (view.state === "draft") return "progress";
+  // A draft the Business Head declined is back for rework.
+  if (view.state === "draft") return view.declined ? "late" : "progress";
   return "waiting";
 }
 

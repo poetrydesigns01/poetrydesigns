@@ -37,8 +37,16 @@ export type EstimateInput = {
   addOns: { name: string; amount: number }[];
   /** Plot perimeter in ft, for the compound wall. */
   plotPerimeter: number;
-  /** Before GST. A compound wall's amount is worked out from the perimeter. */
-  partB: { id: string; name: string; amount: number }[];
+  /**
+   * Before GST. A compound wall's amount is worked out from the perimeter at its rate per ft
+   * and fixed sum: as saved with it (₹2,000 and ₹3,00,000 when it has none), or `wall`.
+   */
+  partB: { id: string; name: string; amount: number; rate?: number; fixed?: number }[];
+  /**
+   * The compound wall's rack rate as Setup has it now (0 for a figure not entered): a draft not
+   * yet signed is priced on it. A wall with either figure missing is left out until it is entered.
+   */
+  wall?: { rate: number; fixed: number };
   issuedOn: string;
   /** Payment amounts before GST, n 0 to 10, when they are not simply the percentages. */
   schedule?: number[];
@@ -79,16 +87,31 @@ export type EstimateResult = {
 
 // ---- The compound wall ----
 
+/** The compound wall as the portal had it: the rack rate's starting figures (pricing-data.ts SEED_RACK_RATES). */
 export const WALL_RATE = 2000;
 export const WALL_FIXED = 300000;
 
-/** Perimeter × ₹2,000 + ₹3,00,000, before GST. */
-export function wallAmount(perimeter: number): number {
-  return perimeter > 0 ? Math.round(perimeter * WALL_RATE + WALL_FIXED) : 0;
+/** Perimeter × rate + the fixed sum, before GST (₹2,000 a ft + ₹3,00,000 unless given). */
+export function wallAmount(perimeter: number, rate: number = WALL_RATE, fixed: number = WALL_FIXED): number {
+  return perimeter > 0 ? Math.round(perimeter * rate + fixed) : 0;
 }
 
-export function wallFormula(perimeter: number): string {
-  return `${perimeter.toLocaleString("en-IN")} ft × ${inr(WALL_RATE)} + ${inr(WALL_FIXED)}`;
+export function wallFormula(perimeter: number, rate: number = WALL_RATE, fixed: number = WALL_FIXED): string {
+  return `${perimeter.toLocaleString("en-IN")} ft × ${inr(rate)} + ${inr(fixed)}`;
+}
+
+/**
+ * Part B's compound wall and sump at Poetry's rack rates as Setup has them (0 for a figure not
+ * entered): what a draft not yet signed is priced on. Signed figures keep what was saved.
+ */
+export function partBRack(firm: Pick<Firm, "rackRate">): { wall: { rate: number; fixed: number }; sump: number } {
+  const wall = firm.rackRate("compound-wall");
+  return { wall: { rate: wall.rate ?? 0, fixed: wall.fixed ?? 0 }, sump: firm.rackRate("sump").rate ?? 0 };
+}
+
+/** A draft is signed once its agreement is saved, or its workspace opened: its Part B stays as saved from then. */
+export function draftSigned(draft: { opened: boolean; step3?: { agreementFile?: string } }): boolean {
+  return draft.opened || !!draft.step3?.agreementFile;
 }
 
 /**
@@ -121,10 +144,10 @@ export function estimate(input: EstimateInput): EstimateResult {
   const a = priced(value.amount);
   const items: EstimateRow[] = input.partB
     .map((item) => {
-      const wall = item.id === "compound";
-      const amount = wall ? wallAmount(input.plotPerimeter) : item.amount;
-      const formula = wall ? wallFormula(input.plotPerimeter) : inr(amount);
-      return { name: item.name, formula, ...priced(amount) };
+      if (item.id !== "compound") return { name: item.name, formula: inr(item.amount), ...priced(item.amount) };
+      const w = input.wall ?? { rate: item.rate ?? WALL_RATE, fixed: item.fixed ?? WALL_FIXED };
+      const amount = w.rate > 0 && w.fixed > 0 ? wallAmount(input.plotPerimeter, w.rate, w.fixed) : 0;
+      return { name: item.name, formula: wallFormula(input.plotPerimeter, w.rate, w.fixed), ...priced(amount) };
     })
     .filter((item) => item.amount > 0);
   const b = priced(items.reduce((sum, item) => sum + item.amount, 0));
@@ -157,18 +180,21 @@ export function estimate(input: EstimateInput): EstimateResult {
 
 // ---- Revised pricing: add-ons and the new schedule ----
 
-/** An add-on's amount before GST: qty × rate, the wall from the perimeter, or the lump sum. */
+/**
+ * An add-on's amount before GST: qty × rate (+ fixed), the wall from the perimeter × its rate
+ * + its fixed sum (the portal's ₹2,000 and ₹3,00,000 when a line names none), or the lump sum.
+ */
 export function addOnAmount(line: RevisedAddOnInput, perimeter: number): number {
-  if (line.preset === "compound-wall") return wallAmount(line.qty ?? perimeter);
-  if (line.qty !== undefined && line.rate !== undefined) return Math.round(line.qty * line.rate);
+  if (line.preset === "compound-wall") return wallAmount(line.qty ?? perimeter, line.rate ?? WALL_RATE, line.fixed ?? WALL_FIXED);
+  if (line.qty !== undefined && line.rate !== undefined) return Math.max(0, Math.round(line.qty * line.rate + (line.fixed ?? 0)));
   return Math.max(0, Math.round(line.amount ?? 0));
 }
 
 /** "64 sq ft × ₹1,250", "420 ft × ₹2,000 + ₹3,00,000", or undefined for a lump sum. */
 export function addOnFormula(line: RevisedAddOnInput, perimeter: number): string | undefined {
-  if (line.preset === "compound-wall") return wallFormula(line.qty ?? perimeter);
+  if (line.preset === "compound-wall") return wallFormula(line.qty ?? perimeter, line.rate ?? WALL_RATE, line.fixed ?? WALL_FIXED);
   if (line.qty !== undefined && line.rate !== undefined)
-    return `${line.qty.toLocaleString("en-IN")}${line.unit ? ` ${line.unit}` : ""} × ${inr(line.rate)}`;
+    return `${line.qty.toLocaleString("en-IN")}${line.unit ? ` ${line.unit}` : ""} × ${inr(line.rate)}${line.fixed ? ` + ${inr(line.fixed)}` : ""}`;
   return undefined;
 }
 
@@ -309,14 +335,15 @@ export function revisedEstimateInput(
 }
 
 /**
- * The estimate as it stands for a project: its revised pricing once shared with the client
- * (or a draft too, with `draft: true`), Kulkarni's onboarding draft, or as signed.
+ * The estimate as it stands for a project: its revised pricing once with the client (or one
+ * still with staff or the Business Head too, with `draft: true`), Kulkarni's onboarding draft,
+ * or as signed.
  */
 export function estimateInputFor(projectId: ProjectId, firm: Firm, options: { draft?: boolean } = {}): EstimateInput | null {
   const project = firm.project(projectId);
   const revised = firm.revisedPricingFor(projectId);
   const draft = projectId === "kulkarni" ? firm.drafts.find((d) => d.id === "kulkarni") : undefined;
-  if (project && revised && (revised.state !== "draft" || options.draft))
+  if (project && revised && (revised.forClient || options.draft))
     return revisedEstimateInput(revised, project, draft?.step2?.partB ?? SIGNED_PART_B);
   if (projectId === "kulkarni") {
     const s1 = draft?.step1;
@@ -333,6 +360,8 @@ export function estimateInputFor(projectId: ProjectId, firm: Firm, options: { dr
       // As step 2 works it out: step 1's perimeter, else from the plot area.
       plotPerimeter: s1?.plotPerimeter || perimeterFromArea(s2.plotArea ?? 0) || project?.plotPerimeter || 0,
       partB: s2.partB,
+      // Not signed yet: the compound wall at the rack rate as it stands.
+      wall: draft && !draftSigned(draft) ? partBRack(firm).wall : undefined,
       issuedOn: TODAY,
       // A new project starts from the template as it stands now, edits included.
       milestones: firm.templates.find((t) => t.id === s2.category)?.milestones,

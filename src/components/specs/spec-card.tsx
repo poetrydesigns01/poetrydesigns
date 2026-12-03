@@ -8,6 +8,7 @@ import { usePathname } from "next/navigation";
 import { useId } from "react";
 import { SheetIcon } from "@/components/craft/glass-icons";
 import type { DraftId, ProjectId } from "@/lib/firm-data";
+import { inr } from "@/lib/format";
 import type { SpecId } from "@/lib/spec-sheets";
 import { specHref, useSpecView } from "./spec-sheet";
 
@@ -65,6 +66,12 @@ export function SpecCard({
           {sheet.tierLabel}
         </h2>
         <p className="text-17 text-ink">{sheet.name}</p>
+        {/* Staff see the sheet's own rate when this client's is below it. */}
+        {!client && sheet.rate < sheet.sheetRate && (
+          <p className="text-13 text-ink-soft">
+            Sheet <span className="figure">{inr(sheet.sheetRate)}</span>
+          </p>
+        )}
       </div>
 
       {keys.length > 0 && (

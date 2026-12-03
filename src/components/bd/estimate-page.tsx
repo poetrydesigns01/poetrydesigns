@@ -4,20 +4,23 @@
 "use client";
 
 import { useState } from "react";
+import { Icon } from "@/components/admin/glass-kit";
 import { useOnHidden } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { EstimateFigures, EstimateSheet } from "@/components/reports/estimate-sheet";
-import { useFirm } from "@/lib/demo-store";
+import { useFirm, useViewer } from "@/lib/demo-store";
 import { estimate, estimateInputFor, type EstimateInput } from "@/lib/estimate";
 import type { ProjectId } from "@/lib/firm-data";
 import { formatDate, inr } from "@/lib/format";
 
 // One estimate on an A4 sheet that prints alone, with a side column from 1024 px: the
 // figures (Kulkarni Eco Home's draft only) and the grand total. The figures tried here are
-// not saved; leaving the screen lets them go.
+// not saved; leaving the screen lets them go. A rate below the spec sheet is not issued until
+// the Business Head approves that rate (Poetry, 3 Dec): until then the sheet does not print.
 
 export function EstimatePage({ id }: { id: ProjectId }) {
   const firm = useFirm();
+  const me = useViewer("bd");
   const given = estimateInputFor(id, firm);
   const draft = firm.drafts.find((d) => d.id === "kulkarni");
   const editable = id === "kulkarni" && !draft?.opened;
@@ -28,13 +31,28 @@ export function EstimatePage({ id }: { id: ProjectId }) {
   const result = input ? estimate(input) : null;
   const name = input?.name ?? firm.project(id)?.name ?? "this project";
 
+  // The draft's rate (tried or saved) against its sheet as it stands: the last request or
+  // decision at this very rate on this spec decides, as on step 2. The Business Head may issue it.
+  const specId = editable ? draft?.step2?.specId : undefined;
+  const sheetRate = specId ? firm.spec(specId).rate : null;
+  const rate = input?.rate ?? 0;
+  const last = draft?.rateApproval?.steps.findLast((s) => s.specId === specId && s.rate === rate);
+  const held = sheetRate !== null && rate > 0 && rate < sheetRate && last?.kind !== "approved" && !firm.isBusinessHead(me.id);
+  const head = firm.person(firm.businessHead)?.first ?? "Rohan";
+  const heldLine =
+    last?.kind === "requested"
+      ? `Held until ${head} approves the ${inr(rate)} rate.`
+      : last?.kind === "declined"
+        ? `Held: ${head} declined the ${inr(rate)} rate.`
+        : `${inr(rate)} is under the ${inr(sheetRate ?? 0)} sheet. ${head} approves it first.`;
+
   return (
     <>
       <StaffBoard
         place="Estimate"
         headline={`${name} estimate`}
-        state={result ? `Valid until ${formatDate(result.validUntil)}` : "No estimate yet"}
-        primary={result ? { label: "Download", onClick: () => window.print() } : undefined}
+        state={result ? (held ? "Held for the rate" : `Valid until ${formatDate(result.validUntil)}`) : "No estimate yet"}
+        primary={result && !held ? { label: "Download", onClick: () => window.print() } : undefined}
         chip={false}
         back={id === "kulkarni" ? { label: "Kulkarni Eco Home", href: "/staff/bd/onboard/kulkarni" } : undefined}
       />
@@ -47,6 +65,12 @@ export function EstimatePage({ id }: { id: ProjectId }) {
                   Figures
                 </h2>
                 <EstimateFigures input={input} onChange={setTried} />
+                {held && (
+                  <p role="status" className="glass-inner mt-3 flex items-start gap-2 px-3 py-2.5 text-15 text-ink">
+                    <Icon name="lock" className="mt-0.5 size-4 shrink-0 text-ink-soft" />
+                    <span className="min-w-0">{heldLine}</span>
+                  </p>
+                )}
               </section>
             )}
             <section className="glass-dark grid gap-1 p-5" aria-labelledby="estimate-total">
@@ -59,7 +83,8 @@ export function EstimatePage({ id }: { id: ProjectId }) {
               </p>
             </section>
           </aside>
-          <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+          {/* Held, the sheet stays on screen to work with but never prints. */}
+          <div className={`min-w-0 lg:col-start-1 lg:row-start-1 ${held ? "no-print" : ""}`}>
             <EstimateSheet projectId={id} input={input} printButton={false} />
           </div>
         </div>

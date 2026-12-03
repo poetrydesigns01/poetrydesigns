@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { SignOutButton } from "@/components/sign-out";
-import { useDemo, useFirm } from "@/lib/demo-store";
+import { mayViewBdAs, useDemo, useFirm } from "@/lib/demo-store";
 import type { Firm } from "@/lib/firm";
 import { ROLE_PEOPLE, type Person, type PersonId, type StaffRole } from "@/lib/firm-data";
 import { viewerIdOf } from "./project-switch";
@@ -45,10 +45,11 @@ export function PersonMenu({
   const firm = useFirm();
   const ref = useRef<HTMLDetailsElement>(null);
   const summaryRef = useRef<HTMLElement>(null);
-  const id = viewerIdOf(role, demo.viewers);
+  const id = viewerIdOf(role, demo.viewers, demo.session);
   const person = firm.person(id);
+  // A business executive signed in is never offered the Business Head: his approvals are his.
   const others = ROLE_PEOPLE[role]
-    .filter((other) => other !== id)
+    .filter((other) => other !== id && (role !== "bd" || mayViewBdAs(demo.session, other)))
     .map((other) => firm.person(other))
     .filter((other): other is Person => Boolean(other));
 
@@ -74,6 +75,7 @@ export function PersonMenu({
     if (role === "architect") demo.setViewer("architect", other as "vikram" | "ananya");
     else if (role === "site") demo.setViewer("site", other as "suresh" | "manjunath");
     else if (role === "finance") demo.setViewer("finance", other as "prakash" | "divya");
+    else if (role === "bd") demo.setViewer("bd", other as "rohan" | "kavya");
     close(true);
   };
 

@@ -26,7 +26,7 @@ import {
 } from "@/lib/prospects";
 import { budgetWords } from "./bd-words";
 import { Segmented } from "./bd-ui";
-import { ME } from "./prospect-bits";
+import { useMe } from "./prospect-bits";
 
 // The preliminary enquiry, as on Poetry's paper form, so BD can prepare before the meeting.
 // The phone and email are checked as they are typed: one held by anyone in the last twelve
@@ -63,6 +63,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 export function EnquiryForm() {
   const firm = useFirm();
   const demo = useDemo();
+  const meId = useMe();
   const pause = usePause();
   const router = useRouter();
   const submitRef = useRef<HTMLButtonElement>(null);
@@ -96,7 +97,7 @@ export function EnquiryForm() {
 
   const duplicate = saved ? null : firm.findDuplicate(phone, email);
   const heldWords = duplicate ? `Already registered by ${duplicate.holderName}` : undefined;
-  const me = firm.person(ME);
+  const me = firm.person(meId);
   const waiting = pause.pending !== null;
 
   const missing: Req[] = [];
@@ -149,7 +150,7 @@ export function EnquiryForm() {
       what: `Enquiry, ${enquiry.owner}`,
       origin: submitRef.current,
       commit: () => {
-        const result = registerProspect(enquiry, ME, ME);
+        const result = registerProspect(enquiry, meId, meId);
         if (!result.ok) return;
         setSaved(true);
         router.push(DESK_HREF.prospect(result.id));
@@ -311,7 +312,7 @@ export function EnquiryForm() {
                 <p className="text-13 text-ink-soft">
                   {duplicate.name} · same {duplicate.on} · held to {formatDate(duplicate.until)}
                 </p>
-                {duplicate.kind === "prospect" && duplicate.holder === ME ? (
+                {duplicate.kind === "prospect" && duplicate.holder === meId ? (
                   <Link href={DESK_HREF.prospect(duplicate.ref)} className="btn btn-glass min-h-11 justify-self-start px-4 text-15">
                     Open {duplicate.name}
                   </Link>

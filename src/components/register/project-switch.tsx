@@ -5,7 +5,7 @@
 
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { ProgrammeStrip } from "@/components/instruments/programme-strip";
-import { useDemo, useFirm, type DemoState } from "@/lib/demo-store";
+import { bdViewerOf, mayViewBdAs, sessionPersonOf, useDemo, useFirm, type DemoSession, type DemoState } from "@/lib/demo-store";
 import type { Firm, ProjectView } from "@/lib/firm";
 import type { PersonId, ProjectId, StaffRole } from "@/lib/firm-data";
 
@@ -13,9 +13,15 @@ import type { PersonId, ProjectId, StaffRole } from "@/lib/firm-data";
 // project's strip. It filters the registers, the counts and the board picture to one
 // project, or shows them all. A site engineer always looks at one site at a time.
 
-/** The person a role is being viewed as. BD is always Rohan and admin always Shalini. */
-export function viewerIdOf(role: StaffRole, viewers: DemoState["viewers"]): PersonId {
-  if (role === "bd") return "rohan";
+/**
+ * The person a role is being viewed as. BD is Rohan or Kavya (who signed in or was chosen), and
+ * always a business executive herself when she is the one signed in (`session`); admin is always Shalini.
+ */
+export function viewerIdOf(role: StaffRole, viewers: DemoState["viewers"], session: DemoSession | null = null): PersonId {
+  if (role === "bd") {
+    const bd = bdViewerOf(viewers);
+    return mayViewBdAs(session, bd) ? bd : (sessionPersonOf(session) ?? bd);
+  }
   if (role === "admin") return "shalini";
   return viewers[role];
 }
@@ -51,7 +57,7 @@ export function scopeFor(
 export function useScope(role: StaffRole): ProjectId | "all" {
   const demo = useDemo();
   const firm = useFirm();
-  return scopeFor(role, viewerIdOf(role, demo.viewers), demo.scope, firm);
+  return scopeFor(role, viewerIdOf(role, demo.viewers, demo.session), demo.scope, firm);
 }
 
 export function ProjectSwitch({ role }: { role: StaffRole }) {
@@ -59,7 +65,7 @@ export function ProjectSwitch({ role }: { role: StaffRole }) {
   const firm = useFirm();
   const ref = useRef<HTMLDetailsElement>(null);
   const summaryRef = useRef<HTMLElement>(null);
-  const person = viewerIdOf(role, demo.viewers);
+  const person = viewerIdOf(role, demo.viewers, demo.session);
   const mine = projectsFor(role, person, firm);
   const scope = scopeFor(role, person, demo.scope, firm);
   const current = scope === "all" ? null : (mine.find((p) => p.id === scope) ?? null);

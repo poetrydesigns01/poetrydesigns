@@ -28,7 +28,7 @@ const ROLE_ORDER: Person["role"][] = [...STAFF_ROLES, "client"];
 function titleFor(role: StaffRole, senior: boolean): string {
   switch (role) {
     case "bd":
-      return senior ? "Business development" : "Client relations";
+      return senior ? "Business development" : "Business executive";
     case "architect":
       return senior ? "Senior architect" : "Junior architect";
     case "site":

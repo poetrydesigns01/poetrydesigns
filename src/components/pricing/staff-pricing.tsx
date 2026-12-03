@@ -26,16 +26,23 @@ import {
 import type { DraftView, ProjectView } from "@/lib/firm";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import type { PaymentStageView } from "@/lib/portal";
-import { formatDate, formatStampShort, inr, inrDelta } from "@/lib/format";
-import { presetAddOn, type RevisedPricingStep, type RevisedPricingView } from "@/lib/pricing";
+import { formatDate, formatShortDate, formatStampShort, inr, inrDelta } from "@/lib/format";
+import {
+  presetAddOn,
+  type PricingActions,
+  type RevisedAddOnView,
+  type RevisedPricingStep,
+  type RevisedPricingView,
+} from "@/lib/pricing";
 import { REVISED_PRESETS, type RevisedAddOnInput, type RevisedPreset } from "@/lib/pricing-data";
 import { areaDelta, CompareTable, ScheduleTable, stateTone, WhatChanged } from "./pricing-kit";
 
-// Revised pricing on a project, for the Project Head, business development and the admin:
-// the final estimate after design. The signed rate is locked; the final built-up area and the
-// add-ons are priced on top, with the totals before and with GST, old against new, and the
-// instalments as they will be. Save a draft, send it to the client, take it back while it
-// waits, and read the client's question when one comes back. Everyone else reads it.
+// Revised pricing on a project: the final estimate after design. The signed rate is locked;
+// the final built-up area and the add-ons are priced on top, with the totals before and with
+// GST, old against new, and the instalments as they will be. A business executive prepares it
+// and sends it to the Business Head; he approves it (it goes to the client) or declines it with
+// a note. His own goes straight to the client. Either takes it back while it waits. The
+// Project Head, finance and the admin read it. Add-on presets fill from Poetry's rack rates.
 
 // ---- The form as typed: digits as strings, so a field can be empty while it is edited ----
 
@@ -50,6 +57,10 @@ type LineDraft = {
   unit?: string;
   rate: string;
   amount: string;
+  /** The compound wall's fixed sum (its rack rate's when added); "" on other lines. */
+  fixed: string;
+  /** Added while its rack rate was not set: the line asks for the figure until one is typed. */
+  ask?: boolean;
 };
 
 type Draft = { area: string; lines: LineDraft[]; note: string };
@@ -73,15 +84,17 @@ function lineFrom(a: RevisedAddOnInput): LineDraft {
     kind,
     qty: str(a.qty),
     unit: a.unit,
-    rate: str(a.rate),
+    // A wall saved before rack rates carries no rate or fixed sum: the portal's figures stood then.
+    rate: kind === "wall" ? str(a.rate ?? WALL_RATE) : str(a.rate),
     // A priced view carries the worked-out amount on every line; only a lump sum keeps it.
     amount: kind === "sum" ? str(a.amount) : "",
+    fixed: kind === "wall" ? str(a.fixed ?? WALL_FIXED) : "",
   };
 }
 
 function inputOf(line: LineDraft): RevisedAddOnInput {
   const base = { id: line.id, ...(line.preset ? { preset: line.preset } : {}), name: line.name.trim() };
-  if (line.kind === "wall") return { ...base, qty: num(line.qty), unit: "ft", rate: WALL_RATE };
+  if (line.kind === "wall") return { ...base, qty: num(line.qty), unit: "ft", rate: num(line.rate), fixed: num(line.fixed) };
   if (line.kind === "qty") return { ...base, qty: num(line.qty), ...(line.unit ? { unit: line.unit } : {}), rate: num(line.rate) };
   return { ...base, amount: num(line.amount) };
 }
@@ -110,6 +123,65 @@ const sameDraft = (a: Draft, b: Draft) =>
   num(a.area) === num(b.area) &&
   a.note.trim() === b.note.trim() &&
   JSON.stringify(a.lines.map(inputOf)) === JSON.stringify(b.lines.map(inputOf));
+
+/** The figure a line needs is not typed yet: the lump sum, the rate, or the wall's rate and fixed sum. */
+function figureMissing(line: LineDraft): boolean {
+  if (line.kind === "sum") return !(num(line.amount) > 0);
+  if (line.kind === "qty") return !(num(line.rate) > 0);
+  return !(num(line.rate) > 0) || !(num(line.fixed) > 0);
+}
+
+/** A per-unit figure as written beside a rate: "₹1,200/sq ft". */
+const perUnit = (rate: number, unit?: string) => `${inr(rate)}/${unit ?? "unit"}`;
+
+/**
+ * A preset in the Add list: its few words, then the figure this project gets at the rack rate
+ * ("₹60,000" for the gate on an eco sheet, "₹150/sq ft"), or that no rack rate is set yet.
+ */
+function presetHint(hint: string, line: RevisedAddOnInput): string {
+  const rate = line.rate ?? 0;
+  const figure =
+    line.preset === "compound-wall"
+      ? rate > 0 && (line.fixed ?? 0) > 0
+        ? `${perUnit(rate, "ft")} + ${inr(line.fixed ?? 0)}`
+        : null
+      : line.qty !== undefined
+        ? rate > 0
+          ? perUnit(rate, line.unit)
+          : null
+        : (line.amount ?? 0) > 0
+          ? inr(line.amount ?? 0)
+          : null;
+  return `${hint} · ${figure ?? "No rack rate yet"}`;
+}
+
+/**
+ * The preset lines not at the rack rate as it stands, for the Business Head to see before he
+ * approves: the figure typed against the rack's, or that no rack rate is set yet.
+ */
+function offRack(
+  addOns: RevisedAddOnView[],
+  rack: (preset: RevisedPreset, id: string) => RevisedAddOnInput,
+): { id: string; name: string; words: string }[] {
+  const out: { id: string; name: string; words: string }[] = [];
+  for (const a of addOns) {
+    if (!a.preset) continue;
+    const r = rack(a.preset, a.id);
+    if (a.preset === "compound-wall") {
+      const rate = a.rate ?? WALL_RATE;
+      const fixed = a.fixed ?? WALL_FIXED;
+      if (!(r.rate && r.rate > 0)) out.push({ id: a.id, name: a.name, words: "No rack rate yet" });
+      else if (rate !== r.rate || fixed !== (r.fixed ?? 0))
+        out.push({ id: a.id, name: a.name, words: `${perUnit(rate, "ft")} + ${inr(fixed)} · rack ${perUnit(r.rate, "ft")} + ${inr(r.fixed ?? 0)}` });
+    } else if (r.qty !== undefined) {
+      if (!(r.rate && r.rate > 0)) out.push({ id: a.id, name: a.name, words: "No rack rate yet" });
+      else if ((a.rate ?? 0) !== r.rate)
+        out.push({ id: a.id, name: a.name, words: `${perUnit(a.rate ?? 0, a.unit)} · rack ${perUnit(r.rate, r.unit)}` });
+    } else if (!(r.amount && r.amount > 0)) out.push({ id: a.id, name: a.name, words: "No rack rate yet" });
+    else if (a.amount !== r.amount) out.push({ id: a.id, name: a.name, words: `${inr(a.amount)} · rack ${inr(r.amount)}` });
+  }
+  return out;
+}
 
 /** The client as the team calls them: Meera for both Iyer houses, else the first client's first name. */
 function clientFirst(p: ProjectView): string {
@@ -179,6 +251,10 @@ export function StaffRevisedPricing({ projectId }: { projectId: ProjectId }) {
   if (!p || p.phase === "draft") return null;
   const view = firm.revisedPricingFor(projectId);
   const actions = firm.pricingActions(projectId, viewer.id);
+  // The Project Head, finance and the admin read it; the business team prepares it.
+  const outside = viewer.role !== "bd";
+  // Where pressing Send takes it: a first one has no actions yet, so ask who is pricing.
+  const forward = actions.forward ?? (actions.save ? (firm.isBusinessHead(viewer.id) ? "client" : "head") : null);
 
   if (!view && !actions.save) {
     const before = p.phase === "invited" || p.phase === "in-design";
@@ -186,7 +262,7 @@ export function StaffRevisedPricing({ projectId }: { projectId: ProjectId }) {
       <Panel title="Revised pricing">
         <Empty>
           {before
-            ? "Not started. The Project Head, business development or finance prepares it."
+            ? "Not started. The business team prepares it."
             : "Set after design, before construction. Changes now go through cost revisions."}
         </Empty>
       </Panel>
@@ -195,20 +271,33 @@ export function StaffRevisedPricing({ projectId }: { projectId: ProjectId }) {
 
   return (
     <div className="grid gap-5">
-      <Head project={p} view={view} />
+      <Head project={p} view={view} outside={outside} />
+      {view?.declined && <Declined view={view} />}
       {view?.state === "returned" && view.returned && <Returned view={view} project={p} />}
       {actions.save ? (
-        <Editor key={view ? `${view.savedAt}|${view.state}` : "new"} project={p} view={view} by={viewer.id} send={actions.send || !view} />
+        <Editor key={view ? `${view.savedAt}|${view.state}` : "new"} project={p} view={view} by={viewer.id} forward={forward} />
       ) : view ? (
-        <ReadOnly project={p} view={view} by={viewer.id} withdraw={actions.withdraw} />
+        <ReadOnly project={p} view={view} by={viewer.id} actions={actions} />
       ) : null}
     </div>
   );
 }
 
-function Head({ project, view }: { project: ProjectView; view: RevisedPricingView | null }) {
+/** "Prepared by Kavya · Approved by Rohan, 11 Nov": who made it and who let it reach the client. */
+function whoLine(view: RevisedPricingView, first: (id: PersonId) => string): string {
+  const made = first(view.preparedBy);
+  const a = view.forClient ? view.headApproval : undefined;
+  if (a?.own) return a.by === view.preparedBy ? `Prepared and sent by ${made}, ${formatShortDate(a.at)}` : `Prepared by ${made} · Sent by ${first(a.by)}, ${formatShortDate(a.at)}`;
+  if (a) return `Prepared by ${made} · Approved by ${first(a.by)}, ${formatShortDate(a.at)}`;
+  if (view.state === "submitted" && view.submittedAt) return `Prepared by ${made} · Sent for approval ${formatShortDate(view.submittedAt)}`;
+  if (view.declined) return `Prepared by ${made} · Declined by ${first(view.declined.by)}, ${formatShortDate(view.declined.at)}`;
+  return `Prepared by ${made}`;
+}
+
+function Head({ project, view, outside }: { project: ProjectView; view: RevisedPricingView | null; outside: boolean }) {
   const firm = useFirm();
   const spec = firm.projectSpec(project.id);
+  const first = (id: PersonId) => firm.person(id)?.first ?? id;
   return (
     <section aria-label="Revised pricing" className="glass flex flex-wrap items-center gap-x-3 gap-y-2 p-4 sm:p-5">
       <h2 className="text-17 font-semibold">Revised pricing</h2>
@@ -218,9 +307,33 @@ function Head({ project, view }: { project: ProjectView; view: RevisedPricingVie
           <Icon name="lock" className="size-3.5" />
           <span className="figure">{`${inr(view?.rate ?? project.ratePerSqFt)} / sq ft`}</span>
         </span>
-        {spec && <span className="glass-chip">{spec.tierLabel}</span>}
+        {/* Below its sheet, the chip names the sheet's own rate, not the signed one. */}
+        {spec && <span className="glass-chip">{spec.rate < spec.sheetRate ? `Sheet ${inr(spec.sheetRate)}` : spec.tierLabel}</span>}
         {view?.validUntil && view.state === "sent" && <span className="glass-chip">Valid to {formatDate(view.validUntil)}</span>}
       </span>
+      {view && <p className="basis-full text-15 text-ink-soft">{whoLine(view, first)}</p>}
+      {outside && (
+        <p className="flex basis-full items-center gap-1.5 text-13 text-ink-soft">
+          <Icon name="lock" className="size-3.5" />
+          Read only. The business team prepares it.
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** The Business Head's note while it is back with the executive. */
+function Declined({ view }: { view: RevisedPricingView }) {
+  const firm = useFirm();
+  const d = view.declined;
+  if (!d) return null;
+  return (
+    <section aria-label="Declined" className="glass-strong grid gap-2 p-4 sm:p-5">
+      <p className="flex flex-wrap items-center gap-2">
+        <span className="glass-chip">{`${firm.person(d.by)?.first ?? d.by}’s note`}</span>
+        <span className="text-13 text-ink-soft">{formatStampShort(d.at)}</span>
+      </p>
+      <p className="max-w-[60ch] text-17">{d.note}</p>
     </section>
   );
 }
@@ -292,6 +405,9 @@ function History({ steps }: { steps: RevisedPricingStep[] }) {
   const words: Record<RevisedPricingStep["kind"], string> = {
     saved: "Saved",
     sent: "Sent",
+    submitted: "Sent for approval",
+    "head-approved": "Approved and sent",
+    "head-declined": "Declined",
     withdrawn: "Taken back",
     returned: "Sent back",
     approved: "Approved",
@@ -309,6 +425,7 @@ function History({ steps }: { steps: RevisedPricingStep[] }) {
               {firm.person(s.by)?.first ?? s.by}
             </span>
             <span className="text-13 text-ink-soft">{formatStampShort(s.at)}</span>
+            {s.kind === "head-declined" && s.note && <span className="col-span-2 line-clamp-2 text-13 text-ink-soft">“{s.note}”</span>}
           </li>
         ))}
       </ol>
@@ -316,12 +433,16 @@ function History({ steps }: { steps: RevisedPricingStep[] }) {
   );
 }
 
-// ---- Read only: sent, approved, or someone who may not change it ----
+// ---- Read only: with the Business Head, sent, approved, or someone who may not change it ----
 
-function ReadOnly({ project, view, by, withdraw }: { project: ProjectView; view: RevisedPricingView; by: PersonId; withdraw: boolean }) {
+function ReadOnly({ project, view, by, actions }: { project: ProjectView; view: RevisedPricingView; by: PersonId; actions: PricingActions }) {
   const demo = useDemo();
+  const firm = useFirm();
   const pause = usePause();
   const busy = pause.pending !== null;
+  const head = firm.person(firm.businessHead)?.first ?? "the Business Head";
+  // The Business Head answers a submitted one with Approve or Decline, not by taking it back.
+  const withdraw = actions.withdraw && !actions.approve;
   const figures: Figures = {
     area: view.area,
     rate: view.rate,
@@ -337,7 +458,9 @@ function ReadOnly({ project, view, by, withdraw }: { project: ProjectView; view:
     if (busy) return;
     pause.start({
       what: `Revised pricing for ${project.name}, taken back`,
-      commit: () => demo.withdrawRevisedPricing(project.id, by),
+      commit: () => {
+        demo.withdrawRevisedPricing(project.id, by);
+      },
     });
   };
 
@@ -360,12 +483,29 @@ function ReadOnly({ project, view, by, withdraw }: { project: ProjectView; view:
               </StatusChip>
             </p>
           )}
-          {withdraw && (
-            <div className="glass grid gap-2 p-4">
-              <button type="button" className="btn btn-glass" aria-disabled={busy || undefined} onClick={takeBack}>
-                Take back to edit
-              </button>
+          {actions.approve ? (
+            <HeadDecision project={project} view={view} by={by} decline={actions.decline} />
+          ) : view.state === "submitted" ? (
+            <div className="glass grid gap-3 p-4">
+              <p className="flex flex-wrap items-center gap-2">
+                <StatusChip tone="waiting">{`With ${head}`}</StatusChip>
+                {view.submittedAt && <span className="text-13 text-ink-soft">Sent {formatStampShort(view.submittedAt)}</span>}
+              </p>
+              <p className="text-15 text-ink-soft">{`${clientFirst(project)} sees it once ${head} approves.`}</p>
+              {withdraw && (
+                <button type="button" className="btn btn-glass" aria-disabled={busy || undefined} onClick={takeBack}>
+                  Take back to edit
+                </button>
+              )}
             </div>
+          ) : (
+            withdraw && (
+              <div className="glass grid gap-2 p-4">
+                <button type="button" className="btn btn-glass" aria-disabled={busy || undefined} onClick={takeBack}>
+                  Take back to edit
+                </button>
+              </div>
+            )
           )}
           <History steps={view.steps} />
         </>
@@ -375,9 +515,165 @@ function ReadOnly({ project, view, by, withdraw }: { project: ProjectView; view:
   );
 }
 
-// ---- The editor: draft, or sent back ----
+/** The Business Head on a submitted one: what the executive sent, then Approve and send, or Decline with a note. */
+function HeadDecision({ project, view, by, decline }: { project: ProjectView; view: RevisedPricingView; by: PersonId; decline: boolean }) {
+  const demo = useDemo();
+  const firm = useFirm();
+  const pause = usePause();
+  const ids = useId();
+  const noteRef = useRef<HTMLTextAreaElement>(null);
+  const declineRef = useRef<HTMLButtonElement>(null);
+  const [declining, setDeclining] = useState(false);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  useOnHidden(() => {
+    setDeclining(false);
+    setNote("");
+    setError("");
+  });
+  const busy = pause.pending !== null;
+  const client = clientFirst(project);
+  const from = firm.person(view.submittedBy ?? view.preparedBy)?.first ?? "the team";
+  const off = offRack(view.addOns, (preset, id) => firm.presetAddOn(preset, id, project.id));
 
-function Editor({ project, view, by, send }: { project: ProjectView; view: RevisedPricingView | null; by: PersonId; send: boolean }) {
+  const approve = (origin: HTMLElement) => {
+    if (busy) return;
+    pause.start({
+      verb: "Sending",
+      what: `Revised pricing for ${project.name}, approved and sent to ${client}`,
+      origin,
+      commit: () => {
+        demo.headApproveRevisedPricing(project.id, by);
+      },
+    });
+  };
+
+  const sendBack = (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    const words = note.trim();
+    if (!words) {
+      setError("Write what to change.");
+      noteRef.current?.focus();
+      return;
+    }
+    pause.start({
+      what: `Revised pricing for ${project.name}, declined`,
+      commit: () => {
+        demo.headDeclineRevisedPricing(project.id, by, words);
+      },
+    });
+  };
+
+  const cancel = () => {
+    flushSync(() => {
+      setDeclining(false);
+      setError("");
+    });
+    declineRef.current?.focus();
+  };
+
+  return (
+    <section aria-labelledby={`${ids}-head`} className="glass-strong grid gap-3 p-4">
+      <div className="grid gap-0.5">
+        <h3 id={`${ids}-head`} className="text-17 font-semibold">
+          Your approval
+        </h3>
+        <p className="text-13 text-ink-soft">
+          From {from}
+          {view.submittedAt && ` · ${formatStampShort(view.submittedAt)}`}
+        </p>
+      </div>
+      {/* What the client reads with it: an answer sent with it, and the line saved with it. */}
+      {(view.submitNote || view.note) && (
+        <div className="glass-inner grid gap-0.5 p-3">
+          <p className="text-13 text-ink-soft">Line for {client}</p>
+          {view.submitNote && <p className="text-15">“{view.submitNote}”</p>}
+          {view.note && <p className="text-15">“{view.note}”</p>}
+        </div>
+      )}
+      {off.length > 0 && (
+        <div className="grid gap-1.5">
+          <p className="text-13 font-semibold text-ink-soft">Not at rack rate</p>
+          <ul className="grid gap-1">
+            {off.map((o) => (
+              <li key={o.id} className="flex flex-wrap items-baseline justify-between gap-x-3 text-15">
+                <span className="min-w-0">{o.name}</span>
+                <span className="figure text-13 text-ink-soft">{o.words}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {declining ? (
+        <form onSubmit={sendBack} noValidate aria-label="Decline" className="grid gap-2">
+          <label htmlFor={`${ids}-note`} className="text-15 font-semibold">
+            What to change
+          </label>
+          <textarea
+            ref={noteRef}
+            id={`${ids}-note`}
+            rows={3}
+            maxLength={300}
+            className="glass-field min-h-[5rem] w-full px-3 py-2 text-15 leading-snug text-ink"
+            value={note}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? `${ids}-error` : undefined}
+            onChange={(e) => {
+              setNote(e.target.value);
+              if (error) setError("");
+            }}
+          />
+          <p id={`${ids}-error`} aria-live="polite" className={error ? "late-text text-15" : "sr-only"}>
+            {error}
+          </p>
+          <button type="submit" className="btn btn-primary" aria-disabled={busy || undefined}>
+            Decline and send note
+          </button>
+          <button type="button" className="btn btn-glass" onClick={cancel}>
+            Cancel
+          </button>
+        </form>
+      ) : (
+        <div className="grid gap-2">
+          <button type="button" className="btn btn-primary" aria-disabled={busy || undefined} onClick={(e) => approve(e.currentTarget)}>
+            Approve and send to {client}
+          </button>
+          {decline && (
+            <button
+              ref={declineRef}
+              type="button"
+              className="btn btn-glass"
+              aria-disabled={busy || undefined}
+              onClick={() => {
+                if (busy) return;
+                flushSync(() => setDeclining(true));
+                noteRef.current?.focus();
+              }}
+            >
+              Decline
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ---- The editor: draft, declined, or sent back ----
+
+function Editor({
+  project,
+  view,
+  by,
+  forward,
+}: {
+  project: ProjectView;
+  view: RevisedPricingView | null;
+  by: PersonId;
+  /** Where Send takes it: the client (the Business Head's own) or the Business Head (an executive's). */
+  forward: "client" | "head" | null;
+}) {
   const demo = useDemo();
   const firm = useFirm();
   const pause = usePause();
@@ -410,6 +706,7 @@ function Editor({ project, view, by, send }: { project: ProjectView; view: Revis
   const dirty = !view || !sameDraft(draft, draftFrom(view, project, signed));
   const busy = pause.pending !== null;
   const client = clientFirst(project);
+  const head = firm.person(firm.businessHead)?.first ?? "the Business Head";
   const question = view?.state === "returned";
 
   const edit = (next: Draft) => {
@@ -425,14 +722,21 @@ function Editor({ project, view, by, send }: { project: ProjectView; view: Revis
     while (used.has(`a${i}`)) i++;
     return `a${i}`;
   };
+  /** A preset as a line for this project, at the rack rate as the admin left it. */
+  const rackLine = (preset: RevisedPreset, id: string) =>
+    presetAddOn(preset, id, { plotPerimeter: project.plotPerimeter, specId: view?.specId ?? project.specId }, firm.rackRates);
   const add = (preset: RevisedPreset | "other") => {
     const id = nextId();
-    const line =
-      preset === "other"
-        ? lineFrom({ id, name: "", amount: 0 })
-        : lineFrom(presetAddOn(preset, id, { plotPerimeter: project.plotPerimeter, specId: view?.specId ?? project.specId }));
+    const line = preset === "other" ? lineFrom({ id, name: "", amount: 0 }) : lineFrom(rackLine(preset, id));
     // A preset with a quantity starts empty, so the person types it rather than reading a zero.
     if (line.kind === "qty" && line.qty === "0") line.qty = "";
+    // A rack rate not entered yet: the figure starts empty and the line asks for it.
+    if (preset !== "other" && figureMissing(line)) {
+      line.ask = true;
+      if (line.amount === "0") line.amount = "";
+      if (line.rate === "0") line.rate = "";
+      if (line.fixed === "0") line.fixed = "";
+    }
     flushSync(() => {
       edit({ ...draft, lines: [...draft.lines, line] });
       setAdding(false);
@@ -453,8 +757,11 @@ function Editor({ project, view, by, send }: { project: ProjectView; view: Revis
       lineRefs.current.get(unnamed.id)?.focus();
       return false;
     }
-    // An item at nil would reach the client as "₹0": enter its figure or take it off.
-    const empty = draft.lines.find((l) => addOnAmount(inputOf(l), project.plotPerimeter) <= 0);
+    // An item at nil would reach the client as "₹0": enter its figure or take it off. A wall
+    // needs its rate per ft and its fixed sum.
+    const empty = draft.lines.find(
+      (l) => addOnAmount(inputOf(l), project.plotPerimeter) <= 0 || (l.kind === "wall" && figureMissing(l)),
+    );
     if (empty) {
       setError(`Enter the figure for ${empty.name.trim().toLowerCase()}, or take it off.`);
       lineRefs.current.get(empty.id)?.focus();
@@ -480,12 +787,12 @@ function Editor({ project, view, by, send }: { project: ProjectView; view: Revis
 
   const sendNow = (event?: FormEvent) => {
     event?.preventDefault();
-    if (busy || !check()) return;
+    if (!forward || busy || !check()) return;
     const input = { area: num(draft.area), addOns: draft.lines.map(inputOf), note: draft.note };
     const words = answer;
     pause.start({
       verb: "Sending",
-      what: `Revised pricing for ${project.name}, to ${client}`,
+      what: forward === "head" ? `Revised pricing for ${project.name}, to ${head} for approval` : `Revised pricing for ${project.name}, to ${client}`,
       commit: () => {
         if (dirty && !demo.saveRevisedPricing(project.id, input, by)) return;
         demo.sendRevisedPricing(project.id, by, words);
@@ -536,14 +843,16 @@ function Editor({ project, view, by, send }: { project: ProjectView; view: Revis
               <div className="grid gap-2">
                 <h3 className="text-15 font-semibold">Add-ons</h3>
                 {draft.lines.length === 0 && <p className="text-15 text-ink-soft">None yet.</p>}
-                <ul className="grid gap-2">
+                {/* Lines go on one row only when the list itself is wide: beside the totals (1024–1280 px)
+                    the main column is narrow, and the name would be squeezed under the fields. */}
+                <ul className="@container grid gap-2">
                   {draft.lines.map((line) => {
                     const fig = figures.lines.find((f) => f.id === line.id);
                     const label = line.name.trim() || "New item";
                     return (
                       <li
                         key={line.id}
-                        className="glass-inner grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-2 p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto] sm:gap-x-3"
+                        className="glass-inner grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-2 p-3 @xl:grid-cols-[minmax(0,1fr)_auto_auto_auto] @xl:gap-x-3"
                       >
                         {line.preset ? (
                           <span className="col-start-1 row-start-1 min-w-0 text-15 leading-snug font-semibold">
@@ -562,18 +871,18 @@ function Editor({ project, view, by, send }: { project: ProjectView; view: Revis
                             onChange={(e) => editLine(line.id, { name: e.target.value })}
                           />
                         )}
-                        <span className="figure col-start-2 row-start-1 text-15 whitespace-nowrap sm:col-start-3">
+                        <span className="figure col-start-2 row-start-1 text-15 whitespace-nowrap @xl:col-start-3">
                           {inr(fig?.amount ?? 0)}
                         </span>
                         <button
                           type="button"
-                          className="col-start-3 row-start-1 inline-grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-ink-soft hover:bg-white/60 hover:text-ink sm:col-start-4"
+                          className="col-start-3 row-start-1 inline-grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-ink-soft hover:bg-white/60 hover:text-ink @xl:col-start-4"
                           aria-label={`Remove ${label}`}
                           onClick={() => edit({ ...draft, lines: draft.lines.filter((l) => l.id !== line.id) })}
                         >
                           <Icon name="plus" className="size-4 rotate-45" />
                         </button>
-                        <div className="col-span-3 row-start-2 flex flex-wrap items-center gap-2 text-15 text-ink-soft sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:justify-end">
+                        <div className="col-span-3 row-start-2 flex flex-wrap items-center gap-2 text-15 text-ink-soft @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:justify-end">
                           {line.kind === "sum" && (
                             <Money
                               inputRef={line.preset ? lineRef(line.id) : undefined}
@@ -610,12 +919,32 @@ function Editor({ project, view, by, send }: { project: ProjectView; view: Revis
                                 value={line.qty}
                                 onChange={(v) => editLine(line.id, { qty: v })}
                               />
-                              <span className="text-13">
-                                × {inr(WALL_RATE)} + {inr(WALL_FIXED)}
+                              <span aria-hidden="true">×</span>
+                              <Money
+                                label={`${label}, rate per ft`}
+                                value={line.rate}
+                                onChange={(v) => editLine(line.id, { rate: v })}
+                                className="w-28"
+                              />
+                              {/* The fixed sum wraps with its plus, never leaving it at a line end. */}
+                              <span className="flex items-center gap-2">
+                                <span aria-hidden="true">+</span>
+                                <Money
+                                  label={`${label}, fixed sum`}
+                                  value={line.fixed}
+                                  onChange={(v) => editLine(line.id, { fixed: v })}
+                                  className="w-36"
+                                />
                               </span>
                             </>
                           )}
                         </div>
+                        {line.ask && figureMissing(line) && (
+                          <p className="col-span-full flex items-center gap-1.5 text-13 text-ink-soft">
+                            <StatusChip tone="waiting">To enter</StatusChip>
+                            No rack rate yet. Type the figure.
+                          </p>
+                        )}
                       </li>
                     );
                   })}
@@ -648,7 +977,14 @@ function Editor({ project, view, by, send }: { project: ProjectView; view: Revis
                         }
                       }}
                     >
-                      {[...presetsLeft.map((pr) => ({ id: pr.id as RevisedPreset | "other", name: pr.name, hint: pr.hint })), { id: "other" as const, name: "Other", hint: "Name and amount" }].map(
+                      {[
+                        ...presetsLeft.map((pr) => ({
+                          id: pr.id as RevisedPreset | "other",
+                          name: pr.name,
+                          hint: presetHint(pr.hint, rackLine(pr.id, "hint")),
+                        })),
+                        { id: "other" as const, name: "Other", hint: "Name and amount" },
+                      ].map(
                         (o, i) => (
                           <li key={o.id}>
                             <button
@@ -704,9 +1040,9 @@ function Editor({ project, view, by, send }: { project: ProjectView; view: Revis
                 </div>
               )}
               <div className="grid gap-2">
-                {send && (
+                {forward && (
                   <button type="submit" className="btn btn-primary" aria-disabled={busy || undefined}>
-                    Send to {client}
+                    {forward === "head" ? `Send to ${head} for approval` : `Send to ${client}`}
                   </button>
                 )}
                 <button type="button" className="btn btn-glass" aria-disabled={busy || undefined} onClick={save}>
@@ -716,6 +1052,7 @@ function Editor({ project, view, by, send }: { project: ProjectView; view: Revis
               <p aria-live="polite" className={error ? "late-text text-15" : "sr-only"}>
                 {error}
               </p>
+              {forward === "head" && <p className="text-13 text-ink-soft">{`${client} sees it once ${head} approves.`}</p>}
               {!dirty && view && <p className="text-13 text-ink-soft">Saved {formatStampShort(view.savedAt)}</p>}
             </div>
             {view && <History steps={view.steps} />}

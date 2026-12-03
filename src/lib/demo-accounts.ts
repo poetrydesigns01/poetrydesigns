@@ -33,7 +33,15 @@ export const ACCOUNTS: DemoAccount[] = [
     person: "rohan",
     name: "Rohan Menon",
     role: "bd",
-    title: "Business development",
+    title: "Business Head",
+    home: "/staff/bd",
+  },
+  {
+    id: "kavya.reddy",
+    person: "kavya",
+    name: "Kavya Reddy",
+    role: "bd",
+    title: "Business executive",
     home: "/staff/bd",
   },
   {

@@ -7,7 +7,7 @@ import { useState } from "react";
 import { EmailPreview } from "@/components/register/email-preview";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
-import { useFirm } from "@/lib/demo-store";
+import { sessionPersonOf, useDemo, useFirm } from "@/lib/demo-store";
 import { emailRules } from "@/lib/firm-data";
 import { formatShortDate, formatStampShort, inr } from "@/lib/format";
 import { vendorWhat } from "./admin-data";
@@ -15,20 +15,22 @@ import { CatalogueTab } from "./catalogue-tab";
 import { DrawingsTab } from "./drawings-tab";
 import { FeeRuleTab } from "./fee-rule";
 import { Count, GlassTable, Icon, Panel, Segments } from "./glass-kit";
+import { RackRatesTab } from "./rack-rates-tab";
 import { SpecsTab } from "./spec-editor";
 import { TemplatesTab } from "./templates-tab";
 import { StruckNote, TwoStepDelete } from "./two-step-delete";
 import { WorkflowTab } from "./workflow-tab";
 
-// The admin's setup: the project workflow, category templates, the spec sheets, the drawing lists, the material catalogue,
+// The admin's setup: the project workflow, category templates, the spec sheets, the add-on rack rates, the drawing lists, the material catalogue,
 // vendors, the architect fee, the email rules and the platform. One tab at a time.
 
-type Tab = "workflow" | "templates" | "specs" | "drawings" | "catalogue" | "vendors" | "fees" | "emails" | "platform";
+type Tab = "workflow" | "templates" | "specs" | "rates" | "drawings" | "catalogue" | "vendors" | "fees" | "emails" | "platform";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "workflow", label: "Workflow" },
   { id: "templates", label: "Templates" },
   { id: "specs", label: "Specs" },
+  { id: "rates", label: "Rack rates" },
   { id: "drawings", label: "Drawings" },
   { id: "catalogue", label: "Catalogue" },
   { id: "vendors", label: "Vendors" },
@@ -41,6 +43,7 @@ const HEADLINES: Record<Tab, string> = {
   workflow: "Project workflow",
   templates: "Category templates",
   specs: "Spec sheets",
+  rates: "Rack rates",
   drawings: "Drawing lists",
   catalogue: "Material catalogue",
   vendors: "Vendors",
@@ -51,14 +54,25 @@ const HEADLINES: Record<Tab, string> = {
 
 export function SetupPage() {
   const [tab, setTab] = useState<Tab>("workflow");
+  const demo = useDemo();
+  const firm = useFirm();
+  // Any staff login can open Setup; only the admin's can change it (the writers refuse the rest).
+  const me = firm.person(sessionPersonOf(demo.session) ?? "shalini");
+  const lookingOnly = me !== undefined && me.role !== "admin";
   return (
     <>
       <StaffBoard place="Setup" headline={HEADLINES[tab]} chip={false} />
       <div className="mt-6 grid gap-5">
+        {lookingOnly && (
+          <p role="note" className="glass-strong p-4 text-15 sm:p-5">
+            Signed in as {me.name}. Only Shalini can change Setup, so nothing here will save.
+          </p>
+        )}
         <Segments<Tab> label="Setup" value={tab} onChange={setTab} options={TABS} />
         {tab === "workflow" && <WorkflowTab />}
         {tab === "templates" && <TemplatesTab />}
         {tab === "specs" && <SpecsTab />}
+        {tab === "rates" && <RackRatesTab />}
         {tab === "drawings" && <DrawingsTab />}
         {tab === "catalogue" && <CatalogueTab />}
         {tab === "vendors" && <VendorsTab />}

@@ -6,19 +6,23 @@
 import { useMemo } from "react";
 import type { ClientRequestType, Enquiry, FeeQuote, ProspectLevel } from "./bd-data";
 import {
+  bdViewerOf,
   getDemoSnapshot,
   projectionOf,
   useDemo as useCoreDemo,
   useDemoState,
+  type DemoSession,
   type DemoState,
   type NewEvent,
 } from "./demo-core";
+import { accountForId } from "./demo-accounts";
 import { TODAY } from "./demo-data";
 import type { DuplicateView } from "./desk";
-import { deriveFirm, type Firm } from "./firm";
-import { BLANK_DRAFT_IDS, people, type CategoryId, type DraftId, type Person, type PersonId, type ProjectId, type StaffRole } from "./firm-data";
+import { addOnAmount } from "./estimate";
+import { deriveFirm, projectOfDraft, type Firm } from "./firm";
+import { BLANK_DRAFT_IDS, BUSINESS_HEAD, isBusinessExecutive, people, type CategoryId, type DraftId, type Person, type PersonId, type ProjectId, type StaffRole } from "./firm-data";
 import { emailKey, phoneKey } from "./prospects";
-import { pricingIdOf, type RevisedAddOnInput } from "./pricing-data";
+import { pricingIdOf, rackRateFields, type RackRateField, type RackRateId, type RevisedAddOnInput } from "./pricing-data";
 import { findLine, type SpecId, type SpecLineStatus } from "./spec-sheets";
 import type { DrawingFlagKind, DrawingTemplatePatch } from "./drawing-data";
 import { DISCIPLINES, DRAWING_STAGES, drawingStage, workIndex, type DrawingDiscipline } from "./drawing-schedule";
@@ -29,6 +33,7 @@ import { nextDrawingNumber } from "./drawings";
 // portal's screens need, the BD and architect writers that check them first, and passes
 // everything else on unchanged.
 export {
+  bdViewerOf,
   DEMO_STORAGE_KEY,
   getDemoSnapshot,
   resetDemo,
@@ -57,12 +62,38 @@ export function useFirm(): Firm {
   return useMemo(() => firmOf(state), [state]);
 }
 
-/** The person a staff role is being viewed as. BD is always Rohan and admin always Shalini. */
+/** The person this tab signed in as (the session's account), or null. Viewing as someone else never changes it. */
+export function sessionPersonOf(session: DemoSession | null): PersonId | null {
+  return session ? (accountForId(session.id)?.person ?? null) : null;
+}
+
+/**
+ * Whether this tab may view business development as `person`. A business executive signed in
+ * never views it as anyone else, so she cannot answer as the Business Head; anyone else may
+ * (the demo's switch, "See it as" and the guide).
+ */
+export function mayViewBdAs(session: DemoSession | null, person: PersonId): boolean {
+  const me = sessionPersonOf(session);
+  return !me || me === person || !isBusinessExecutive(people.find((p) => p.id === me));
+}
+
+/**
+ * The person a staff role is being viewed as. BD is Rohan (the Business Head) or Kavya (a
+ * business executive), whoever signed in or was chosen; admin is always Shalini.
+ */
 export function useViewer(role: StaffRole): Person {
   const state = useDemoState();
   const firm = useFirm();
+  // A business executive signed in is always herself on the business screens.
+  const bd = bdViewerOf(state.viewers);
   const id: PersonId =
-    role === "bd" ? "rohan" : role === "admin" ? "shalini" : state.viewers[role];
+    role === "bd"
+      ? mayViewBdAs(state.session, bd)
+        ? bd
+        : (sessionPersonOf(state.session) ?? bd)
+      : role === "admin"
+        ? "shalini"
+        : state.viewers[role];
   return firm.person(id) ?? people.find((p) => p.id === id) ?? people[0];
 }
 
@@ -77,6 +108,25 @@ export type RegisterResult =
   | { ok: false; reason: "missing" };
 
 export type ConvertResult = { ok: true; draftId: DraftId } | { ok: false; reason: "not-active" | "draft-busy" };
+
+/**
+ * A business executive's tab answering as the Business Head: refused by every writer that only
+ * he may use, whatever screen asked (the screens already keep her from viewing as him).
+ */
+function headFromExecutiveTab(f: Firm, by: PersonId): boolean {
+  const me = sessionPersonOf(getDemoSnapshot().session);
+  return !!me && me !== by && f.isBusinessHead(by) && isBusinessExecutive(f.person(me));
+}
+
+/**
+ * The admin, from a tab signed in as the admin (or the guide, with no session). Any staff login
+ * can open Setup, but only the admin's may change what it holds: the sheet and rack rates that
+ * the Business Head's below-sheet and off-rack checks are measured against, and the drawing lists.
+ */
+function adminTab(f: Firm, by: PersonId): boolean {
+  const me = sessionPersonOf(getDemoSnapshot().session);
+  return f.person(by)?.role === "admin" && (!me || f.person(me)?.role === "admin");
+}
 
 /** The writers: each checks the firm as it stands, records one event and says what happened. Handlers only. */
 function deskWriters(record: (event: NewEvent) => void) {
@@ -156,6 +206,103 @@ function deskWriters(record: (event: NewEvent) => void) {
       if (!draft) return { ok: false, reason: "draft-busy" };
       record({ kind: "prospect.converted", prospectId, draftId: draft.id, signUp, by });
       return { ok: true, draftId: draft.id };
+    },
+
+    // ---- Onboarding drafts and a rate below the spec sheet ----
+
+    /**
+     * Saves one step of a draft (BD or the admin). The agreement (step 3) is refused while the
+     * rate is below its spec sheet and not approved. A step 2 saved by the Business Head with a
+     * rate below the sheet records his approval of it as well (his own rate): when the draft is
+     * his, or when this save set the spec or the rate. Saving an executive's draft for another
+     * field leaves her rate to his Approve or Decline.
+     */
+    saveDraftStep: (draftId: DraftId, step: 1 | 2 | 3 | 4, data: Record<string, unknown>, by: PersonId): boolean => {
+      const f = firm();
+      const d = f.drafts.find((x) => x.id === draftId);
+      const role = f.person(by)?.role;
+      if (!d || d.opened || (role !== "bd" && role !== "admin") || headFromExecutiveTab(f, by)) return false;
+      if (step === 3 && d.rateApproval?.blocked) return false;
+      const setsRate = step === 2 && (d.step2?.specId !== data.specId || d.step2?.rate !== data.rate);
+      record({ kind: "draft.saved", draftId, step, data, by });
+      if (step === 2 && f.isBusinessHead(by) && (d.by === BUSINESS_HEAD || setsRate)) {
+        const v = firm().rateApprovalForDraft(draftId);
+        if (v && v.below > 0 && v.state !== "approved" && v.specId && v.sheetRate !== null)
+          record({
+            kind: "rate-approval.approved",
+            draftId,
+            projectId: projectOfDraft(draftId) ?? undefined,
+            specId: v.specId,
+            rate: v.rate,
+            sheetRate: v.sheetRate,
+            own: true,
+            by,
+          });
+      }
+      return true;
+    },
+    /** Opens the workspace and invites the client: every step saved and the rate approved when below the sheet. Returns the project. */
+    openWorkspace: (draftId: DraftId, by: PersonId): ProjectId | null => {
+      const f = firm();
+      const d = f.drafts.find((x) => x.id === draftId);
+      const projectId = projectOfDraft(draftId);
+      const role = f.person(by)?.role;
+      if (!d || d.opened || !projectId || d.nextStep !== null || d.rateApproval?.blocked) return null;
+      if (role !== "bd" && role !== "admin") return null;
+      record({ kind: "workspace.opened", draftId, projectId, by });
+      return projectId;
+    },
+    /** A business executive asks the Business Head to approve the draft's rate below the sheet, with a short reason. */
+    requestRateApproval: (draftId: DraftId, reason: string, by: PersonId): boolean => {
+      const f = firm();
+      const v = f.rateApprovalForDraft(draftId);
+      if (!v?.specId || v.sheetRate === null || !reason.trim() || !f.rateActions(draftId, by).request) return false;
+      record({
+        kind: "rate-approval.requested",
+        draftId,
+        projectId: projectOfDraft(draftId) ?? undefined,
+        specId: v.specId,
+        rate: v.rate,
+        sheetRate: v.sheetRate,
+        reason: reason.trim(),
+        by,
+      });
+      return true;
+    },
+    /** The Business Head approves the draft's rate (asked or not), with an optional note. */
+    approveRate: (draftId: DraftId, by: PersonId, note?: string): boolean => {
+      const f = firm();
+      const v = f.rateApprovalForDraft(draftId);
+      if (!v?.specId || v.sheetRate === null || !f.rateActions(draftId, by).approve || headFromExecutiveTab(f, by)) return false;
+      record({
+        kind: "rate-approval.approved",
+        draftId,
+        projectId: projectOfDraft(draftId) ?? undefined,
+        specId: v.specId,
+        rate: v.rate,
+        sheetRate: v.sheetRate,
+        note: note?.trim() || undefined,
+        by,
+      });
+      return true;
+    },
+    /** The Business Head declines the rate asked for, with a note: the executive changes it or asks again. */
+    declineRate: (draftId: DraftId, by: PersonId, note: string): boolean => {
+      const f = firm();
+      const v = f.rateApprovalForDraft(draftId);
+      if (!v?.specId || v.sheetRate === null || !note.trim() || !f.rateActions(draftId, by).decline || headFromExecutiveTab(f, by))
+        return false;
+      record({
+        kind: "rate-approval.declined",
+        draftId,
+        projectId: projectOfDraft(draftId) ?? undefined,
+        specId: v.specId,
+        rate: v.rate,
+        sheetRate: v.sheetRate,
+        note: note.trim(),
+        by,
+      });
+      return true;
     },
 
     /** The client asks for more advisory hours or a design change; it goes to the Project Head. */
@@ -301,7 +448,7 @@ export type RevisedPricingInput = {
  */
 function pricingWriters(record: (event: NewEvent) => void) {
   const firm = () => firmOf(getDemoSnapshot());
-  const isAdmin = (by: PersonId) => firm().person(by)?.role === "admin";
+  const isAdmin = (by: PersonId) => adminTab(firm(), by);
   /** A client of this project: named on it, or signed in with its client email. */
   const isClientOf = (projectId: ProjectId, by: PersonId) => {
     const f = firm();
@@ -310,6 +457,8 @@ function pricingWriters(record: (event: NewEvent) => void) {
     if (me?.role !== "client" || !p) return false;
     return p.clients.includes(me.name) || p.clientEmail.trim().toLowerCase() === me.email.trim().toLowerCase();
   };
+  /** An item at nil would reach the client as "₹0": a revised pricing moves on only with every item priced. */
+  const unpriced = (r: { addOns: { amount: number }[] }) => r.addOns.some((a) => !(a.amount > 0));
   return {
     /** Admin, in Setup: a master sheet's rate per sq ft before GST. Projects keep the rate they signed at. */
     setSpecRate: (specId: SpecId, rate: number, reason?: string, by: PersonId = "shalini"): boolean => {
@@ -405,17 +554,33 @@ function pricingWriters(record: (event: NewEvent) => void) {
       return true;
     },
 
-    /** Project Head, BD or admin: saves the draft (new, or one the client returned). Returns its id. */
+    /** Admin, in Setup: one figure of a rack rate (Poetry's add-on rates), or null to clear it. */
+    setRackRate: (rateId: RackRateId, field: RackRateField, value: number | null, reason?: string, by: PersonId = "shalini"): boolean => {
+      const rate = firm().rackRate(rateId);
+      if (!isAdmin(by) || rate.id !== rateId || !rackRateFields(rateId).includes(field)) return false;
+      const to = value === null ? null : Math.round(value);
+      if (to !== null && !(to > 0)) return false;
+      const from = rate[field] ?? null;
+      if (from === to) return false;
+      record({ kind: "rack-rate.set", rateId, field, from, to, reason: reason?.trim() || undefined, by });
+      return true;
+    },
+
+    /** Business development (an executive or the Business Head): saves the draft (new, declined, or one the client returned). Returns its id. */
     saveRevisedPricing: (projectId: ProjectId, input: RevisedPricingInput, by: PersonId): string | null => {
       const f = firm();
       const area = Math.round(input.area);
       if (!f.pricingActions(projectId, by).save || !(area > 0)) return null;
+      const perimeter = f.project(projectId)?.plotPerimeter ?? 0;
       const used = new Set<string>();
       const addOns: RevisedAddOnInput[] = [];
       for (const [i, a] of input.addOns.entries()) {
         const name = a.name.trim();
         if (!name) return null;
-        if ([a.qty, a.rate, a.amount].some((x) => x !== undefined && !(x >= 0))) return null;
+        if ([a.qty, a.rate, a.amount, a.fixed].some((x) => x !== undefined && !(x >= 0))) return null;
+        // Every item priced above nil; a compound wall with its rate per ft and its fixed sum.
+        if (a.preset === "compound-wall" && !((a.rate ?? 0) > 0 && (a.fixed ?? 0) > 0)) return null;
+        if (!(addOnAmount({ ...a, id: a.id ?? "" }, perimeter) > 0)) return null;
         let id = a.id && !used.has(a.id) ? a.id : `a${i + 1}`;
         while (used.has(id)) id = `${id}x`;
         used.add(id);
@@ -425,15 +590,57 @@ function pricingWriters(record: (event: NewEvent) => void) {
       record({ kind: "revised-pricing.saved", projectId, pricingId, area, addOns, note: input.note?.trim() || undefined, by });
       return pricingId;
     },
-    /** Sends the saved draft to the client (again, after a question, with an answer in `note`). */
+    /** A business executive sends the saved draft to the Business Head; `note` goes to the client with it once approved. */
+    submitRevisedPricing: (projectId: ProjectId, by: PersonId, note?: string): boolean => {
+      const f = firm();
+      const r = f.revisedPricingFor(projectId);
+      if (!r || !f.pricingActions(projectId, by).submit || unpriced(r)) return false;
+      record({ kind: "revised-pricing.submitted", projectId, pricingId: r.id, value: r.next.amount, note: note?.trim() || undefined, by });
+      return true;
+    },
+    /**
+     * Moves the saved draft on (again, after a question, with an answer in `note`): the Business
+     * Head sends his own straight to the client (recorded as approved by him); an executive's goes
+     * to the Business Head for approval (submitRevisedPricing).
+     */
     sendRevisedPricing: (projectId: ProjectId, by: PersonId, note?: string): boolean => {
       const f = firm();
       const r = f.revisedPricingFor(projectId);
-      if (!r || !f.pricingActions(projectId, by).send) return false;
+      const actions = f.pricingActions(projectId, by);
+      if (!r || !actions.send || unpriced(r)) return false;
+      if (actions.forward === "head") {
+        record({ kind: "revised-pricing.submitted", projectId, pricingId: r.id, value: r.next.amount, note: note?.trim() || undefined, by });
+        return true;
+      }
+      if (headFromExecutiveTab(f, by)) return false;
       record({ kind: "revised-pricing.sent", projectId, pricingId: r.id, value: r.next.amount, note: note?.trim() || undefined, by });
       return true;
     },
-    /** Takes a sent one back to change it before the client answers. */
+    /** The Business Head approves a submitted one: it goes to the client now, with the executive's line. `note` stays with staff. */
+    headApproveRevisedPricing: (projectId: ProjectId, by: PersonId, note?: string): boolean => {
+      const f = firm();
+      const r = f.revisedPricingFor(projectId);
+      if (!r || !f.pricingActions(projectId, by).approve || unpriced(r) || headFromExecutiveTab(f, by)) return false;
+      record({
+        kind: "revised-pricing.head-approved",
+        projectId,
+        pricingId: r.id,
+        value: r.next.amount,
+        note: note?.trim() || undefined,
+        clientNote: r.submitNote,
+        by,
+      });
+      return true;
+    },
+    /** The Business Head declines a submitted one with a note: back to draft for the executive to rework. */
+    headDeclineRevisedPricing: (projectId: ProjectId, by: PersonId, note: string): boolean => {
+      const f = firm();
+      const r = f.revisedPricingFor(projectId);
+      if (!r || !note.trim() || !f.pricingActions(projectId, by).decline || headFromExecutiveTab(f, by)) return false;
+      record({ kind: "revised-pricing.head-declined", projectId, pricingId: r.id, note: note.trim(), by });
+      return true;
+    },
+    /** Takes one back to change it, from the Business Head or the client, before either answers. */
     withdrawRevisedPricing: (projectId: ProjectId, by: PersonId, reason?: string): boolean => {
       const f = firm();
       const r = f.revisedPricingFor(projectId);
@@ -495,7 +702,7 @@ export type TemplateDrawingInput = {
  */
 function drawingWriters(record: (event: NewEvent) => void) {
   const firm = () => firmOf(getDemoSnapshot());
-  const isAdmin = (by: PersonId) => firm().person(by)?.role === "admin";
+  const isAdmin = (by: PersonId) => adminTab(firm(), by);
   const validLead = (days: number | null) => days === null || (Number.isInteger(days) && days >= 0 && days <= 120);
   return {
     /**
