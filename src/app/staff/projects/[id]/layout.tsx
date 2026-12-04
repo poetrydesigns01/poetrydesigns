@@ -16,7 +16,7 @@ export function generateStaticParams() {
 }
 
 // The overview is named after the project; each tab after the project and the tab itself,
-// "Iyer Residence · Programme". An unknown project is a missing page, tabs and all.
+// "Iyer Residence · Stages". An unknown project is a missing page, tabs and all.
 export async function generateMetadata({ params }: LayoutProps<"/staff/projects/[id]">): Promise<Metadata> {
   const { id } = await params;
   const project = projects.find((p) => p.id === id);

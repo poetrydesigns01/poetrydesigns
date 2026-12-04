@@ -21,20 +21,152 @@ import { WORKFLOW_TASKS, workflowStage, workflowTask } from "./workflow-template
 //   Finishing before m10 painting.
 // - A drawing may name its own site work, where the sheet's "when to issue" says so: the
 //   plinth beam layout (5) before m1 plinth; the roof slab and staircase drawings (6, 7)
-//   before m3 ground floor roof slab, with 35 lead days so they go out during the footing
-//   stage; landscape and external works (17) before m10 compound wall.
+//   before m3 ground floor roof slab, their site warning 35 days ahead (from the footing
+//   stage); landscape and external works (17) before m10 compound wall.
 // - Within milestone 1 the site work follows on over its weeks (`WORK_WEEKS`, the plan's
-//   TASK_START_WEEKS), so the plan and the target dates agree.
-// - Target date = planned start of the site work it serves (the project's plan task, else the
-//   template's week) minus its lead days (default 7, "early enough for review and approval").
+//   TASK_START_WEEKS), so the plan and the site dates agree.
 // - Sheet numbers are the discipline's letter and Poetry's S.No ("S-04").
+//
+// Timelines (Poetry, 4 Dec): each drawing has a number of days, not a fixed date. The days
+// depend on the plot size: four bands of plot area (`PLOT_BANDS`), the band filled in from the
+// plot area BD entered for the project. Each list item carries its days for every band
+// (`days`), seeded below and kept by the admin in Setup. The clock (worked out in drawings.ts)
+// runs stage by stage: the first stage's drawings start when the project opens; each later
+// stage's drawings start the day the last drawing of the stage before was uploaded; a drawing
+// is due its days after its start. Lead days now only warn that the site work is near
+// ("Needed on site in 5 days"); they no longer set a due date.
 
 /** Poetry's sheet note, kept with the list. */
 export const SCHEDULE_NOTE =
   "This is a recommended coordination sequence. Issue each drawing early enough for review and approval before the related site activity begins.";
 
-/** Days before the site work a drawing is due, when neither the drawing nor its list sets one. */
+/**
+ * Days before its site work that a drawing not yet received shows as needed on site, when
+ * neither the drawing nor its list sets one. A warning only: the timeline sets the due date.
+ */
 export const DEFAULT_LEAD_DAYS = 7;
+
+// ---- Plot-size bands and timelines ----
+
+export type PlotBandId = "up-to-2000" | "2001-3000" | "3001-5000" | "above-5000";
+
+export type PlotBand = {
+  id: PlotBandId;
+  /** "Up to 2,000 sq ft". */
+  label: string;
+  /** "Up to 2,000": for a column head or a chip. */
+  short: string;
+  /** Plot area in sq ft, inclusive; `max` null for the last band. */
+  min: number;
+  max: number | null;
+};
+
+/** Plot area bands, smallest first. A drawing's days are set for each. */
+export const PLOT_BANDS: PlotBand[] = [
+  { id: "up-to-2000", label: "Up to 2,000 sq ft", short: "Up to 2,000", min: 0, max: 2000 },
+  { id: "2001-3000", label: "2,001 to 3,000 sq ft", short: "2,001 to 3,000", min: 2001, max: 3000 },
+  { id: "3001-5000", label: "3,001 to 5,000 sq ft", short: "3,001 to 5,000", min: 3001, max: 5000 },
+  { id: "above-5000", label: "Above 5,000 sq ft", short: "Above 5,000", min: 5001, max: null },
+];
+
+export const PLOT_BAND_IDS: PlotBandId[] = PLOT_BANDS.map((b) => b.id);
+
+/**
+ * The band a project uses while its plot area is not entered: 2,001 to 3,000 sq ft, the usual
+ * 40 x 60 ft Bengaluru plot. The project's drawings then say the plot area is missing (`bandMissing`).
+ */
+export const DEFAULT_PLOT_BAND: PlotBandId = "2001-3000";
+
+export function plotBand(id: PlotBandId): PlotBand {
+  return PLOT_BANDS.find((b) => b.id === id) ?? PLOT_BANDS[1];
+}
+
+/** The band of a plot area in sq ft; null when there is no area (0, negative or not entered). */
+export function plotBandOf(area: number | null | undefined): PlotBandId | null {
+  if (typeof area !== "number" || !Number.isFinite(area) || area <= 0) return null;
+  if (area <= 2000) return "up-to-2000";
+  if (area <= 3000) return "2001-3000";
+  if (area <= 5000) return "3001-5000";
+  return "above-5000";
+}
+
+/** A drawing's days for each band. */
+export type BandDays = Record<PlotBandId, number>;
+
+/** The fewest and most days a drawing's timeline may have. */
+export const MIN_TIMELINE_DAYS = 1;
+export const MAX_TIMELINE_DAYS = 120;
+
+/** A whole number of days the admin may set. */
+export function validTimelineDays(days: unknown): days is number {
+  return typeof days === "number" && Number.isInteger(days) && days >= MIN_TIMELINE_DAYS && days <= MAX_TIMELINE_DAYS;
+}
+
+/** "5 days", "1 day". */
+export function dayWords(days: number): string {
+  return `${days} ${Math.abs(days) === 1 ? "day" : "days"}`;
+}
+
+function bandDays(values: [number, number, number, number]): BandDays {
+  return { "up-to-2000": values[0], "2001-3000": values[1], "3001-5000": values[2], "above-5000": values[3] };
+}
+
+/**
+ * Starting days for Poetry's sheet, by S.No, smallest band first: simple layouts a few days,
+ * working and structural drawings more, bigger plots more. The admin changes them in Setup.
+ */
+const SNO_DAYS: Record<number, [number, number, number, number]> = {
+  1: [7, 9, 12, 15], // Architectural floor plans
+  2: [3, 4, 5, 6], // Column layout
+  3: [4, 5, 7, 9], // Footing layout and details
+  4: [7, 9, 12, 15], // Structural: footing, column, foundation
+  5: [4, 5, 7, 9], // Plinth beam layout
+  6: [7, 9, 12, 15], // Roof slab and beam structural
+  7: [4, 5, 7, 9], // Staircase details
+  8: [8, 10, 13, 16], // Working and setting-out drawings
+  9: [6, 8, 10, 12], // Elevations and 3D views
+  10: [5, 6, 8, 10], // Plumbing layout
+  11: [5, 6, 8, 10], // Electrical layout
+  13: [6, 8, 10, 12], // Grills, windows, doors, skylights
+  15: [5, 6, 8, 10], // Tile layout and flooring
+  16: [3, 4, 5, 6], // Painting codes and colours
+  17: [5, 7, 9, 12], // Landscape and external works
+};
+
+/** Where a project type needs more days than the sheet's start: a farmhouse's landscape. */
+const CATEGORY_DAYS: Partial<Record<CategoryId, Record<number, [number, number, number, number]>>> = {
+  farmhouse: { 17: [7, 9, 12, 15] },
+};
+
+/** Starting days by discipline, for a drawing the admin adds without days. */
+const DISCIPLINE_DAYS: Record<DrawingDiscipline, [number, number, number, number]> = {
+  Architectural: [6, 8, 10, 12],
+  Structural: [6, 8, 10, 12],
+  "Structural / Architectural": [5, 6, 8, 10],
+  Plumbing: [5, 6, 8, 10],
+  Electrical: [5, 6, 8, 10],
+  Fabrication: [6, 8, 10, 12],
+  Finishes: [4, 5, 7, 9],
+  Landscape: [5, 7, 9, 12],
+};
+
+/** The days a new drawing of a discipline starts with. */
+export function defaultBandDays(discipline: DrawingDiscipline): BandDays {
+  return bandDays(DISCIPLINE_DAYS[discipline] ?? DISCIPLINE_DAYS.Architectural);
+}
+
+/** A list item's days with every band filled (an older added drawing may carry none). */
+export function fullBandDays(days: Partial<BandDays> | undefined, discipline: DrawingDiscipline): BandDays {
+  const base = defaultBandDays(discipline);
+  for (const id of PLOT_BAND_IDS) if (validTimelineDays(days?.[id])) base[id] = days?.[id] as number;
+  return base;
+}
+
+/** A drawing's days for a band. */
+export function daysFor(item: Pick<DrawingTemplateItem, "days" | "discipline">, band: PlotBandId): number {
+  const days = item.days?.[band];
+  return validTimelineDays(days) ? days : defaultBandDays(item.discipline)[band];
+}
 
 /**
  * The Head Architect: answers engineers' flags on drawings, sees every project's drawings and
@@ -201,7 +333,7 @@ export const POETRY_DRAWING_SCHEDULE: ScheduleRow[] = [
   { sno: 17, stage: 8, drawing: "Landscape & External Development Details", when: "During flooring work", discipline: "Landscape" },
 ];
 
-/** Drawings that name their own site work and lead days, by S.No (see the decisions above). */
+/** Drawings that name their own site work and site warning days, by S.No (see the decisions above). */
 const ROW_OVERRIDES: Record<number, { before?: string; leadDays?: number }> = {
   5: { before: "m1-plinth", leadDays: 14 },
   6: { before: "m3-gf-slab", leadDays: 35 },
@@ -226,13 +358,15 @@ export type DrawingTemplateItem = {
   discipline: DrawingDiscipline;
   /** The workflow template task that cannot start until it is received. */
   before: string;
-  /** Its own lead days, or null for the list's. */
+  /** Its own site warning (days before its site work), or null for the list's. */
   leadDays: number | null;
+  /** Its timeline: days from its start to its due date, for each plot-size band. */
+  days: BandDays;
 };
 
 export type DrawingTemplate = {
   category: CategoryId;
-  /** Lead days for drawings that set none. */
+  /** Site warning days for drawings that set none. */
   leadDays: number;
   /** In order. */
   items: DrawingTemplateItem[];
@@ -245,9 +379,10 @@ export function scheduleItemId(sno: number): string {
   return `d${String(sno).padStart(2, "0")}`;
 }
 
-/** Poetry's sheet as a list item. */
-export function itemFromRow(row: ScheduleRow): DrawingTemplateItem {
+/** Poetry's sheet as a list item, with the project type's starting days. */
+export function itemFromRow(row: ScheduleRow, category: CategoryId = "city-villa"): DrawingTemplateItem {
   const o = ROW_OVERRIDES[row.sno] ?? {};
+  const days = CATEGORY_DAYS[category]?.[row.sno] ?? SNO_DAYS[row.sno];
   return {
     id: scheduleItemId(row.sno),
     sno: row.sno,
@@ -258,14 +393,15 @@ export function itemFromRow(row: ScheduleRow): DrawingTemplateItem {
     discipline: row.discipline,
     before: o.before ?? drawingStage(row.stage).before,
     leadDays: o.leadDays ?? null,
+    days: days ? bandDays(days) : defaultBandDays(row.discipline),
   };
 }
 
-/** Every category's list as seeded: Poetry's sheet, the same for each project type until the admin changes one. */
+/** Every category's list as seeded: Poetry's sheet for each project type (a farmhouse's landscape takes longer) until the admin changes one. */
 export function seedDrawingTemplates(): Record<CategoryId, DrawingTemplate> {
   const out = {} as Record<CategoryId, DrawingTemplate>;
   for (const category of DRAWING_CATEGORIES)
-    out[category] = { category, leadDays: DEFAULT_LEAD_DAYS, items: POETRY_DRAWING_SCHEDULE.map(itemFromRow) };
+    out[category] = { category, leadDays: DEFAULT_LEAD_DAYS, items: POETRY_DRAWING_SCHEDULE.map((row) => itemFromRow(row, category)) };
   return out;
 }
 
@@ -289,14 +425,19 @@ export function drawingAssignee(
   return team.architects[0] ?? team.head;
 }
 
-/** The lead days a drawing uses: its own, else its list's. */
+/** The site warning days a drawing uses: its own, else its list's. */
 export function leadDaysOf(item: Pick<DrawingTemplateItem, "leadDays">, template: Pick<DrawingTemplate, "leadDays">): number {
   return item.leadDays ?? template.leadDays;
 }
 
-/** When a drawing is due: the planned start of the site work it serves, less its lead days. */
-export function drawingTarget(anchors: PlanAnchors, before: string, leadDays: number): string {
-  return addDays(weekStart(anchors, "construction", workWeek(before)), -leadDays);
+/** When the site work starts by the template's weeks (a project without a plan): the Monday of its construction week. */
+export function siteWorkStart(anchors: PlanAnchors, before: string): string {
+  return weekStart(anchors, "construction", workWeek(before));
+}
+
+/** The date `days` after `start`: a drawing's due date from its start and timeline. */
+export function dueFrom(start: string, days: number): string {
+  return addDays(start, days);
 }
 
 // ---- Where screens link (screens may move; change them here) ----

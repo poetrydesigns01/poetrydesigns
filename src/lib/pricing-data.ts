@@ -176,7 +176,7 @@ export type PricingEventBody =
   | { kind: "revised-pricing.head-declined"; projectId: ProjectId; pricingId: string; note: string }
   /**
    * The Business Head sends his own straight to the client (recorded as approved by him).
-   * `value` is the new contract value before GST, for the record's words.
+   * `value` is the net cost before GST (the contract stays as signed), for the record's words.
    */
   | { kind: "revised-pricing.sent"; projectId: ProjectId; pricingId: string; value: number; note?: string }
   | { kind: "revised-pricing.withdrawn"; projectId: ProjectId; pricingId: string; reason?: string }

@@ -114,6 +114,16 @@ export function SheetIcon(props: IconProps) {
   );
 }
 
+/** The chat: a speech bubble. */
+export function ChatIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M5 18.5 6 15a7.5 7.5 0 1 1 3 3l-4 .5Z" />
+      <path d="M9 10.5h6M9 13.5h4" />
+    </Svg>
+  );
+}
+
 export function HouseIcon(props: IconProps) {
   return (
     <Svg {...props}>

@@ -26,9 +26,62 @@
   }
 }
 
-.chat-fill-staff {
-  height: min(48rem, calc(100svh - 7rem));
-  min-height: 26rem;
+/* The panel beside a staff project page, from 1280 px: as tall as the column that holds it
+   (project-frame.tsx), so the composer stays at its foot. */
+.chat-fill-panel {
+  height: 100%;
+  min-height: 0;
+}
+
+/* The staff chat screen (/staff/projects/<id>/updates): the whole screen under nothing but the
+   phone's tab bar. The main column keeps room under its content (the tab bar and 32 px on a
+   phone, 64 px beside the rail); the screen takes most of it back, so nothing scrolls but the
+   messages. 12 px above (pt-3) + the panel + 12 px below = the screen; 16 px each way from 1024 px. */
+.chat-screen {
+  margin-bottom: -20px;
+}
+
+.chat-fill-screen {
+  height: calc(100svh - var(--dock-bottom, 0px) - 24px);
+  min-height: 22rem;
+}
+
+@media (min-width: 1024px) {
+  .chat-screen {
+    margin-bottom: -48px;
+  }
+
+  .chat-fill-screen {
+    height: calc(100svh - 32px);
+    min-height: 28rem;
+  }
+}
+
+/* From 1280 px a project page has the chat beside it: the main column may grow past its usual
+   1120 px so the tabs keep about the room they had. Only a page with the panel matches. */
+@media (min-width: 1280px) {
+  .staff-main:has(.project-chat-layout) {
+    max-width: 1480px;
+  }
+
+  /* The five-second pause bar keeps to the tab's column, so it never covers the composer:
+     it ends where the panel begins (the column's centring room, the 28 px gutter, the panel
+     and the 20 px gap between them). */
+  .staff-shell:has(.project-chat-layout) .pause-dock {
+    right: calc(max(0px, (100vw - var(--rail-w) - 1480px) / 2) + 28px + 22rem + 20px);
+  }
+}
+
+@media (min-width: 1440px) {
+  .staff-shell:has(.project-chat-layout) .pause-dock {
+    right: calc(max(0px, (100vw - var(--rail-w) - 1480px) / 2) + 28px + 24rem + 20px);
+  }
+}
+
+@media (min-width: 1536px) {
+  .staff-shell:has(.project-chat-layout) .pause-dock {
+    right: calc(max(0px, (100vw - var(--rail-w) - 1480px) / 2) + 28px + 26rem + 20px);
+  }
 }
 
 .chat-scroll {
@@ -89,6 +142,11 @@
   }
 }
 
+/* The side panel keeps the narrow padding (px-3) at every width, for wider photos. */
+.chat-scroll-tight .chat-day-fade {
+  inset: 0 -0.75rem -14px;
+}
+
 @container scroll-state(stuck: top) {
   .chat-day-fade {
     opacity: 1;
@@ -138,6 +196,7 @@
 }
 
 .chat-bubble.chat-has-photos {
+  max-width: min(92%, 30rem);
   padding: 4px;
 }
 
@@ -192,7 +251,13 @@
   color: #9fd8b4;
 }
 
-/* Photos inside a bubble: a small grid, each a 4 by 3 tile. */
+/* Photos inside a bubble: one photo in its own shape, or a grid of 4 by 3 tiles, 320 px
+   across (or the bubble's width, if less), big enough to read in the side panel. */
+.chat-photos {
+  width: 20rem;
+  max-width: 100%;
+}
+
 .chat-photo {
   position: relative;
   display: block;
@@ -232,6 +297,27 @@ button.chat-photo:hover {
 button.chat-photo:focus-visible {
   outline: 2px solid var(--color-brass);
   outline-offset: 2px;
+}
+
+/* A photo still being made small, in the tray of photos to send. */
+.chat-photo-busy {
+  animation: chat-busy 1s ease-in-out infinite alternate;
+}
+
+@keyframes chat-busy {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-photo-busy {
+    animation: none;
+  }
 }
 
 .chat-photo-more {

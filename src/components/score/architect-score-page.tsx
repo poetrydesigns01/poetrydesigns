@@ -10,16 +10,19 @@ import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
 import { useFirm } from "@/lib/demo-store";
 import type { PersonId } from "@/lib/firm-data";
-import { ScoreCard, ScoreDrawings, ScoreFlags, scoreHref } from "./score-kit";
+import { DrawingTimes, ScoreCard, ScoreDrawings, ScoreFlags, scoreHref, TimingCard, useShowsScores } from "./score-kit";
 
 // One architect's page: the drawing score with its parts, the drawings that count on it and
-// the flags from site. The Head Architect opens anyone's; every other architect their own.
+// the flags from site. The Head Architect opens anyone's; every other senior architect their
+// own. A junior architect never sees a score: their own page shows their due dates and delays,
+// and anyone else's is closed to them.
 
 export function ArchitectScorePage({ person }: { person: PersonId }) {
   const firm = useFirm();
   const me = useArchitect();
+  const sees = useShowsScores(me.id);
   const p = firm.person(person);
-  const head = firm.isHeadArchitect(me.id);
+  const head = sees && firm.isHeadArchitect(me.id);
   const back = head || me.senior ? { label: "Team", href: "/staff/architect/team" } : { label: "Today", href: "/staff/architect" };
 
   if (!p || p.role !== "architect") {
@@ -28,18 +31,37 @@ export function ArchitectScorePage({ person }: { person: PersonId }) {
   if (!head && me.id !== person) {
     return (
       <>
-        <StaffBoard place="Team" headline="Only your own score" chip={false} back={back} />
+        <StaffBoard place="Team" headline={sees ? "Only your own score" : "Only your own drawings"} chip={false} back={back} />
         <div className="glass mt-6 p-4">
           <Link href={scoreHref(me.id)} className="btn btn-glass min-h-11 px-4 text-15">
-            Your score
+            {sees ? "Your score" : "Your drawings"}
           </Link>
         </div>
       </>
     );
   }
 
-  const status = firm.architectStatus.find((s) => s.personId === person);
   const open = firm.drawingTasksFor(person);
+
+  // A junior architect: due dates and delays only.
+  if (!sees) {
+    return (
+      <>
+        <StaffBoard place="Team" headline="Your drawings" chip={false} back={back} />
+        <div className="mt-6 grid gap-4 lg:mt-8">
+          <TimingCard
+            person={person}
+            aside={open.length > 0 ? <StatusChip tone="waiting">{`${open.length} to upload`}</StatusChip> : undefined}
+          />
+          <Panel title="Due dates">
+            <DrawingTimes person={person} limit={12} />
+          </Panel>
+        </div>
+      </>
+    );
+  }
+
+  const status = firm.architectStatus.find((s) => s.personId === person);
   return (
     <>
       <StaffBoard place="Team" headline={me.id === person ? "Your score" : p.name} chip={false} back={back} />
@@ -78,7 +100,7 @@ export function ArchitectScorePage({ person }: { person: PersonId }) {
                       <span className="glass-chip figure w-16 shrink-0 justify-center">{d.sheet}</span>
                       <span className="grid min-w-0 flex-1">
                         <span className="truncate text-15 text-ink">{d.title}</span>
-                        <span className="truncate text-13 text-ink-soft">{d.projectName}</span>
+                        <span className="truncate text-13 text-ink-soft">{`${d.projectName} · ${d.timelineWords}`}</span>
                       </span>
                       <StatusChip tone={d.tone} className="shrink-0">
                         {d.statusWords}

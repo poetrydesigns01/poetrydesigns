@@ -3,7 +3,7 @@
  */
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { dayWords } from "@/components/admin/admin-data";
 import { Empty, Icon, Initials, Panel } from "@/components/admin/glass-kit";
 import { usePause } from "@/components/register/recording-pause";
@@ -14,14 +14,22 @@ import { useDemo, useFirm } from "@/lib/demo-store";
 import type { ProjectView } from "@/lib/firm";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import type { Tone } from "@/lib/portal";
+import { stageAnchor } from "@/lib/project-routes";
+import type { StageRequests } from "@/lib/stage-requests";
 import { mondayOf, type PlanStageView, type PlanTaskView, type PlanView } from "@/lib/workflow-plan";
 import { WORKFLOW_TASKS, type WorkflowRole } from "@/lib/workflow-template";
 import { Gantt, GanttKey, projectGantt, stageLabel, weeksWords } from "./gantt";
+import { ProjectHours } from "./hours";
+import { focusOfHash, StageRequestChip, StageRequestList, useLocationHash, waitingOnViewer } from "./stage-requests";
+import { useProjectViewer } from "./viewer";
 
-// The project's plan on the Programme tab: the week chart (stages, instalments, today, extra
-// days in brick), then every task by stage with its owner, planned weeks and status. The
-// admin generates the plan from the workflow template when a project has none, and gives a
-// task to someone else from its owner cell. Everyone else reads.
+// The project's Stages tab (was Programme): the week chart (stages, instalments, today, extra
+// days in brick), then every stage with the client's requests raised inside it and its tasks
+// (owner, planned weeks, status), then the advisory hours pools. A stage's row counts its
+// requests; opening it shows them with the answers the viewer may give (the Project Head
+// decides, BD sees only escalations and settles them). The admin generates the plan from the
+// workflow template when a project has none, and gives a task to someone else from its owner
+// cell. Only the client raises a request, on her own stage list; no staff screen does.
 
 const ADMIN: PersonId = "shalini";
 
@@ -43,25 +51,34 @@ function teamFor(p: ProjectView, role: WorkflowRole): PersonId[] {
 export function ProjectPlanTab({ projectId }: { projectId: ProjectId }) {
   const firm = useFirm();
   const role = useStaffRole();
+  const viewer = useProjectViewer();
   const p = firm.project(projectId);
   if (!p || p.phase === "draft") return null;
   const plan = firm.plan(projectId);
   const admin = role === "admin";
-
-  if (!plan) {
-    return admin ? (
-      <GeneratePlan projectId={projectId} signedOn={p.signedOn} />
-    ) : (
-      <section className="glass p-4">
-        <Empty>No plan yet</Empty>
-      </section>
-    );
-  }
+  // Every stage with the requests inside it, as this viewer sees them (BD: escalations only).
+  const groups = firm.requestsByStage(projectId, viewer.id);
 
   return (
     <div className="grid gap-4">
-      <PlanChart projectId={projectId} />
-      <PlanTasks plan={plan} canAssign={admin} />
+      {plan ? (
+        <>
+          <PlanChart projectId={projectId} />
+          <PlanTasks plan={plan} canAssign={admin} groups={groups} />
+        </>
+      ) : (
+        <>
+          {admin ? (
+            <GeneratePlan projectId={projectId} signedOn={p.signedOn} />
+          ) : (
+            <section className="glass p-4">
+              <Empty>No plan yet</Empty>
+            </section>
+          )}
+          <UnplannedRequests groups={groups} />
+        </>
+      )}
+      <ProjectHours projectId={projectId} />
     </div>
   );
 }
@@ -76,7 +93,7 @@ function PlanChart({ projectId }: { projectId: ProjectId }) {
   const todayCol = today >= 0 ? cols[today] : undefined;
   return (
     <Panel
-      title="Programme"
+      title="Stages"
       strong
       aside={
         <span className="flex flex-wrap items-center gap-1.5">
@@ -90,7 +107,7 @@ function PlanChart({ projectId }: { projectId: ProjectId }) {
       }
     >
       <div className="grid gap-3">
-        <Gantt caption="Programme by week" cols={cols} rows={rows} today={today} />
+        <Gantt caption="Stages by week" cols={cols} rows={rows} today={today} />
         <GanttKey
           items={[
             { tone: "done", words: "Done" },
@@ -186,77 +203,167 @@ function Chip({ c }: { c: { words: string; tone: Tone | null } }) {
   return c.tone ? <StatusChip tone={c.tone}>{c.words}</StatusChip> : <span className="glass-chip">{c.words}</span>;
 }
 
-const ROW = "md:grid-cols-[minmax(0,1fr)_12rem_5.5rem_7rem]";
+// The columns follow the panel's width, not the window's: beside the chat panel the main column is narrow.
+const ROW = "@2xl:grid-cols-[minmax(0,1fr)_12rem_5.5rem_7rem]";
 
-export function PlanTasks({ plan, canAssign }: { plan: PlanView; canAssign: boolean }) {
-  const [open, setOpen] = useState<string[]>(() => (plan.currentStage ? [plan.currentStage] : []));
-  const toggle = (id: string) => setOpen((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
+export function PlanTasks({
+  plan,
+  canAssign,
+  groups = [],
+}: {
+  plan: PlanView;
+  canAssign: boolean;
+  /** The client's requests by stage, as the viewer sees them (firm.requestsByStage). */
+  groups?: StageRequests[];
+}) {
+  const role = useStaffRole();
+  const hash = useLocationHash();
+  const focus = focusOfHash(hash, groups);
+  // Stages the viewer opened or closed; the rest follow the default below.
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const rows = useRef(new Map<string, HTMLElement>());
+  const panel = useRef<HTMLDivElement>(null);
+  const keep = (key: string) => (el: HTMLElement | null) => {
+    if (el) rows.current.set(key, el);
+    else rows.current.delete(key);
+  };
+  const groupOf = (id: string) => groups.find((g) => g.stage === id);
+  // Open: the stage a link named, the stage in hand, and any stage with a request waiting on the viewer.
+  const isOpen = (s: PlanStageView) =>
+    toggled[s.id] ?? (s.id === focus.stage || s.id === plan.currentStage || (groupOf(s.id)?.forViewer ?? 0) > 0);
+  const toggle = (s: PlanStageView) => setToggled((t) => ({ ...t, [s.id]: !isOpen(s) }));
+  // Answering a request keeps its stage open, even once nothing there waits on the viewer.
+  const keepOpen = (id: string) => setToggled((t) => (t[id] ? t : { ...t, [id]: true }));
   const done = plan.tasks.filter((t) => t.state === "done").length;
+  const waiting = waitingOnViewer(groups);
+
+  // A link to a stage or a request (or "#requests", the old Requests tab): bring it into view once the stage is open.
+  const target = focus.requestId ? `r:${focus.requestId}` : focus.stage ? `s:${focus.stage}` : hash === "requests" ? "panel" : null;
+  useEffect(() => {
+    const el = target === "panel" ? panel.current : target ? rows.current.get(target) : null;
+    el?.scrollIntoView({ block: target?.startsWith("r:") ? "center" : "start" });
+  }, [target]);
 
   return (
     <Panel
-      title="Tasks"
+      id="requests"
+      title="Tasks and requests"
       strong
+      className="scroll-mt-28"
       aside={
-        <span className="figure text-15 text-ink-soft">
-          {done} / {plan.tasks.length}
+        <span className="flex flex-wrap items-center gap-2">
+          {waiting > 0 && <StatusChip tone="waiting">{`${waiting} ${role === "bd" ? "to settle" : role === "finance" ? "to bill" : "to decide"}`}</StatusChip>}
+          <span className="figure text-15 text-ink-soft">
+            {done} / {plan.tasks.length}
+          </span>
         </span>
       }
     >
-      <div aria-hidden="true" className={`lettering hidden gap-x-3 px-3 pb-1 text-ink-soft md:grid ${ROW}`}>
-        <span>Task</span>
-        <span>Owner</span>
-        <span>Weeks</span>
-        <span>Status</span>
-      </div>
-      <ol className="grid gap-1">
-        {plan.stages.map((s) => {
-          const isOpen = open.includes(s.id);
-          const chip = stageChip(s);
-          const { tag, label } = stageLabel(s);
-          const panelId = `stage-${plan.projectId}-${s.id}`;
-          return (
-            <li key={s.id} className="grid">
-              <button
-                type="button"
-                aria-expanded={isOpen}
-                aria-controls={isOpen ? panelId : undefined}
-                onClick={() => toggle(s.id)}
-                className={`glass-row grid min-h-12 cursor-pointer grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-2 px-3 py-2 text-left ${
-                  plan.currentStage === s.id ? "bg-white/50" : ""
-                }`}
-              >
-                <svg
-                  viewBox="0 0 20 20"
-                  className={`size-4 text-ink-soft transition-transform duration-150 ${isOpen ? "rotate-90" : ""}`}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={1.6}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                  focusable="false"
+      <div ref={panel} className="@container">
+        <div aria-hidden="true" className={`lettering hidden gap-x-3 px-3 pb-1 text-ink-soft @2xl:grid ${ROW}`}>
+          <span>Task</span>
+          <span>Owner</span>
+          <span>Weeks</span>
+          <span>Status</span>
+        </div>
+        <ol className="grid gap-1">
+          {plan.stages.map((s) => {
+            const opened = isOpen(s);
+            const chip = stageChip(s);
+            const { tag, label } = stageLabel(s);
+            const panelId = `stage-${plan.projectId}-${s.id}-panel`;
+            const group = groupOf(s.id);
+            return (
+              <li key={s.id} id={stageAnchor(s.id)} ref={keep(`s:${s.id}`)} className="grid scroll-mt-28">
+                <button
+                  type="button"
+                  aria-expanded={opened}
+                  aria-controls={opened ? panelId : undefined}
+                  onClick={() => toggle(s)}
+                  className={`glass-row grid min-h-12 cursor-pointer grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-2 px-3 py-2 text-left ${
+                    plan.currentStage === s.id ? "bg-white/50" : ""
+                  } ${focus.stage === s.id && !focus.requestId ? "ring-2 ring-laterite/60" : ""}`}
                 >
-                  <path d="M8 5l5 5-5 5" />
-                </svg>
-                <span className="flex min-w-0 items-baseline gap-2">
-                  {tag && <span className="figure shrink-0 text-15 font-semibold">{tag}</span>}
-                  <span className="truncate text-15 font-semibold">{label}</span>
-                  <span className="figure shrink-0 text-13 text-ink-soft">{weeksWords(s.clock, s.fromWeek, s.toWeek)}</span>
-                </span>
-                <Chip c={chip} />
-              </button>
-              {isOpen && (
-                <ul id={panelId} className="grid gap-0.5 pt-1 pb-2 md:pl-7">
-                  {s.tasks.map((t) => (
-                    <TaskRow key={t.id} task={t} canAssign={canAssign} />
-                  ))}
-                </ul>
-              )}
-            </li>
-          );
-        })}
-      </ol>
+                  <svg
+                    viewBox="0 0 20 20"
+                    className={`size-4 text-ink-soft transition-transform duration-150 ${opened ? "rotate-90" : ""}`}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.6}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path d="M8 5l5 5-5 5" />
+                  </svg>
+                  <span className="grid min-w-0 justify-items-start gap-1">
+                    <span className="flex min-w-0 max-w-full items-baseline gap-2">
+                      {tag && <span className="figure shrink-0 text-15 font-semibold">{tag}</span>}
+                      <span className="truncate text-15 font-semibold">{label}</span>
+                      <span className="figure shrink-0 text-13 text-ink-soft">{weeksWords(s.clock, s.fromWeek, s.toWeek)}</span>
+                    </span>
+                    {/* In a narrow panel the requests chip sits under the name, so the name keeps its room. */}
+                    {group && group.requests.length > 0 && (
+                      <span className="@2xl:hidden">
+                        <StageRequestChip group={group} role={role} />
+                      </span>
+                    )}
+                  </span>
+                  <span className="flex flex-wrap items-center justify-end gap-1.5">
+                    <span className="hidden @2xl:contents">
+                      <StageRequestChip group={group} role={role} />
+                    </span>
+                    <Chip c={chip} />
+                  </span>
+                </button>
+                {opened && (
+                  <div id={panelId} className="grid gap-2 pt-1 pb-2 @2xl:pl-7">
+                    {group && (
+                      <StageRequestList
+                        group={group}
+                        focusId={focus.requestId}
+                        refFor={(id) => keep(`r:${id}`)}
+                        onAnswer={() => keepOpen(s.id)}
+                      />
+                    )}
+                    {group && group.requests.length > 0 && s.tasks.length > 0 && (
+                      <p className="lettering px-1 pt-1 text-ink-soft">Tasks</p>
+                    )}
+                    <ul className="grid gap-0.5">
+                      {s.tasks.map((t) => (
+                        <TaskRow key={t.id} task={t} canAssign={canAssign} />
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </Panel>
+  );
+}
+
+/**
+ * No plan yet: the stages are not drawn, so the requests show under their stage's name, and
+ * only the stages that have any.
+ */
+function UnplannedRequests({ groups }: { groups: StageRequests[] }) {
+  const hash = useLocationHash();
+  const focus = focusOfHash(hash, groups);
+  const withRequests = groups.filter((g) => g.requests.length > 0);
+  if (withRequests.length === 0) return null;
+  return (
+    <Panel id="requests" title="Client requests" className="scroll-mt-28">
+      <div className="grid gap-3">
+        {withRequests.map((g) => (
+          <div key={g.stage} id={stageAnchor(g.stage)} className="scroll-mt-28">
+            <StageRequestList group={g} focusId={focus.requestId} title={`${g.name} · ${g.short}`} />
+          </div>
+        ))}
+      </div>
     </Panel>
   );
 }
@@ -267,11 +374,11 @@ function TaskRow({ task, canAssign }: { task: PlanTaskView; canAssign: boolean }
   const support = task.supportPeople.map((id) => firm.person(id)?.first ?? id).join(", ");
   return (
     <li className={`glass-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2 ${ROW}`}>
-      <span className="min-w-0 text-15 md:col-auto">
+      <span className="min-w-0 text-15 @2xl:col-auto">
         <span className={task.state === "done" ? "text-ink-soft" : "text-ink"}>{task.name}</span>
         {task.clientApproves && <span className="ml-1.5 glass-chip align-middle">Client</span>}
       </span>
-      <span className="col-span-2 row-start-2 flex min-w-0 items-center gap-2 md:col-span-1 md:row-start-auto" title={support ? `With ${support}` : undefined}>
+      <span className="col-span-2 row-start-2 flex min-w-0 items-center gap-2 @2xl:col-span-1 @2xl:row-start-auto" title={support ? `With ${support}` : undefined}>
         {canAssign && task.state !== "done" ? (
           <OwnerSelect task={task} />
         ) : (
@@ -281,9 +388,9 @@ function TaskRow({ task, canAssign }: { task: PlanTaskView; canAssign: boolean }
           </>
         )}
       </span>
-      <span className="figure hidden text-13 text-ink-soft md:inline">{weeksWords(task.clock, task.fromWeek, task.toWeek)}</span>
-      <span className="col-start-2 row-start-1 flex items-center justify-end gap-1.5 md:col-start-auto md:row-start-auto md:justify-start">
-        <span className="figure text-13 text-ink-soft md:hidden">{weeksWords(task.clock, task.fromWeek, task.toWeek)}</span>
+      <span className="figure hidden text-13 text-ink-soft @2xl:inline">{weeksWords(task.clock, task.fromWeek, task.toWeek)}</span>
+      <span className="col-start-2 row-start-1 flex items-center justify-end gap-1.5 @2xl:col-start-auto @2xl:row-start-auto @2xl:justify-start">
+        <span className="figure text-13 text-ink-soft @2xl:hidden">{weeksWords(task.clock, task.fromWeek, task.toWeek)}</span>
         <Chip c={taskChip(task)} />
       </span>
     </li>

@@ -291,6 +291,21 @@ export function isBusinessExecutive(person: Pick<Person, "id" | "role"> | null |
   return !!person && person.role === "bd" && !isBusinessHead(person.id);
 }
 
+/** A senior architect (Vikram Desai, Lakshmi Narayan): an architect the admin marked senior. */
+export function isSeniorArchitect(person: Pick<Person, "role" | "senior"> | null | undefined): boolean {
+  return !!person && person.role === "architect" && person.senior;
+}
+
+/** A junior architect (Ananya Rao, Karan Joshi): an architect not marked senior. Sees due dates and delays, never scores. */
+export function isJuniorArchitect(person: Pick<Person, "role" | "senior"> | null | undefined): boolean {
+  return !!person && person.role === "architect" && !person.senior;
+}
+
+/** Who sees architect scores: senior architects and the admin, nobody else. */
+export function seesArchitectScores(person: Pick<Person, "role" | "senior"> | null | undefined): boolean {
+  return isSeniorArchitect(person) || person?.role === "admin";
+}
+
 /** The people a staff role can be viewed as in the demo. Admin is always Shalini. */
 export const ROLE_PEOPLE: Record<StaffRole, PersonId[]> = {
   bd: ["rohan", "kavya"],
@@ -595,6 +610,8 @@ export type ProjectSeed = {
   builtUpArea: number;
   ratePerSqFt: number;
   plotPerimeter: number;
+  /** Plot area in sq ft, as BD entered it (onboarding step 2): it sets the band of the drawing timelines. */
+  plotArea?: number;
   signedOn?: string;
   onboardedOn?: string;
   onboardedBy: PersonId;
@@ -716,6 +733,7 @@ export const projects: ProjectSeed[] = [
     builtUpArea: iyerProject.builtUpArea,
     ratePerSqFt: iyerProject.ratePerSqFt,
     plotPerimeter: 228,
+    plotArea: iyerProject.plotArea,
     signedOn: iyerProject.agreementSignedOn,
     onboardedOn: "2026-05-25",
     onboardedBy: "rohan",
@@ -763,6 +781,7 @@ export const projects: ProjectSeed[] = [
     builtUpArea: 1800,
     ratePerSqFt: 2400,
     plotPerimeter: 420,
+    plotArea: 10890,
     signedOn: "2026-10-02",
     onboardedOn: "2026-10-02",
     onboardedBy: "rohan",
@@ -799,6 +818,7 @@ export const projects: ProjectSeed[] = [
     builtUpArea: 4200,
     ratePerSqFt: 2400,
     plotPerimeter: 610,
+    plotArea: 21780,
     signedOn: "2026-01-26",
     onboardedOn: "2026-01-26",
     onboardedBy: "rohan",
@@ -856,6 +876,7 @@ export const projects: ProjectSeed[] = [
     builtUpArea: 2950,
     ratePerSqFt: 2600,
     plotPerimeter: 220,
+    plotArea: 2400,
     signedOn: "2026-07-13",
     onboardedOn: "2026-07-13",
     onboardedBy: "rohan",
@@ -903,6 +924,7 @@ export const projects: ProjectSeed[] = [
     builtUpArea: 2700,
     ratePerSqFt: 2600,
     plotPerimeter: 210,
+    plotArea: 1800,
     signedOn: "2026-05-11",
     onboardedOn: "2026-05-11",
     onboardedBy: "rohan",
@@ -956,6 +978,7 @@ export const projects: ProjectSeed[] = [
     builtUpArea: 3050,
     ratePerSqFt: 2600,
     plotPerimeter: 232,
+    plotArea: 3600,
     signedOn: "2025-07-14",
     onboardedOn: "2025-07-14",
     onboardedBy: "rohan",
@@ -1016,6 +1039,7 @@ export const projects: ProjectSeed[] = [
     builtUpArea: 2600,
     ratePerSqFt: 2200,
     plotPerimeter: 214,
+    plotArea: 4000,
     signedOn: "2026-11-06",
     onboardedOn: "2026-11-07T11:20",
     onboardedBy: "rohan",
@@ -1925,6 +1949,21 @@ export type Post = {
   kind: "post" | "decision" | "version" | "revision";
   /** Names of files attached to a post, e.g. a client's own photo "kitchen-tiles.jpg". */
   files?: string[];
+  /**
+   * Photos shared in the chat by the team or the client, kept with the post so both sides see
+   * them after a reload: each made small in the browser first (chat-images.ts).
+   */
+  images?: ChatImage[];
+};
+
+/** A photo in a chat post: a small JPEG data URL (or a seeded image path from /public), its file name and size. */
+export type ChatImage = {
+  /** The file name as picked: "kitchen-tiles.jpg". */
+  name: string;
+  /** "data:image/jpeg;base64,..." (made small by prepareChatImage), or a path such as "/photos/slab.jpg". */
+  src: string;
+  width: number;
+  height: number;
 };
 
 export const seedPosts: Post[] = [
@@ -2312,7 +2351,7 @@ export const emailRules: { event: string; to: string }[] = [
   { event: "Revised pricing sent", to: "The client" },
   { event: "Cost revision or revised pricing approved", to: "The Project Head, procurement lead, accountant and admin" },
   { event: "Schedule change proposed", to: "The client" },
-  { event: "Client asks for more hours", to: "Business development and admin" },
+  { event: "Client asks for a change or more hours, inside a stage", to: "The Project Head" },
   { event: "Hours added", to: "The client and the accountant" },
   { event: "Invite", to: "The client" },
 ];

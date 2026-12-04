@@ -59,7 +59,7 @@ function planRows(firm: Firm): AttentionItem[] {
         waitedDays,
         overdueDays: 0,
         tier: tierOf(waitedDays),
-        href: `/staff/projects/${p.id}/programme`,
+        href: `/staff/projects/${p.id}/stages`,
         action: "Generate",
         approval: false,
       };

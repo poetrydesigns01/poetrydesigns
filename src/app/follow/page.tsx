@@ -7,7 +7,7 @@ import Link from "next/link";
 import { Brand } from "@/components/brand";
 import { ChalkTick } from "@/components/staff/chalk-tick";
 import { ACCOUNTS } from "@/lib/demo-accounts";
-import { mayViewBdAs, useDemo, useFirm, type DemoState, type FirmEvent } from "@/lib/demo-store";
+import { mayViewAs, mayViewBdAs, useDemo, useFirm, type DemoState, type FirmEvent } from "@/lib/demo-store";
 import type { StaffRole } from "@/lib/firm-data";
 import { datePart, formatShortDate, formatTime, inr } from "@/lib/format";
 
@@ -61,7 +61,8 @@ function StepRow({ n, step, turn }: { n: number; step: Step; turn: boolean }) {
       const account = ACCOUNTS.find((a) => a.person === person);
       if (account) demo.signIn(account);
     }
-    if (as.role === "architect") demo.setViewer("architect", as.person);
+    // A junior architect signed in stays herself (scores are for seniors).
+    if (as.role === "architect" && mayViewAs(demo.session, "architect", as.person)) demo.setViewer("architect", as.person);
     if (as.role === "site") demo.setViewer("site", as.person);
     if (as.role === "finance") demo.setViewer("finance", as.person);
     // The guide's business development steps are Rohan's; a business executive signed in stays herself.
@@ -147,7 +148,7 @@ export default function Follow() {
       words: "Suresh marks the first floor structure done.",
       state: m?.doneOn ? { done: when(m.doneOn) } : null,
       open: [
-        { label: "Open as Suresh", href: "/staff/projects/iyer/programme", as: { role: "site", person: "suresh" } },
+        { label: "Open as Suresh", href: "/staff/projects/iyer/stages", as: { role: "site", person: "suresh" } },
       ],
     },
     {
@@ -156,7 +157,7 @@ export default function Follow() {
       open: [
         {
           label: "Open as Vikram",
-          href: "/staff/projects/iyer/programme",
+          href: "/staff/projects/iyer/stages",
           as: { role: "architect", person: "vikram" },
         },
       ],

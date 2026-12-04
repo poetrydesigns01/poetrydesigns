@@ -4,21 +4,24 @@
 "use client";
 
 import "./chat.css";
+import Link from "next/link";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { TODAY } from "@/lib/demo-data";
 import { useDemo, useFirm, type FirmEvent } from "@/lib/demo-store";
-import type { PersonId, ProjectId } from "@/lib/firm-data";
+import type { PersonId, ProjectId, StaffRole } from "@/lib/firm-data";
 import { addDays, datePart, formatDate, formatTime, shortWeekdayDate } from "@/lib/format";
 import type { ChatPost } from "@/lib/portal";
+import { withProjectCodes } from "@/lib/project-label";
 import { ChatComposer } from "./composer";
-import { HouseIcon, SealIcon, SheetIcon, Ticks } from "./icons";
+import { HouseIcon, PrevIcon, SealIcon, SheetIcon, Ticks } from "./icons";
 import { colourOf, roleWords } from "./people";
 import { Lightbox, PhotoGrid, photosOf, type ChatPhoto } from "./photos";
 
-// A project's update log as a chat. The viewer's own messages sit on the right, everyone
-// else's on the left with their name; approvals, letters and payments are centred notes.
-// Oldest at the top, it opens at the latest, and opening it marks the other side's
-// messages read.
+// A project's chat, shared by the team and the client. The viewer's own messages sit on the
+// right, everyone else's on the left with their name; approvals, letters and payments are
+// centred notes. Oldest at the top, it opens at the latest, and opening it marks the other
+// side's messages read. It shows as the client's full screen, as the panel beside a staff
+// project page (from 1280 px), and as the staff chat screen with a way back to the project.
 
 function dayWords(date: string): string {
   if (date === TODAY) return "Today";
@@ -52,28 +55,36 @@ function byDay(posts: ChatPost[]): Day[] {
   return days;
 }
 
+/** How the chat takes its height: the client's screen, the side panel, or the staff chat screen. */
+export type ChatFill = "client" | "panel" | "screen";
+
 export function Chat({
   projectId,
   viewer,
   title,
   heading = "h2",
   fill,
+  back,
+  role,
 }: {
   projectId: ProjectId;
   viewer: PersonId;
   title: string;
   heading?: "h1" | "h2";
-  /** How the panel takes its height: the client's full screen or a staff tab. */
-  fill: "client" | "staff";
+  fill: ChatFill;
+  /** A way back, before the title: the staff chat screen's return to the project. */
+  back?: { href: string; label: string };
+  /** Whose screen. Business development reads every project name as its code. */
+  role?: StaffRole | "client";
 }) {
   const demo = useDemo();
   const firm = useFirm();
+  const words = (text: string) => withProjectCodes(text, firm.projects, role);
   const chat = inRecordOrder(firm.chat(projectId), demo.events);
   const lastId = chat[chat.length - 1]?.id;
   const [lightbox, setLightbox] = useState<{ photos: ChatPhoto[]; index: number; caption: string; from: string } | null>(
     null,
   );
-  const panelRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const openedAt = useRef(0);
@@ -98,43 +109,25 @@ export function Chat({
     if (stick.current) el.scrollTop = el.scrollHeight;
   }, [lastId]);
 
-  // On a staff tab the panel takes the rest of the screen under the project board, so the
-  // composer sits at its foot; where too little is left it keeps its own height and the
-  // page scrolls to it.
-  useLayoutEffect(() => {
-    const panel = panelRef.current;
-    if (fill !== "staff" || !panel) return;
-    const fit = () => {
-      const top = panel.getBoundingClientRect().top + window.scrollY;
-      const tabBar = window.innerWidth < 1024 ? 72 : 0;
-      const room = window.innerHeight - top - tabBar - 24;
-      panel.style.height = room >= 416 ? `${Math.min(room, 960)}px` : "";
-      const el = scrollRef.current;
-      if (el && stick.current) el.scrollTop = el.scrollHeight;
-    };
-    fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
-  }, [fill]);
-
   const people = [...new Set(chat.filter((p) => p.side !== "system").map((p) => p.by))];
   const others = people.filter((id) => id !== viewer).map((id) => firm.person(id)?.first ?? id);
   const members = [...others.slice(0, 4), ...(others.length > 4 ? [`+${others.length - 4}`] : []), "You"].join(", ");
   const Heading = heading;
 
   return (
-    <section
-      ref={panelRef}
-      className={`glass flex flex-col overflow-hidden ${fill === "client" ? "chat-fill-client" : "chat-fill-staff"}`}
-      aria-label={title}
-    >
-      <header className="flex items-center gap-3 border-b border-ink/10 px-4 py-3">
+    <section className={`glass flex flex-col overflow-hidden chat-fill-${fill}`} aria-label={title}>
+      <header className={`flex items-center gap-3 border-b border-ink/10 py-3 ${back ? "pr-4 pl-2" : "px-4"}`}>
+        {back && (
+          <Link href={back.href} className="chat-round btn btn-glass" aria-label={back.label}>
+            <PrevIcon size={22} />
+          </Link>
+        )}
         <span className="grid size-11 flex-none place-items-center rounded-full bg-rosewood text-lime" aria-hidden>
           <HouseIcon size={22} />
         </span>
         <div className="min-w-0">
           <Heading className="truncate text-17 font-semibold text-ink">
-            {heading === "h1" && <span className="sr-only">Updates, </span>}
+            {heading === "h1" && <span className="sr-only">{fill === "client" ? "Updates" : "Chat"}, </span>}
             {title}
           </Heading>
           <p className="truncate text-13 text-ink-soft">{members}</p>
@@ -143,7 +136,7 @@ export function Chat({
 
       <div
         ref={scrollRef}
-        className="chat-scroll min-h-0 flex-1 overflow-y-auto px-3 pt-2 pb-4 sm:px-5"
+        className={`chat-scroll min-h-0 flex-1 overflow-y-auto px-3 pt-2 pb-4 ${fill === "panel" ? "chat-scroll-tight" : "sm:px-5"}`}
         role="log"
         aria-label="Messages"
         tabIndex={0}
@@ -180,7 +173,7 @@ export function Chat({
                                 {" · "}
                               </>
                             )}
-                            {post.by === viewer && post.selfText ? post.selfText : post.text}{" "}
+                            {words(post.by === viewer && post.selfText ? post.selfText : post.text)}{" "}
                             <time dateTime={post.at} className="whitespace-nowrap text-ink-soft">
                               {formatTime(post.at)}
                             </time>
@@ -222,7 +215,7 @@ export function Chat({
                         )}
                         {post.text && (
                           <p className={`text-15 whitespace-pre-wrap text-ink ${photos.length > 0 ? "px-1.5 pt-1 pb-0.5" : ""}`}>
-                            {post.text}
+                            {words(post.text)}
                             <span className="chat-time-room" aria-hidden />
                           </p>
                         )}

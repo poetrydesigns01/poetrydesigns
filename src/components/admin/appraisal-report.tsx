@@ -7,7 +7,7 @@ import { useState, type ReactNode } from "react";
 import { PaperSheet } from "@/components/register/paper-sheet";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
-import { ScoreDrawings, ScoreFigures, ScoreFormula } from "@/components/score/score-kit";
+import { ScoreDrawings, ScoreFigures, ScoreFormula, useShowsScores } from "@/components/score/score-kit";
 import { AttentionList } from "@/components/shared/attention-list";
 import { NpsScore } from "@/components/shared/nps-score";
 import { replyWords } from "@/lib/desk";
@@ -44,6 +44,8 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
 
 export function AppraisalReport({ person, initialPeriod }: { person: PersonId; initialPeriod?: string }) {
   const firm = useFirm();
+  // Architect scores: the admin's own screen, but never for a junior architect signed in on it.
+  const seesScores = useShowsScores("shalini");
   const [periodId, setPeriodId] = useState<PeriodId>(periodOf(initialPeriod).id);
   const period = periodOf(periodId);
   const me = firm.person(person);
@@ -203,7 +205,7 @@ export function AppraisalReport({ person, initialPeriod }: { person: PersonId; i
               </Block>
             )}
 
-            {me.role === "architect" && (
+            {seesScores && me.role === "architect" && (
               <Block title="Drawing score, to date">
                 <ScoreFigures person={person} />
                 <ScoreDrawings person={person} limit={6} links={false} />

@@ -10,13 +10,15 @@ import { GATE_NOTE } from "@/lib/drawing-schedule";
 import type { DrawingStageGroup } from "@/lib/drawings";
 import { useFirm } from "@/lib/demo-store";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
+import { formatShortDate } from "@/lib/format";
 import type { Tone } from "@/lib/portal";
 import { DrawingRow } from "./drawing-kit";
 
 // A project's drawing register, construction stage by construction stage (Stage 1 Pre-start
-// to Stage 8 Finishing), as Poetry's schedule issues them to site. A few figures head it; a
-// stage opens when something in it needs doing. A link to "#<drawing id>" opens that
-// drawing's stage and brings it into view.
+// to Stage 8 Finishing), as Poetry's schedule issues them to site. A few figures and the
+// project's plot band head it (the band sets each drawing's days); a stage's clock starts when
+// the stage before is all uploaded, and it opens when something in it needs doing. A link to
+// "#<drawing id>" opens that drawing's stage and brings it into view.
 
 function subscribeHash(onChange: () => void) {
   window.addEventListener("hashchange", onChange);
@@ -40,7 +42,15 @@ function stageChip(s: DrawingStageGroup): { tone: Tone; words: string } {
   if (c.overdue > 0) return { tone: "late", words: `${c.overdue} overdue` };
   if (c.uploaded > 0) return { tone: "progress", words: `${c.uploaded} with engineer` };
   if (c.dueSoon > 0) return { tone: "waiting", words: `${c.dueSoon} due soon` };
+  if (s.afterStage !== null) return { tone: "locked", words: `After stage ${s.afterStage}` };
   return { tone: "locked", words: "Upcoming" };
+}
+
+/** When a stage's clock started, or the day its drawings were all uploaded (a later sheet the site asked for still to come keeps "Started"). */
+function stageWhen(s: DrawingStageGroup): string {
+  if (s.uploadedOn && s.counts.missing === 0) return `Uploaded ${formatShortDate(s.uploadedOn)}`;
+  if (s.startedOn) return `Started ${formatShortDate(s.startedOn)}`;
+  return "";
 }
 
 /** Whether a stage starts open: something in it to do now, or the first stage not finished. */
@@ -99,6 +109,17 @@ export function DrawingRegister({ projectId, me }: { projectId: ProjectId; me: P
             <dd className={`figure text-22 ${c.flagged > 0 ? "text-brick" : ""}`}>{c.flagged}</dd>
           </div>
         </dl>
+        {/* The band the timelines follow: from the plot area BD entered, else the usual band until it is. */}
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-13 text-ink-soft">
+          {register.bandMissing || register.plotArea === null ? (
+            <span className="late-text">Plot area not entered</span>
+          ) : (
+            <span>
+              Plot <span className="figure text-ink">{register.plotArea.toLocaleString("en-IN")}</span> sq ft
+            </span>
+          )}
+          <span className="glass-chip">{`Days for ${register.bandLabel}`}</span>
+        </p>
         {/* The gate's rule shows while a drawing is still to reach site. */}
         {(c.done < c.total || (summary?.gatedTasks ?? 0) > 0) && (
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-13 text-ink-soft">
@@ -114,6 +135,7 @@ export function DrawingRegister({ projectId, me }: { projectId: ProjectId; me: P
         {register.stages.map((s) => {
           const open = isOpen(s);
           const chip = stageChip(s);
+          const when = stageWhen(s);
           const panelId = `drawings-${projectId}-stage-${s.no}`;
           return (
             <li key={s.no} className="glass p-2 sm:p-3">
@@ -141,6 +163,7 @@ export function DrawingRegister({ projectId, me }: { projectId: ProjectId; me: P
                 <span className="min-w-0 flex-[1_1_10rem]">
                   <span className="lettering block text-ink-soft">{`Stage ${s.no}`}</span>
                   <span className="block truncate text-17 font-semibold text-ink">{s.name}</span>
+                  {when && <span className="block truncate text-13 text-ink-soft">{when}</span>}
                 </span>
                 <span className="figure text-15 text-ink">
                   {s.counts.done}/{s.counts.total}

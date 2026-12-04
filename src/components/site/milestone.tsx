@@ -8,6 +8,7 @@ import { useId } from "react";
 import { StatusChip } from "@/components/register/status-chip";
 import { TODAY } from "@/lib/demo-data";
 import { useFirm } from "@/lib/demo-store";
+import { dayWords } from "@/lib/drawing-schedule";
 import type { Firm } from "@/lib/firm";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { daysBetween, datePart, formatShortDate } from "@/lib/format";
@@ -161,8 +162,10 @@ export type AwaitedItem = {
   title: string;
   /** Who it is with: "Ananya", "Client". */
   who: string;
-  /** When the site needs it. */
+  /** When the site needs it (a design task's planned end; a drawing's due date, for sorting). */
   need: string | null;
+  /** A drawing's timeline in words, said in place of the date: "Due tomorrow", "Starts after stage 2". */
+  line?: string;
   chip: { words: string; tone: Tone };
   daysLate: number;
 };
@@ -190,7 +193,7 @@ export function awaitedFor(firm: Firm, projectId: ProjectId): AwaitedItem[] {
       const since = withClient && item?.uploadedAt ? daysBetween(datePart(item.uploadedAt), TODAY) : 0;
       const chip =
         t.daysLate > 0
-          ? { words: `${t.daysLate} d late`, tone: "late" as const }
+          ? { words: `${dayWords(t.daysLate)} late`, tone: "late" as const }
           : t.state === "locked"
             ? { words: "Locked", tone: "locked" as const }
             : withClient
@@ -218,9 +221,10 @@ export function awaitedFor(firm: Firm, projectId: ProjectId): AwaitedItem[] {
       title: d.title,
       who: d.byName.split(" ")[0],
       need: d.neededBy,
+      line: d.daysLate > 0 ? undefined : d.dueWords,
       chip:
         d.daysLate > 0
-          ? { words: `${d.daysLate} d late`, tone: "late" as const }
+          ? { words: `${dayWords(d.daysLate)} late`, tone: "late" as const }
           : { words: d.correcting ? "Being corrected" : "Awaited", tone: d.correcting ? ("late" as const) : ("waiting" as const) },
       daysLate: d.daysLate,
     }));
@@ -256,7 +260,7 @@ export function AwaitedPanel({ projectId }: { projectId: ProjectId }) {
                   </span>
                   <span className="text-13 text-ink-soft">
                     {a.who}
-                    {a.need && ` · need ${formatShortDate(a.need)}`}
+                    {a.line ? ` · ${a.line.charAt(0).toLowerCase()}${a.line.slice(1)}` : a.need && !a.sheet && ` · need ${formatShortDate(a.need)}`}
                   </span>
                 </span>
               </span>

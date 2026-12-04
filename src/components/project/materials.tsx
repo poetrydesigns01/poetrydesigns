@@ -52,7 +52,7 @@ export function ProjectMaterials({ projectId }: { projectId: ProjectId }) {
   };
 
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-5 @container">
       <StatRow cols={4} label="Materials at a glance">
         <StatCard label="Requests" value={requests.length} icon="box" />
         <StatCard
@@ -70,7 +70,7 @@ export function ProjectMaterials({ projectId }: { projectId: ProjectId }) {
           caption="Material requests"
           rows={requests}
           rowKey={(r) => r.no}
-          wide="lg"
+          wide="@3xl"
           empty="No requests yet."
           chip={(r) => (r.queued ? <StatusChip tone="locked">Not sent</StatusChip> : requestChip(r))}
           columns={[
@@ -112,13 +112,14 @@ export function ProjectMaterials({ projectId }: { projectId: ProjectId }) {
         />
       </Panel>
 
-      <div className="grid gap-5 xl:grid-cols-2">
+      {/* Side by side once the tab itself is 64rem wide (the chat panel narrows it from 1280 px). */}
+      <div className="grid gap-5 @5xl:grid-cols-2">
         <Panel title="Purchase orders" aside={<Count n={pos.length} />}>
           <GlassTable<PoView>
             caption="Purchase orders"
             rows={pos}
             rowKey={(po) => po.no}
-            wide="md"
+            wide="@md"
             empty="No POs yet."
             chip={(po) => (po.billed ? <StatusChip tone="done">Billed</StatusChip> : <StatusChip tone="waiting">Not billed</StatusChip>)}
             columns={[
@@ -149,7 +150,7 @@ export function ProjectMaterials({ projectId }: { projectId: ProjectId }) {
             caption="Work orders"
             rows={orders}
             rowKey={(w) => w.id}
-            wide="md"
+            wide="@md"
             empty="No labour asked for."
             chip={(w) => <StatusChip tone={w.tone}>{w.statusWords}</StatusChip>}
             columns={[

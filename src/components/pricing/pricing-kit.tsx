@@ -5,15 +5,16 @@
 
 import type { ReactNode } from "react";
 import { Icon } from "@/components/admin/glass-kit";
-import { priced, type Priced, type RespreadRow } from "@/lib/estimate";
+import { priced, type RespreadRow } from "@/lib/estimate";
 import type { ProjectId } from "@/lib/firm-data";
 import { inr, inrDelta } from "@/lib/format";
 import type { RevisedAddOnView, RevisedPricingView } from "@/lib/pricing";
 import type { Tone } from "@/lib/portal";
 
 // The parts the staff and client revised pricing screens share: the state chip's tone, the
-// add-on list, old against new before and with GST, and the instalments old against new.
-// Figures lead; words stay short. Revised pricing is never called an escalation.
+// add-on list and the instalments old against new. Figures lead; words stay short. Revised
+// pricing is never called an escalation, and its final figure is the Net cost: the contract
+// value is only ever the signed one.
 
 /** Meera's houses: each is its own project, but a revised pricing on either waits for her. */
 export const CLIENT_PRICING_PROJECTS: ProjectId[] = ["iyer", "iyer-cottage"];
@@ -78,49 +79,6 @@ export function WhatChanged({ view }: { view: RevisedPricingView }) {
         <PriceRow key={a.id} name={a.name} sub={a.formula} amount={a.amount} />
       ))}
     </ul>
-  );
-}
-
-/** Old, new and the change, each before GST and with GST. */
-export function CompareTable({ previous, next, label = "Contract value" }: { previous: Priced; next: Priced; label?: string }) {
-  const change: Priced = { amount: next.amount - previous.amount, gst: next.gst - previous.gst, total: next.total - previous.total };
-  const rows: { label: string; value: Priced; delta?: boolean }[] = [
-    { label: "Old", value: previous },
-    { label: "New", value: next },
-    { label: "Change", value: change, delta: true },
-  ];
-  return (
-    <table className="w-full text-15">
-      <caption className="sr-only">{label}, old and new</caption>
-      <thead>
-        <tr className="text-ink-soft">
-          <th scope="col" className="sr-only">
-            Value
-          </th>
-          <th scope="col" className="lettering px-2 pb-1 text-right font-normal">
-            Before GST
-          </th>
-          <th scope="col" className="lettering pb-1 pl-2 text-right font-normal">
-            With GST
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.label} className={row.delta ? "border-t border-ink/10" : undefined}>
-            <th scope="row" className="py-1.5 pr-2 text-left font-semibold">
-              {row.label}
-            </th>
-            <td className="figure px-2 py-1.5 text-right whitespace-nowrap">
-              {row.delta ? inrDelta(row.value.amount) : inr(row.value.amount)}
-            </td>
-            <td className={`figure py-1.5 pl-2 text-right whitespace-nowrap ${row.label === "New" ? "font-semibold" : ""}`}>
-              {row.delta ? inrDelta(row.value.total) : inr(row.value.total)}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
   );
 }
 

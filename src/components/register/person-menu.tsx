@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { SignOutButton } from "@/components/sign-out";
-import { mayViewBdAs, useDemo, useFirm } from "@/lib/demo-store";
+import { mayViewAs, useDemo, useFirm } from "@/lib/demo-store";
 import type { Firm } from "@/lib/firm";
 import { ROLE_PEOPLE, type Person, type PersonId, type StaffRole } from "@/lib/firm-data";
 import { viewerIdOf } from "./project-switch";
@@ -48,8 +48,9 @@ export function PersonMenu({
   const id = viewerIdOf(role, demo.viewers, demo.session);
   const person = firm.person(id);
   // A business executive signed in is never offered the Business Head: his approvals are his.
+  // A junior architect signed in is never offered a senior: scores are for seniors.
   const others = ROLE_PEOPLE[role]
-    .filter((other) => other !== id && (role !== "bd" || mayViewBdAs(demo.session, other)))
+    .filter((other) => other !== id && mayViewAs(demo.session, role, other, firm.people))
     .map((other) => firm.person(other))
     .filter((other): other is Person => Boolean(other));
 

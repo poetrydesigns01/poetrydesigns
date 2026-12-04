@@ -5,6 +5,8 @@
 // step is one sentence, one line on how it is done, and the screen it happens on. Plain
 // data, so the guide pages can be drawn on the server.
 
+import { CLIENT_STAGES_HREF } from "@/lib/project-routes";
+
 export type GuideRole = "client" | "bd" | "architect" | "site" | "finance" | "admin";
 
 export type GuideStep = {
@@ -57,9 +59,9 @@ export const GUIDES: Record<GuideRole, Guide> = {
         href: "/client/changes",
       },
       {
-        text: "Ask for more hours or a design change.",
+        text: "Ask for a change inside a stage.",
         how: "It goes to your Project Head. You approve the cost before it is billed.",
-        href: "/client/hours",
+        href: CLIENT_STAGES_HREF.list,
       },
       {
         text: "Updates replace the WhatsApp group.",

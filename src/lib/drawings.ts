@@ -14,38 +14,61 @@ import {
 } from "./drawing-data";
 import {
   DEFAULT_LEAD_DAYS,
+  DEFAULT_PLOT_BAND,
   DRAWING_CATEGORIES,
   DRAWING_HREF,
   DUE_SOON_DAYS,
+  dayWords,
+  daysFor,
   drawingAssignee,
   drawingStage,
-  drawingTarget,
+  dueFrom,
+  fullBandDays,
   GATE_NOTE,
   HEAD_ARCHITECT,
   leadDaysOf,
+  plotBand,
+  plotBandOf,
   RECEIVE_WAIT_DAYS,
   RECTIFY_DAYS,
   seedDrawingTemplates,
   sheetOf,
+  siteWorkStart,
   stageLabel,
+  validTimelineDays,
   workIndex,
   workName,
   type DrawingDiscipline,
   type DrawingTemplate,
+  type PlotBandId,
 } from "./drawing-schedule";
 import type { ProjectView } from "./firm";
-import type { CategoryId, FirmEvent, Person, PersonId, ProjectId } from "./firm-data";
-import { addDays, datePart, daysBetween } from "./format";
+import { isSeniorArchitect, seesArchitectScores, type CategoryId, type FirmEvent, type Person, type PersonId, type ProjectId } from "./firm-data";
+import { datePart, daysBetween } from "./format";
 import type { Tone } from "./portal";
 import { defaultConstructionStart, mondayOf, type PlanAnchors } from "./workflow-plan";
 import { workflowStage, workflowTask } from "./workflow-template";
 
 // Drawings: every category's list as the admin left it, each project's drawing register
-// (generated from its category's list when BD opened it), the revisions uploaded and received
-// in the app, engineers' flags and the Head Architect's answers, the gate that holds site work
-// until its drawings are received, and each architect's score. Pure: worked out from the seed
-// (drawing-data.ts) and the events recorded in this tab; TODAY, never the clock. deriveFirm
-// calls deriveDrawings and puts the API on the Firm; screens read it through useFirm().
+// (generated from its category's list when BD opened it), each drawing's timeline, the
+// revisions uploaded and received in the app, engineers' flags and the Head Architect's
+// answers, the gate that holds site work until its drawings are received, and each
+// architect's score. Pure: worked out from the seed (drawing-data.ts) and the events recorded
+// in this tab; TODAY, never the clock. deriveFirm calls deriveDrawings and puts the API on the
+// Firm; screens read it through useFirm().
+//
+// The clock (Poetry, 4 Dec), stage by stage:
+// - A drawing's timeline is its list's days for the project's plot-size band (the band from
+//   the plot area BD entered; DEFAULT_PLOT_BAND with `bandMissing` when there is none).
+// - The first stage's drawings start the day the project opened (workspace.opened, or the
+//   seeded project's onboarding date). Each later stage's drawings start the day the last
+//   drawing of the stage before was first uploaded (never before that stage itself started).
+//   Stages with no list drawing are skipped. Until then a drawing "Starts after stage N".
+// - Due = start + timeline days. Day 1 is the day after the start; on the due date it is
+//   "Due today"; after it, "N days late". An upload after the due date is late by the days between.
+// - A sheet the site asked for beyond the list (an extra) runs on its own: it starts the day
+//   it was asked for and does not hold the next stage.
+// - Lead days only warn that the site work is near: "Needed on site in 5 days".
 
 // ---- Types ----
 
@@ -146,8 +169,49 @@ export type DrawingView = {
   byName: string;
   /** The Project Head, accountable for it. */
   accountable: PersonId;
-  target: string;
+  // ---- Its timeline ----
+  /** The project's plot-size band. */
+  band: PlotBandId;
+  /** "2,001 to 3,000 sq ft". */
+  bandLabel: string;
+  /** Days from its start to its due date: the list's days for the band (an extra: its own). */
+  timelineDays: number;
+  /** "5 days". */
+  timelineWords: string;
+  /** When its clock started (a date); null while the stage before still has drawings to upload. */
+  startedOn: string | null;
+  /** startedOn + timelineDays; null while not started. */
+  dueOn: string | null;
+  /** While not started: the stage whose drawings must all be uploaded first. null once started. */
+  afterStage: number | null;
+  /** dueOn once started; before that, the date it would be due if the stages before finished on time from today. */
+  expectedDueOn: string;
+  /** Not uploaded and not late: day N of timelineDays (1 on its first day); null otherwise. */
+  dayOf: number | null;
+  /** Not uploaded and started: days from TODAY to dueOn (0 on the due date, negative once late); null otherwise. */
+  daysLeft: number | null;
+  /** Days its first upload came after dueOn (0 on time, also when uploaded before its clock started); null until uploaded. */
+  uploadDaysLate: number | null;
+  /** waiting: not started. running: started, due later. due-today. late: not uploaded past due. on-time / uploaded-late: first upload by or after due. */
+  clock: DrawingClock;
+  /** "Starts after stage 3", "Day 3 of 5", "Due today", "2 days late"; once uploaded "On time" or "3 days late". */
+  clockWords: string;
+  /** "Due in 2 days", "Due tomorrow", "Due today", "2 days late", "Starts after stage 3"; "" once uploaded. */
+  dueWords: string;
+  // ---- The site warning (lead days) ----
+  /** The planned start of the site work it serves (the project's plan, else the template's week). */
+  neededOn: string;
+  /** Days from TODAY to neededOn. */
+  daysToSite: number;
+  /** Its site warning days: its own, else its list's. */
   leadDays: number;
+  /** Not received, its site work not started, and that work starts within leadDays (or has passed its planned start). */
+  siteRisk: boolean;
+  /** "Needed on site in 5 days", "Needed on site today", "Needed on site now"; "" without a risk. */
+  siteWords: string;
+  // ---- Older names ----
+  /** expectedDueOn: the due date once started (sorting and older screens). */
+  target: string;
   /** Days from TODAY to the target; negative once past. */
   daysToTarget: number;
   state: DrawingState;
@@ -160,11 +224,11 @@ export type DrawingView = {
   /** When the engineer received the latest revision. */
   receivedAt?: string;
   firstUploadedAt?: string;
-  /** Not uploaded and past its target. */
+  /** Not uploaded and past its due date. */
   overdue: boolean;
-  /** Days past the target while not uploaded, else 0. */
+  /** Days past the due date while not uploaded, else 0. */
   daysLate: number;
-  /** Not uploaded, target within DUE_SOON_DAYS (and not past). */
+  /** Not uploaded, started, due within DUE_SOON_DAYS (and not past). */
   dueSoon: boolean;
   /** Days the latest revision has waited for the engineer, else 0. */
   waitingDays: number;
@@ -175,7 +239,7 @@ export type DrawingView = {
   flagged: boolean;
   /** An accepted error the architect has to correct. */
   correcting: boolean;
-  /** "Not uploaded", "4 d late", "Rev 2 sent", "Received", "Flagged", "Being corrected". */
+  /** "Not uploaded", "Starts after stage 3", "4 days late", "Rev 2 sent", "Received", "Flagged", "Being corrected". */
   statusWords: string;
   tone: Tone;
   // ---- For older screens (the site's first drawing list) ----
@@ -186,6 +250,9 @@ export type DrawingView = {
   /** The plan tasks it opens. */
   taskIds: string[];
 };
+
+/** Where a drawing's clock stands (see DrawingView.clock). */
+export type DrawingClock = "waiting" | "running" | "due-today" | "late" | "on-time" | "uploaded-late";
 
 export type DrawingCounts = {
   total: number;
@@ -207,6 +274,12 @@ export type DrawingStageGroup = {
   label: string;
   drawings: DrawingView[];
   counts: DrawingCounts;
+  /** When its list drawings' clock started; null while the stage before has drawings to upload. */
+  startedOn: string | null;
+  /** While not started: the stage it waits on. */
+  afterStage: number | null;
+  /** When its last list drawing was first uploaded (the next stage starts then); null until all are. */
+  uploadedOn: string | null;
 };
 
 export type ProjectDrawings = {
@@ -215,8 +288,17 @@ export type ProjectDrawings = {
   category: CategoryId;
   /** When the register was generated: the project's opening. */
   generatedAt: string;
-  /** False while the project has no plan: targets follow its sign-up date. */
+  /** False while the project has no plan: site dates follow its sign-up date. */
   planned: boolean;
+  /** The day the first stage's clock started: the opening. */
+  openedOn: string;
+  /** Plot area BD entered, sq ft; null when not entered. */
+  plotArea: number | null;
+  band: PlotBandId;
+  /** "2,001 to 3,000 sq ft". */
+  bandLabel: string;
+  /** No plot area: the timelines use DEFAULT_PLOT_BAND until BD enters it. */
+  bandMissing: boolean;
   drawings: DrawingView[];
   stages: DrawingStageGroup[];
   counts: DrawingCounts;
@@ -236,7 +318,9 @@ export type GateMissing = {
   /** "Not uploaded", "Not received in the app", "Being corrected". */
   whyWords: string;
   rev: number;
+  /** The drawing's due date (expected while not started). */
   target: string;
+  dueOn: string | null;
   daysLate: number;
 };
 
@@ -264,7 +348,7 @@ export type ProjectDrawingSummary = {
   projectId: ProjectId;
   projectName: string;
   projectCode: string;
-  /** Not uploaded, whatever the target. */
+  /** Not uploaded, whatever the due date. */
   missing: DrawingView[];
   overdue: DrawingView[];
   /** Not uploaded, due within a week. */
@@ -313,7 +397,7 @@ export type ArchitectScore = {
   /** "Good", "Fair", "Low". */
   bandWords: string;
   tone: Tone;
-  /** Drawings due by today or uploaded. */
+  /** Drawings uploaded, or not uploaded and past their due date. */
   counted: number;
   onTime: number;
   late: number;
@@ -343,7 +427,7 @@ export type ArchitectStatus = {
   first: string;
   senior: boolean;
   status: "green" | "flag";
-  /** Why it is flagged: "P-201 5 d late", "Correct FB-13". Empty when green. */
+  /** Why it is flagged: "P-201 5 days late, Iyer Residence", "Correct FB-13, Bhat Residence". Empty when green. */
   reasons: string[];
   overdue: number;
   dueSoon: number;
@@ -379,7 +463,7 @@ export type DrawingsApi = {
   drawingFlags: DrawingFlagView[];
   /** Whether a site task may start. `templateId` is the workflow task ("m1-footing"). */
   drawingGate: (projectId: ProjectId, templateId: string) => DrawingGate;
-  /** An architect's drawing tasks (their task list in construction): open first, corrections, then overdue, then by target. */
+  /** An architect's drawing tasks (their task list in construction): corrections, then late, then running, then not started; by due date. */
   drawingTasksFor: (person: PersonId) => DrawingView[];
   /** Every drawing an architect draws. */
   drawingsBy: (person: PersonId) => DrawingView[];
@@ -391,7 +475,14 @@ export type DrawingsApi = {
   teamDrawingTasks: DrawingWaitRow[];
   /** Each architect but the Head Architect: green, or a flag with reasons. */
   architectStatus: ArchitectStatus[];
+  /** The score itself, for anyone: screens show it only where `seesArchitectScores(viewer)` (or use architectScoreFor). */
   architectScore: (person: PersonId) => ArchitectScore;
+  /** The score when `viewer` may see architect scores (senior architects and the admin); null otherwise. */
+  architectScoreFor: (viewer: PersonId, person: PersonId) => ArchitectScore | null;
+  /** Senior architects (Vikram, Lakshmi) and the admin: the only people who see architect scores. Juniors see due dates and delays only. */
+  seesArchitectScores: (viewer: PersonId) => boolean;
+  /** An architect the admin marked senior. */
+  isSeniorArchitect: (person: PersonId) => boolean;
   /** A site engineer's drawings: revisions to receive, tasks waiting on drawings, flags they raised. */
   siteDrawingsFor: (person: PersonId) => { toReceive: DrawingView[]; gated: GatedTask[]; flags: DrawingFlagView[] };
   /** The site's view for older screens: every drawing of building projects that is received or due within three weeks. */
@@ -424,7 +515,7 @@ function isDrawingEvent(e: FirmEvent): e is DrawingEvent {
 
 function copyTemplates(t: Record<CategoryId, DrawingTemplate>): Record<CategoryId, DrawingTemplate> {
   const out = {} as Record<CategoryId, DrawingTemplate>;
-  for (const c of DRAWING_CATEGORIES) out[c] = { ...t[c], items: t[c].items.map((i) => ({ ...i })) };
+  for (const c of DRAWING_CATEGORIES) out[c] = { ...t[c], items: t[c].items.map((i) => ({ ...i, days: { ...i.days } })) };
   return out;
 }
 
@@ -438,7 +529,8 @@ export function drawingTemplatesAt(events: FirmEvent[], upTo: number = events.le
     if (!t) continue;
     switch (e.kind) {
       case "drawing-template.added":
-        if (!t.items.some((i) => i.id === e.item.id)) t.items.push({ ...e.item });
+        // A drawing added before timelines carries no days: it takes its discipline's.
+        if (!t.items.some((i) => i.id === e.item.id)) t.items.push({ ...e.item, days: fullBandDays(e.item.days, e.item.discipline) });
         break;
       case "drawing-template.edited": {
         const item = t.items.find((i) => i.id === e.itemId);
@@ -461,6 +553,12 @@ export function drawingTemplatesAt(events: FirmEvent[], upTo: number = events.le
           if (item) item.leadDays = e.to;
         } else t.leadDays = e.to ?? DEFAULT_LEAD_DAYS;
         break;
+      case "drawing-template.days-set": {
+        const item = t.items.find((i) => i.id === e.itemId);
+        if (!item) break;
+        for (const [band, days] of Object.entries(e.to) as [PlotBandId, number][]) if (validTimelineDays(days)) item.days[band] = days;
+        break;
+      }
     }
   }
   return lists;
@@ -540,6 +638,22 @@ type FlagRec = {
 
 type Base = Omit<
   DrawingView,
+  | "startedOn"
+  | "dueOn"
+  | "afterStage"
+  | "expectedDueOn"
+  | "dayOf"
+  | "daysLeft"
+  | "uploadDaysLate"
+  | "clock"
+  | "clockWords"
+  | "dueWords"
+  | "daysToSite"
+  | "siteRisk"
+  | "siteWords"
+  | "target"
+  | "daysToTarget"
+  | "neededBy"
   | "state"
   | "rev"
   | "revisions"
@@ -573,20 +687,36 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
 
   // ---- Each opened project's register, from its category's list as it stood when it was opened ----
   const bases: Base[] = [];
-  const generated = new Map<ProjectId, { at: string; category: CategoryId; planned: boolean }>();
+  type Generated = {
+    at: string;
+    openedOn: string;
+    category: CategoryId;
+    planned: boolean;
+    plotArea: number | null;
+    band: PlotBandId;
+    bandMissing: boolean;
+  };
+  const generated = new Map<ProjectId, Generated>();
+  /** An extra drawing's own start: the day the site asked for it. */
+  const askedOn = new Map<string, string>();
   for (const p of projects) {
     if (p.phase === "draft") continue;
     const opened = events.findIndex((e) => e.kind === "workspace.opened" && e.projectId === p.id);
     const list = (opened >= 0 ? drawingTemplatesAt(events, opened) : seeded)[p.category];
     const preStart = p.plan?.preStart ?? mondayOf(p.signedOn ?? datePart(p.onboardedOn ?? TODAY));
     const anchors: PlanAnchors = { preStart, constructionStart: p.plan?.constructionStart ?? defaultConstructionStart(preStart) };
-    generated.set(p.id, { at: opened >= 0 ? events[opened].at : (p.onboardedOn ?? p.signedOn ?? TODAY), category: p.category, planned: !!p.plan });
+    const at = opened >= 0 ? events[opened].at : (p.onboardedOn ?? p.signedOn ?? TODAY);
+    // The band from the plot area BD entered; without one, the usual plot's band, said as missing.
+    const plotArea = typeof p.plotArea === "number" && p.plotArea > 0 ? p.plotArea : null;
+    const found = plotBandOf(plotArea);
+    const band = found ?? DEFAULT_PLOT_BAND;
+    const bandLabel = plotBand(band).label;
+    generated.set(p.id, { at, openedOn: datePart(at), category: p.category, planned: !!p.plan, plotArea, band, bandMissing: !found });
     // The project's own plan dates the site work; before there is a plan, the template's week.
-    const startOf = (before: string) =>
-      p.plan?.tasks.find((t) => t.templateId === before)?.plannedStart ?? drawingTarget(anchors, before, 0);
+    const startOf = (before: string) => p.plan?.tasks.find((t) => t.templateId === before)?.plannedStart ?? siteWorkStart(anchors, before);
     for (const item of list.items) {
-      const lead = leadDaysOf(item, list);
       const stage = drawingStage(item.stage);
+      const timelineDays = daysFor(item, band);
       bases.push({
         id: `${p.id}-${item.id}`,
         projectId: p.id,
@@ -606,15 +736,18 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
         planTaskId: `${p.id}-${item.before}`,
         by: drawingAssignee(p.team, item.discipline, DRAWING_ASSIGNEES[p.id]?.[item.id]),
         accountable: p.team.head,
-        target: addDays(startOf(item.before), -lead),
-        leadDays: lead,
-        daysToTarget: 0,
-        neededBy: "",
+        band,
+        bandLabel,
+        timelineDays,
+        timelineWords: dayWords(timelineDays),
+        neededOn: startOf(item.before),
+        leadDays: leadDaysOf(item, list),
         taskIds: [`${p.id}-${item.before}`],
       });
     }
     for (const x of extraDrawings.filter((d) => d.projectId === p.id)) {
       const stage = drawingStage(x.stage);
+      askedOn.set(x.id, x.askedOn);
       bases.push({
         id: x.id,
         projectId: p.id,
@@ -634,10 +767,12 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
         planTaskId: `${p.id}-${x.before}`,
         by: x.by,
         accountable: p.team.head,
-        target: x.target,
-        leadDays: Math.max(0, daysBetween(x.target, startOf(x.before))),
-        daysToTarget: 0,
-        neededBy: "",
+        band,
+        bandLabel,
+        timelineDays: x.days,
+        timelineWords: dayWords(x.days),
+        neededOn: startOf(x.before),
+        leadDays: list.leadDays,
         taskIds: [`${p.id}-${x.before}`],
       });
     }
@@ -788,13 +923,101 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
   };
   const flagViews = flags.map(flagView);
 
+  // ---- The clock: stage by stage (see the top of this file) ----
+  const firstUploadOn = (id: string): string | null => {
+    const first = revs.get(id)?.[0];
+    return first ? datePart(first.at) : null;
+  };
+  const later = (a: string, b: string) => (a > b ? a : b);
+  type Clock = { startedOn: string | null; afterStage: number | null; expectedStart: string };
+  type StageClock = { startedOn: string | null; afterStage: number | null; uploadedOn: string | null };
+  const clocks = new Map<string, Clock>();
+  const stageClocks = new Map<ProjectId, Map<number, StageClock>>();
+  for (const [projectId, g] of generated) {
+    const listed = bases.filter((b) => b.projectId === projectId && !b.extra);
+    const byStage = new Map<number, StageClock>();
+    let prev: { no: number; startedOn: string | null; expectedStart: string; uploadedOn: string | null; expectedFinish: string } | null = null;
+    for (const no of [...new Set(listed.map((b) => b.stage))].sort((a, b) => a - b)) {
+      const ds = listed.filter((b) => b.stage === no);
+      // The first stage starts at the opening; a later one the day the stage before was all uploaded.
+      const startedOn: string | null = !prev ? g.openedOn : prev.startedOn !== null && prev.uploadedOn !== null ? later(prev.startedOn, prev.uploadedOn) : null;
+      const expectedStart: string = startedOn ?? (prev ? later(prev.expectedStart, prev.expectedFinish) : g.openedOn);
+      const uploads = ds.map((b) => firstUploadOn(b.id));
+      const uploadedOn = uploads.every((u): u is string => u !== null) ? uploads.reduce((a, u) => later(a, u), uploads[0]) : null;
+      // When the stage should be done: each drawing's first upload, or its due date (never before today).
+      const expectedFinish = ds.reduce((acc, b, i) => later(acc, uploads[i] ?? later(TODAY, dueFrom(expectedStart, b.timelineDays))), expectedStart);
+      const afterStage = startedOn === null && prev ? prev.no : null;
+      for (const b of ds) clocks.set(b.id, { startedOn, afterStage, expectedStart });
+      byStage.set(no, { startedOn, afterStage, uploadedOn });
+      prev = { no, startedOn, expectedStart, uploadedOn, expectedFinish };
+    }
+    stageClocks.set(projectId, byStage);
+  }
+  // An extra runs on its own clock, from the day the site asked for it.
+  for (const [id, on] of askedOn) clocks.set(id, { startedOn: on, afterStage: null, expectedStart: on });
+
+  const lateWords = (days: number) => `${dayWords(days)} late`;
   const drawings: DrawingView[] = bases.map((b) => {
     const p = projectOf(b.projectId);
     const list = revs.get(b.id) ?? [];
     const latest = list[list.length - 1];
     const state: DrawingState = !latest ? "pending" : latest.receivedAt ? "received" : "uploaded";
-    const daysToTarget = daysBetween(TODAY, b.target);
-    const overdue = state === "pending" && daysToTarget < 0;
+    const pending = state === "pending";
+    // Its timeline.
+    const c = clocks.get(b.id) ?? { startedOn: null, afterStage: null, expectedStart: TODAY };
+    const startedOn = c.startedOn;
+    const dueOn = startedOn ? dueFrom(startedOn, b.timelineDays) : null;
+    const expectedDueOn = dueOn ?? dueFrom(c.expectedStart, b.timelineDays);
+    const firstOn = list[0] ? datePart(list[0].at) : null;
+    const daysLeft = pending && dueOn ? daysBetween(TODAY, dueOn) : null;
+    const overdue = daysLeft !== null && daysLeft < 0;
+    const daysLate = daysLeft !== null && daysLeft < 0 ? -daysLeft : 0;
+    const dayOf = startedOn && daysLeft !== null && daysLeft >= 0 ? Math.min(b.timelineDays, Math.max(1, daysBetween(startedOn, TODAY))) : null;
+    const uploadDaysLate = firstOn === null ? null : dueOn ? Math.max(0, daysBetween(dueOn, firstOn)) : 0;
+    const clock: DrawingClock = !pending
+      ? uploadDaysLate ? "uploaded-late" : "on-time"
+      : daysLeft === null
+        ? "waiting"
+        : daysLeft < 0
+          ? "late"
+          : daysLeft === 0
+            ? "due-today"
+            : "running";
+    const waitWords = c.afterStage !== null ? `Starts after stage ${c.afterStage}` : "Not started";
+    const dueWords = !pending
+      ? ""
+      : daysLeft === null
+        ? waitWords
+        : daysLeft < 0
+          ? lateWords(daysLate)
+          : daysLeft === 0
+            ? "Due today"
+            : daysLeft === 1
+              ? "Due tomorrow"
+              : `Due in ${daysLeft} days`;
+    const clockWords = !pending
+      ? uploadDaysLate ? lateWords(uploadDaysLate) : "On time"
+      : daysLeft === null
+        ? waitWords
+        : daysLeft < 0
+          ? lateWords(daysLate)
+          : daysLeft === 0
+            ? "Due today"
+            : `Day ${dayOf} of ${b.timelineDays}`;
+    // The site warning: not received and its site work near (lead days), the work not begun.
+    const daysToSite = daysBetween(TODAY, b.neededOn);
+    const work = p?.plan?.tasks.find((t) => t.templateId === b.before);
+    const workBegun = !!work && (work.state === "done" || work.state === "in-progress" || work.percent > 0);
+    const siteRisk = state !== "received" && !workBegun && p?.phase !== "handed-over" && daysToSite <= b.leadDays;
+    const siteWords = !siteRisk
+      ? ""
+      : daysToSite > 1
+        ? `Needed on site in ${daysToSite} days`
+        : daysToSite === 1
+          ? "Needed on site tomorrow"
+          : daysToSite === 0
+            ? "Needed on site today"
+            : "Needed on site now";
     const mine = flagViews.filter((f) => f.drawingId === b.id);
     const openFlag = mine.find((f) => f.open);
     // An accepted error or missing detail; a chased late drawing is still just to upload.
@@ -808,15 +1031,32 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
           : state === "uploaded"
             ? `Rev ${latest.rev} sent`
             : overdue
-              ? `${-daysToTarget} d late`
-              : "Not uploaded";
-    const tone: Tone = correcting || openFlag?.state === "with-head" ? "late" : overdue ? "late" : state === "received" ? "done" : state === "uploaded" ? "progress" : daysToTarget <= DUE_SOON_DAYS ? "waiting" : "locked";
+              ? lateWords(daysLate)
+              : startedOn
+                ? "Not uploaded"
+                : waitWords;
+    const tone: Tone =
+      correcting || openFlag?.state === "with-head" || overdue ? "late" : state === "received" ? "done" : state === "uploaded" ? "progress" : startedOn ? "waiting" : "locked";
     return {
       ...b,
       projectName: p?.name ?? b.projectId,
       projectCode: p?.code ?? "",
       byName: nameOf(b.by),
-      daysToTarget,
+      startedOn,
+      dueOn,
+      afterStage: startedOn ? null : c.afterStage,
+      expectedDueOn,
+      dayOf,
+      daysLeft,
+      uploadDaysLate,
+      clock,
+      clockWords,
+      dueWords,
+      daysToSite,
+      siteRisk,
+      siteWords,
+      target: expectedDueOn,
+      daysToTarget: daysBetween(TODAY, expectedDueOn),
       state,
       rev: latest?.rev ?? 0,
       revisions: list.map((r) => ({ ...r, byName: nameOf(r.by) })),
@@ -824,8 +1064,8 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
       receivedAt: latest?.receivedAt,
       firstUploadedAt: list[0]?.at,
       overdue,
-      daysLate: overdue ? -daysToTarget : 0,
-      dueSoon: state === "pending" && daysToTarget >= 0 && daysToTarget <= DUE_SOON_DAYS,
+      daysLate,
+      dueSoon: daysLeft !== null && daysLeft >= 0 && daysLeft <= DUE_SOON_DAYS,
       waitingDays: state === "uploaded" && latest ? Math.max(0, daysBetween(datePart(latest.at), TODAY)) : 0,
       flags: mine,
       openFlag,
@@ -833,7 +1073,7 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
       correcting,
       statusWords,
       tone,
-      neededBy: b.target,
+      neededBy: expectedDueOn,
       status: state === "received" ? "received" : "awaited",
     };
   });
@@ -850,16 +1090,29 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
     // The list's order within a stage; extras after.
     const order = (opened: DrawingView) => mine.indexOf(opened);
     const stageNos = [...new Set(mine.map((d) => d.stage))].sort((a, b) => a - b);
+    const byStage = stageClocks.get(p.id);
     registers.set(p.id, {
       projectId: p.id,
       projectName: p.name,
       category: g.category,
       generatedAt: g.at,
       planned: g.planned,
+      openedOn: g.openedOn,
+      plotArea: g.plotArea,
+      band: g.band,
+      bandLabel: plotBand(g.band).label,
+      bandMissing: g.bandMissing,
       drawings: mine,
       stages: stageNos.map((no) => {
         const list = mine.filter((d) => d.stage === no).sort((a, b) => Number(a.extra) - Number(b.extra) || order(a) - order(b));
-        return { no, name: drawingStage(no).name, label: stageLabel(no), drawings: list, counts: countOf(list) };
+        // A stage holding only extras: their own clocks.
+        const firstUploads = list.map((d) => (d.firstUploadedAt ? datePart(d.firstUploadedAt) : null));
+        const own: StageClock = {
+          startedOn: list.map((d) => d.startedOn).filter((x): x is string => !!x).sort()[0] ?? null,
+          afterStage: null,
+          uploadedOn: firstUploads.every((u): u is string => u !== null) ? firstUploads.reduce((a, u) => later(a, u), firstUploads[0]) : null,
+        };
+        return { no, name: drawingStage(no).name, label: stageLabel(no), drawings: list, counts: countOf(list), ...(byStage?.get(no) ?? own) };
       }),
       counts: countOf(mine),
       head: p.team.head,
@@ -897,6 +1150,7 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
           whyWords: why === "not-uploaded" ? "Not uploaded" : why === "not-received" ? "Not received in the app" : "Being corrected",
           rev: d.rev,
           target: d.target,
+          dueOn: d.dueOn,
           daysLate: d.daysLate,
         };
       });
@@ -923,10 +1177,9 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
     const cached = scoreCache.get(person);
     if (cached) return cached;
     const mine = drawings.filter((d) => d.by === person);
-    const counted = mine.filter((d) => d.firstUploadedAt || d.daysToTarget < 0);
-    const lateDays = counted
-      .map((d) => (d.firstUploadedAt ? Math.max(0, daysBetween(d.target, datePart(d.firstUploadedAt))) : d.daysLate))
-      .filter((n) => n > 0);
+    // Uploaded (late or not by its timeline), or not uploaded and past its due date.
+    const counted = mine.filter((d) => d.uploadDaysLate !== null || d.overdue);
+    const lateDays = counted.map((d) => d.uploadDaysLate ?? d.daysLate).filter((n) => n > 0);
     const onTime = counted.length - lateDays.length;
     const share = counted.length === 0 ? 1 : onTime / counted.length;
     const avgDaysLate = lateDays.length === 0 ? 0 : lateDays.reduce((a, b) => a + b, 0) / lateDays.length;
@@ -951,10 +1204,10 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
     const avgFix = average(fixDays);
     const lines: string[] = [];
     if (counted.length > 0) lines.push(`${onTime} of ${counted.length} on time`);
-    if (lateDays.length > 0) lines.push(`Late by ${Math.round(avgDaysLate * 10) / 10} d on average`);
+    if (lateDays.length > 0) lines.push(`Late by ${Math.round(avgDaysLate * 10) / 10} days on average`);
     if (against.length > 0) lines.push(`${against.length} ${against.length === 1 ? "flag" : "flags"} from site`);
     if (errors.length > 0) lines.push(`${errors.length} ${errors.length === 1 ? "error" : "errors"} accepted`);
-    if (avgFix !== null) lines.push(`Corrected in ${Math.round(avgFix * 10) / 10} d on average`);
+    if (avgFix !== null) lines.push(`Corrected in ${Math.round(avgFix * 10) / 10} days on average`);
     if (slow > 0) lines.push(`${slow} slow ${slow === 1 ? "correction" : "corrections"}`);
     const result: ArchitectScore = {
       personId: person,
@@ -977,7 +1230,7 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
       avgRectifyDays: avgFix === null ? null : Math.round(avgFix * 10) / 10,
       slowRectifications: slow,
       lines,
-      formula: "Speed 60: 40 × share on time + 20 × (1 − average days late ÷ 14). Accuracy 40: less 2 a flag (not those closed as no error), 6 an accepted error, 2 a slow correction.",
+      formula: "Speed 60: 40 × share uploaded within its days + 20 × (1 − average days late ÷ 14). Accuracy 40: less 2 a flag (not those closed as no error), 6 an accepted error, 2 a slow correction.",
     };
     scoreCache.set(person, result);
     return result;
@@ -986,7 +1239,7 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
   // ---- Lists for people ----
   const live = projects.filter((p) => p.phase !== "draft" && p.phase !== "handed-over");
   const liveIds = new Set(live.map((p) => p.id));
-  const openRank = (d: DrawingView) => (d.correcting ? 0 : d.overdue ? 1 : d.state === "pending" ? 2 : d.flagged ? 3 : 4);
+  const openRank = (d: DrawingView) => (d.correcting ? 0 : d.overdue ? 1 : d.state === "pending" && d.startedOn ? 2 : d.state === "pending" ? 3 : d.flagged ? 4 : 5);
   const drawingTasksFor = (person: PersonId) =>
     drawings
       .filter((d) => d.by === person && liveIds.has(d.projectId) && (d.state === "pending" || d.correcting))
@@ -1100,8 +1353,8 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
           who: d.by,
           what: `Upload ${d.sheet}`,
           detail: d.title,
-          since: d.overdue ? d.target : TODAY,
-          due: d.target,
+          since: (d.overdue ? d.dueOn : d.startedOn) ?? TODAY,
+          due: d.dueOn ?? d.target,
           tone: d.overdue ? "late" : "waiting",
         }),
       ),
@@ -1113,7 +1366,7 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
     const correcting = mine.filter((d) => d.correcting);
     const reasons = [
       ...correcting.map((d) => `Correct ${d.sheet}, ${d.projectName}`),
-      ...overdue.map((d) => `${d.sheet} ${d.daysLate} d late, ${d.projectName}`),
+      ...overdue.map((d) => `${d.sheet} ${lateWords(d.daysLate)}, ${d.projectName}`),
     ];
     return {
       personId: p.id,
@@ -1183,6 +1436,9 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
     teamDrawingTasks,
     architectStatus,
     architectScore,
+    architectScoreFor: (viewer, person) => (seesArchitectScores(personOf(viewer)) ? architectScore(person) : null),
+    seesArchitectScores: (viewer) => seesArchitectScores(personOf(viewer)),
+    isSeniorArchitect: (person) => isSeniorArchitect(personOf(person)),
     siteDrawingsFor,
     siteDrawings,
     headArchitect: HEAD_ARCHITECT,

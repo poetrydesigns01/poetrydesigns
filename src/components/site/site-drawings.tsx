@@ -31,6 +31,8 @@ function StageGroup({ group, person }: { group: DrawingStageGroup; person: Perso
         </h3>
         {c.overdue > 0 ? (
           <StatusChip tone="late">{c.overdue} late</StatusChip>
+        ) : group.afterStage !== null && c.done === 0 ? (
+          <StatusChip tone="locked">{`After stage ${group.afterStage}`}</StatusChip>
         ) : (
           <StatusChip tone={c.done === c.total ? "done" : "progress"}>
             {c.done}/{c.total} received
@@ -145,6 +147,17 @@ export function SiteDrawings() {
           <PanelHead id={allId} title="All drawings" icon="sheet" count={c.total}>
             {c.overdue > 0 && <StatusChip tone="late">{c.overdue} late</StatusChip>}
           </PanelHead>
+          {/* Each drawing's days follow the plot band. */}
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 pb-2 text-13 text-ink-soft">
+            {register.bandMissing || register.plotArea === null ? (
+              <span className="late-text">Plot area not entered</span>
+            ) : (
+              <span>
+                Plot <span className="figure text-ink">{register.plotArea.toLocaleString("en-IN")}</span> sq ft
+              </span>
+            )}
+            <span className="glass-chip">{`Days for ${register.bandLabel}`}</span>
+          </p>
         </div>
         {register.stages
           .filter((s) => s.drawings.length > 0)

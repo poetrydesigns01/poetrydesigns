@@ -13,13 +13,17 @@ import type { FeeView } from "@/lib/fees";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { datePart, formatShortDate, hours, inr, listWords } from "@/lib/format";
 import type { Tone } from "@/lib/portal";
+import { withProjectCodes } from "@/lib/project-label";
+import { PROJECT_HREF } from "@/lib/project-routes";
 import { currentStage, Fact, StageStrip, Stats } from "./record-kit";
 import { requestTitle } from "./requests";
 import { InviteCard } from "./team";
 import { useProjectViewer } from "./viewer";
 
-// The project at a glance: three figures, the contract as a list of facts, the team as rows, the
-// hand-off note, the payment stages as one strip with the stage that matters now, the client's
+// The project at a glance: three figures (the contract value as signed, with the net cost under
+// it once an addendum moved it), the contract as a list of facts, the team as rows, the
+// hand-off note, the payment stages as one strip with the stage that matters now (linking to
+// the Stages tab), the client's
 // latest score (0 to 10; the NPS counts each client's latest answer, so a project shows that
 // score, not an NPS of its own), the architect fees, and (for the Project Head and the admin)
 // the project's picture.
@@ -72,12 +76,19 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
   p.team.procurement.forEach((id) => add(id, "Procurement"));
   const onboarder = firm.person(p.onboardedBy)?.name ?? p.onboardedBy;
 
+  // Columns follow the tab's own width: from 1280 px the chat panel sits beside it.
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-5 @container">
       {invite && <InviteCard projectId={p.id} invite={invite} />}
 
       <Stats cols={3} label="At a glance">
-        <StatCard label="Contract" value={inrShort(p.contractValue)} sub="Before GST" icon="file" />
+        {/* The contract stays as signed; addenda move the net cost (Poetry, 4 Dec). */}
+        <StatCard
+          label="Contract value"
+          value={inrShort(p.signedContract.amount)}
+          sub={p.netCostChanged ? `Net cost ${inrShort(p.netCost.amount)}` : "Before GST"}
+          icon="file"
+        />
         <StatCard
           label="Site"
           value={site ? `${site.percent}%` : p.phase === "handed-over" ? "Done" : "–"}
@@ -102,11 +113,8 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
         <Panel
           title="Instalments"
           aside={
-            <Link
-              href={`/staff/projects/${p.id}/programme`}
-              className="link inline-flex min-h-11 items-center gap-1 text-15"
-            >
-              Programme <Icon name="arrow" />
+            <Link href={PROJECT_HREF.stages(p.id)} className="link inline-flex min-h-11 items-center gap-1 text-15">
+              Stages <Icon name="arrow" />
             </Link>
           }
         >
@@ -128,7 +136,7 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
         </Panel>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid gap-5 @2xl:grid-cols-2">
         <Panel title="Contract">
           {/* Category and code are in the header above, so they are not said twice. */}
           <dl className="grid grid-cols-2 gap-x-6 px-1 [&>div:last-child]:border-b-0">
@@ -176,7 +184,7 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
           </ul>
           {p.handoff && (
             <figure className="glass-inner mt-3 grid gap-1.5 px-3 py-3">
-              <blockquote className="text-15">&ldquo;{p.handoff}&rdquo;</blockquote>
+              <blockquote className="text-15">&ldquo;{withProjectCodes(p.handoff, firm.projects, viewer.role)}&rdquo;</blockquote>
               <figcaption className="lettering text-ink-soft">
                 {onboarder}
                 {p.onboardedOn ? ` · ${dayWords(p.onboardedOn)}` : ""}
@@ -186,7 +194,7 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
         </Panel>
       </div>
 
-      <div className={`grid items-start gap-5 md:grid-cols-2 ${mayPicture ? "xl:grid-cols-3" : ""}`}>
+      <div className={`grid items-start gap-5 @xl:grid-cols-2 ${mayPicture ? "@4xl:grid-cols-3" : ""}`}>
         <Panel title="Client score" aside={latest ? <span className="glass-chip">{latest.point}</span> : undefined}>
           {latest ? (
             <div className="grid gap-3 px-1">

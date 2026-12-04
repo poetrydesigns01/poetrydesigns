@@ -10,18 +10,25 @@ import { CLIENT_PAGE, PageHead } from "@/components/client-home/page-frame";
 import { TimelineList } from "@/components/client-home/timeline-list";
 import { WeekGantt } from "@/components/client-home/week-gantt";
 import "@/components/client-home/home.css";
+import { useAsksAsClient } from "@/components/hours/client-requests";
 import { StatusChip } from "@/components/register/status-chip";
 import { useFirm } from "@/lib/demo-store";
 import { addDays, dayCount, formatDate } from "@/lib/format";
 
 // Iyer Residence timeline: planned and expected handover, the weekly plan as on Poetry's
-// schedule sheet (a stacked list on phones), the days her approved changes added, and what
-// the changes waiting on her would add.
+// schedule sheet (from 768 px), then her stages: each opens to the requests she raised inside
+// it and "Request a change" while it is not finished (the only place she asks for one); then
+// the days her approved changes added, and what the changes waiting on her would add.
+
+/** The client signed in on this portal (her requests and asks are hers). */
+const CLIENT = "meera";
 
 export default function TimelinePage() {
   const firm = useFirm();
+  const asClient = useAsksAsClient();
   const timeline = firm.timeline(PROJECT);
   const site = firm.siteStage(PROJECT);
+  const requests = firm.requestsByStage(PROJECT, CLIENT);
 
   if (!timeline) {
     return (
@@ -80,9 +87,7 @@ export default function TimelinePage() {
       <div className="hidden md:block">
         <WeekGantt timeline={timeline} />
       </div>
-      <div className="md:hidden">
-        <TimelineList timeline={timeline} />
-      </div>
+      <TimelineList timeline={timeline} requests={requests} projectId={PROJECT} mayAsk={asClient} />
 
       <div className="grid items-start gap-4 md:grid-cols-2 lg:gap-5">
         <section className="glass flex flex-col p-2 sm:p-3" aria-labelledby="added-title">

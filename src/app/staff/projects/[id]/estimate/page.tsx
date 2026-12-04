@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import { ProjectEstimate } from "@/components/project/estimate";
 import { projectIdOf } from "../project-id";
 
-// The estimate as agreed, and the signed agreement.
+// The signed agreement and estimate, and the revised pricing section under them.
 export default function Page({ params }: PageProps<"/staff/projects/[id]/estimate">) {
   return (
     <Suspense>

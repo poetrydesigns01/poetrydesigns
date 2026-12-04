@@ -2,7 +2,7 @@
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
 import { DRAWING_KINDS, FLAG_WORDS, type DrawingEventKind } from "./drawing-data";
-import { DEFAULT_LEAD_DAYS, drawingStage } from "./drawing-schedule";
+import { DEFAULT_LEAD_DAYS, dayWords, drawingStage, PLOT_BANDS, type PlotBandId } from "./drawing-schedule";
 import { drawingWords } from "./drawings";
 import type { CategoryId, FirmEvent, LogEntry, PersonId, ProjectId } from "./firm-data";
 
@@ -70,8 +70,19 @@ export function drawingLogWords(
     case "drawing-template.lead-set":
       return {
         action: event.itemId
-          ? `Set ${event.title ?? "a drawing"} on ${list(event.category)} to ${event.to === null ? "the list's lead days" : `${event.to} days ahead`}.`
-          : `Set ${list(event.category)} to ${event.to ?? DEFAULT_LEAD_DAYS} days ahead of the work.`,
+          ? `Set ${event.title ?? "a drawing"} on ${list(event.category)} to ${event.to === null ? "the list's site warning" : `warn ${dayWords(event.to)} before its site work`}.`
+          : `Set ${list(event.category)} to warn ${dayWords(event.to ?? DEFAULT_LEAD_DAYS)} before the site work.`,
       };
+    case "drawing-template.days-set": {
+      // "5 days for plots up to 2,000 sq ft, 7 days for plots of 2,001 to 3,000 sq ft".
+      const plots: Record<PlotBandId, string> = {
+        "up-to-2000": "plots up to 2,000 sq ft",
+        "2001-3000": "plots of 2,001 to 3,000 sq ft",
+        "3001-5000": "plots of 3,001 to 5,000 sq ft",
+        "above-5000": "plots above 5,000 sq ft",
+      };
+      const set = PLOT_BANDS.filter((b) => typeof event.to[b.id] === "number").map((b) => `${dayWords(event.to[b.id] as number)} for ${plots[b.id]}`);
+      return { action: `Set ${event.title} on ${list(event.category)} to ${set.join(", ") || "its days"}.`, reason: event.reason || undefined };
+    }
   }
 }

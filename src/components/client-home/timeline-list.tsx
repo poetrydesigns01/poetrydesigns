@@ -1,10 +1,16 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import type { ReactNode } from "react";
+"use client";
+
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { RequestRows, StageChangeAsk } from "@/components/hours/client-requests";
 import { TODAY } from "@/lib/demo-data";
+import type { ProjectId } from "@/lib/firm-data";
 import { formatDate, formatShortDate } from "@/lib/format";
 import type { TimelineInstalment, TimelineStage, TimelineView } from "@/lib/portal";
+import { requestAnchor, stageAnchor } from "@/lib/project-routes";
+import type { StageKey, StageRequests } from "@/lib/stage-requests";
 import { CheckIcon } from "./icons";
 import {
   addedLabel,
@@ -18,11 +24,26 @@ import {
   weekSpan,
 } from "./week-gantt";
 
-// The weekly plan stacked for a phone: one row per workflow stage with its weeks, the
-// instalment that opens it (a brick pill with its due week until the project reaches that
-// week, plain after), and its expected finish. What is
-// already finished folds into one line each (before construction, milestones done) and
-// opens on tap, so the list stays short.
+// Her stage list: one row per workflow stage with its weeks, the instalment that opens it (a
+// brick pill with its due week until the project reaches that week, plain after; phones only,
+// the week chart above shows them from 768 px), and its expected finish. A stage opens on tap:
+// the requests she raised inside it with where each stands (and a cost to approve), and
+// "Request a change" while the stage is not finished. The stage in hand starts open. What is
+// already finished folds into one line each (before construction, milestones done) and opens
+// on tap, so the list stays short. A link to "#stage-m5" or "#request-<id>" opens that stage.
+
+function subscribeHash(onChange: () => void) {
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
+}
+
+function readHash(): string {
+  try {
+    return decodeURIComponent(window.location.hash.slice(1));
+  } catch {
+    return "";
+  }
+}
 
 function when(iso: string): string {
   return iso.slice(0, 4) === TODAY.slice(0, 4) ? formatShortDate(iso) : formatDate(iso);
@@ -31,7 +52,7 @@ function when(iso: string): string {
 function Pins({ list }: { list: TimelineInstalment[] }) {
   if (list.length === 0) return null;
   return (
-    <span className="inline-flex items-center gap-2">
+    <span className="inline-flex items-center gap-2 md:hidden">
       {list.map((i) => {
         const short = i.n === 0 ? "Sign-up" : `Inst. ${i.n}`;
         return instalmentAhead(i) ? (
@@ -55,55 +76,118 @@ function Pins({ list }: { list: TimelineInstalment[] }) {
   );
 }
 
+/** Her requests in a stage, in one chip: a cost waiting on her first. */
+function RequestChip({ group }: { group: StageRequests | undefined }) {
+  if (!group || group.requests.length === 0) return null;
+  if (group.forViewer > 0) return <span className="glass-chip chip-waiting">Cost to approve</span>;
+  const n = group.requests.length;
+  return <span className="glass-chip">{`${n} ${n === 1 ? "request" : "requests"}`}</span>;
+}
+
+type Asking = {
+  projectId: ProjectId;
+  /** This tab may ask (the client herself). */
+  mayAsk: boolean;
+  /** The request a link named. */
+  focusId: string | null;
+};
+
 function Row({
   stage,
   pins,
   lockedFirst,
   added,
+  group,
+  open,
+  onToggle,
+  asking,
+  rowRef,
 }: {
   stage: TimelineStage;
   pins: TimelineInstalment[];
   lockedFirst: boolean;
   /** Days her changes add here, printed in brick. */
   added: number;
+  group: StageRequests | undefined;
+  open: boolean;
+  onToggle: () => void;
+  asking: Asking | null;
+  rowRef: (el: HTMLLIElement | null) => void;
 }) {
   const state = stage.state;
+  const canAsk = !!asking?.mayAsk && !!group?.canRequest;
+  const openable = !!asking && !!group && (group.requests.length > 0 || canAsk);
+  const panelId = `stage-panel-${stage.id}`;
+  const body = (
+    <>
+      <StageMark stage={stage} lockedFirst={lockedFirst} />
+      <span className="grid min-w-0">
+        <span
+          className={`line-clamp-2 text-15 leading-snug ${state === "upcoming" || state === "held" ? "text-ink-soft" : "text-ink"} ${
+            state === "current" ? "font-semibold" : ""
+          }`}
+        >
+          {stage.short}
+        </span>
+        <span className="lettering flex flex-wrap items-center gap-x-2.5 text-ink-soft">
+          <span>{weekSpan(stage)}</span>
+          <Pins list={pins} />
+        </span>
+      </span>
+      <span className="grid justify-items-end gap-0.5 text-right">
+        <span className="figure text-15 whitespace-nowrap text-ink">
+          <span className="sr-only">{stage.doneOn ? "Finished " : "Expected "}</span>
+          {when(stage.doneOn ?? stage.expectedEnd)}
+        </span>
+        {added > 0 && (
+          <span className="late-text text-13">
+            +{added}d<span className="sr-only"> from your changes</span>
+          </span>
+        )}
+        {lockedFirst && stage.milestone && <span className="text-13 text-ink-soft">After instalment {stage.milestone}</span>}
+        <RequestChip group={group} />
+      </span>
+    </>
+  );
+
   return (
-    <li className={`glass-row grid gap-2 px-3 py-2.5 ${state === "current" ? "bg-white/45" : ""}`}>
-      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
-        <StageMark stage={stage} lockedFirst={lockedFirst} />
-        <span className="grid min-w-0">
-          <span
-            className={`line-clamp-2 text-15 leading-snug ${state === "upcoming" || state === "held" ? "text-ink-soft" : "text-ink"} ${
-              state === "current" ? "font-semibold" : ""
-            }`}
+    <li
+      ref={rowRef}
+      id={stageAnchor(stage.id)}
+      className={`glass-row grid scroll-mt-24 gap-2 px-3 py-2.5 ${state === "current" ? "bg-white/45" : ""}`}
+    >
+      {openable ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={open ? panelId : undefined}
+          onClick={onToggle}
+          className="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 text-left"
+        >
+          {body}
+          <svg
+            viewBox="0 0 20 20"
+            className={`size-4 text-ink-soft transition-transform duration-150 ${open ? "rotate-180" : ""}`}
+            aria-hidden="true"
           >
-            {stage.short}
-          </span>
-          <span className="lettering flex flex-wrap items-center gap-x-2.5 text-ink-soft">
-            <span>{weekSpan(stage)}</span>
-            <Pins list={pins} />
-          </span>
-        </span>
-        <span className="grid justify-items-end text-right">
-          <span className="figure text-15 whitespace-nowrap text-ink">
-            <span className="sr-only">{stage.doneOn ? "Finished " : "Expected "}</span>
-            {when(stage.doneOn ?? stage.expectedEnd)}
-          </span>
-          {added > 0 && (
-            <span className="late-text text-13">
-              +{added}d<span className="sr-only"> from your changes</span>
-            </span>
-          )}
-          {lockedFirst && stage.milestone && <span className="text-13 text-ink-soft">After instalment {stage.milestone}</span>}
-        </span>
-      </div>
+            <path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+        </button>
+      ) : (
+        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">{body}</div>
+      )}
       {state === "current" && (
         <div className="flex items-center gap-2 pl-[34px]">
           <div className="wk-mini flex-1" aria-hidden="true">
             <span style={{ transform: `scaleX(${stage.percent / 100})` }} />
           </div>
           <span className="figure text-13 text-ink">{stage.percent}%</span>
+        </div>
+      )}
+      {openable && open && asking && group && (
+        <div id={panelId} className="grid gap-2 pt-1 sm:pl-[34px]">
+          <RequestRows requests={group.requests} label={`Your requests in ${stage.short}`} focusId={asking.focusId} />
+          {canAsk && <StageChangeAsk projectId={asking.projectId} stage={stage.id} stageName={stage.short} />}
         </div>
       )}
     </li>
@@ -114,16 +198,19 @@ function Folded({
   title,
   weeks,
   count,
+  startOpen,
   children,
 }: {
   title: string;
   weeks: string;
   count: number;
+  /** A link names a stage inside. */
+  startOpen: boolean;
   children: ReactNode;
 }) {
   return (
     <li>
-      <details>
+      <details open={startOpen || undefined}>
         <summary className="wk-summary glass-row grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 px-3 py-2.5">
           <span className="stage-dot" data-state="done" aria-hidden="true">
             <CheckIcon />
@@ -143,11 +230,41 @@ function Folded({
   );
 }
 
-export function TimelineList({ timeline }: { timeline: TimelineView }) {
+export function TimelineList({
+  timeline,
+  requests,
+  projectId,
+  mayAsk = false,
+}: {
+  timeline: TimelineView;
+  /** Her requests by stage (firm.requestsByStage): each stage then opens to them and to "Request a change". */
+  requests?: StageRequests[];
+  projectId?: ProjectId;
+  /** This tab may ask for a change: the client herself, not a staff login looking at her pages. */
+  mayAsk?: boolean;
+}) {
   const { stages, instalments } = timeline;
+  const hash = useSyncExternalStore(subscribeHash, readHash, () => "");
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const rows = useRef(new Map<string, HTMLLIElement>());
+  const groupOf = (id: StageKey) => requests?.find((g) => g.stage === id);
+  // The stage and request a link names: "#stage-m5", or "#request-<id>" (its stage).
+  const focusStage =
+    stages.find((s) => stageAnchor(s.id) === hash)?.id ??
+    requests?.find((g) => g.requests.some((r) => requestAnchor(r.id) === hash))?.stage ??
+    null;
+  const focusId = requests?.flatMap((g) => g.requests).find((r) => requestAnchor(r.id) === hash)?.id ?? null;
+  const current = stages.find((s) => s.state === "current")?.id ?? null;
+  const asking: Asking | null = requests && projectId ? { projectId, mayAsk, focusId } : null;
+
+  useEffect(() => {
+    if (focusStage) rows.current.get(focusStage)?.scrollIntoView({ block: "start" });
+  }, [focusStage]);
+
   const pinsFor = (id: string) => instalments.filter((i) => instalmentOpens(i) === id);
   const firstLocked = stages.find((s) => s.locked && s.state !== "done")?.id ?? null;
   const anyAhead = instalments.some(instalmentAhead);
+  const isOpen = (id: StageKey) => toggled[id] ?? (id === focusStage || id === current);
   const row = (stage: TimelineStage) => (
     <Row
       key={stage.id}
@@ -155,6 +272,14 @@ export function TimelineList({ timeline }: { timeline: TimelineView }) {
       pins={pinsFor(stage.id)}
       lockedFirst={stage.id === firstLocked}
       added={addedLabel(stages, stages.indexOf(stage))}
+      group={groupOf(stage.id)}
+      open={isOpen(stage.id)}
+      onToggle={() => setToggled((t) => ({ ...t, [stage.id]: !isOpen(stage.id) }))}
+      asking={asking}
+      rowRef={(el) => {
+        if (el) rows.current.set(stage.id, el);
+        else rows.current.delete(stage.id);
+      }}
     />
   );
 
@@ -167,23 +292,34 @@ export function TimelineList({ timeline }: { timeline: TimelineView }) {
   const builtRun = doneCount === -1 ? build.length : doneCount;
   const folded = builtRun >= 2 ? build.slice(0, builtRun) : [];
   const open = build.slice(folded.length);
+  const holds = (list: TimelineStage[]) => !!focusStage && list.some((s) => s.id === focusStage);
 
   return (
     <section className="glass-strong p-2" aria-labelledby="plan-list-title">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-3 pt-2 pb-2">
         <h2 id="plan-list-title" className="display text-22 text-ink">
-          Weekly plan
+          Stages
         </h2>
-        {anyAhead && (
-          <p className="flex items-center gap-1.5 text-13 text-ink-soft" aria-hidden="true">
-            <span className="wk-key" data-kind="due" />
-            Due ahead
-          </p>
-        )}
+        <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          {asking?.mayAsk && requests?.some((g) => g.canRequest) && (
+            <span className="text-13 text-ink-soft">Open a stage to ask for a change</span>
+          )}
+          {anyAhead && (
+            <span className="flex items-center gap-1.5 text-13 text-ink-soft md:hidden" aria-hidden="true">
+              <span className="wk-key" data-kind="due" />
+              Due ahead
+            </span>
+          )}
+        </span>
       </div>
       <ol className="grid gap-0.5">
         {preDone ? (
-          <Folded title="Before construction" weeks={`P1–P${pre[pre.length - 1]?.toWeek ?? 8}`} count={pre.length}>
+          <Folded
+            title="Before construction"
+            weeks={`P1–P${pre[pre.length - 1]?.toWeek ?? 8}`}
+            count={pre.length}
+            startOpen={holds(pre)}
+          >
             {pre.map(row)}
           </Folded>
         ) : (
@@ -194,6 +330,7 @@ export function TimelineList({ timeline }: { timeline: TimelineView }) {
             title={`Milestones 1–${folded.length}`}
             weeks={`W${folded[0].fromWeek}–${folded[folded.length - 1].toWeek}`}
             count={folded.length}
+            startOpen={holds(folded)}
           >
             {folded.map(row)}
           </Folded>

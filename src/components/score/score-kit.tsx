@@ -6,22 +6,35 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { StatusChip } from "@/components/register/status-chip";
-import { useFirm } from "@/lib/demo-store";
-import { DRAWING_HREF } from "@/lib/drawing-schedule";
+import { useFirm, useSeesArchitectScores, useStoreReady } from "@/lib/demo-store";
+import { DRAWING_HREF, dayWords } from "@/lib/drawing-schedule";
 import type { ArchitectScore, DrawingFlagView, DrawingView } from "@/lib/drawings";
 import type { PersonId } from "@/lib/firm-data";
 import { datePart, daysBetween, formatShortDate } from "@/lib/format";
 import type { Tone } from "@/lib/portal";
 
-// An architect's drawing score and what it is made of: speed (drawings uploaded by their
-// target, and how late the late ones were) and accuracy (flags from site, errors the Head
+// An architect's drawing score and what it is made of: speed (drawings uploaded within their
+// timeline, and how late the late ones were) and accuracy (flags from site, errors the Head
 // Architect accepted, and how fast they were corrected). The figures come from
 // firm.architectScore (lib/drawings.ts); these parts only draw them, the same on the team
-// page, the architect's own page and the admin's appraisal.
+// page, the architect's own page and the admin's appraisal. Only senior architects and the
+// admin see a score (useSeesArchitectScores); a junior architect sees due dates and delays
+// instead (TimingCard, DrawingTimes), which never read the score.
 
-/** The architect's own page: their score, its parts and the drawings behind it. */
+/** The architect's own page: their score, its parts and the drawings behind it (due dates and delays for a junior). */
 export function scoreHref(person: PersonId): string {
   return `/staff/architect/team/${person}`;
+}
+
+/**
+ * Whether this tab shows architect scores, viewed as `viewer`: senior architects and the admin,
+ * never a junior architect signed in. Never in the server's copy either: it is drawn before the
+ * tab's session is known (as the default viewer), so a score there could reach a junior's page.
+ */
+export function useShowsScores(viewer: PersonId): boolean {
+  const ready = useStoreReady();
+  const sees = useSeesArchitectScores(viewer);
+  return ready && sees;
 }
 
 const FILL: Record<Tone, string> = {
@@ -109,8 +122,8 @@ function partTone(value: number, max: number): Tone {
   return share >= 0.8 ? "done" : share >= 0.6 ? "waiting" : "late";
 }
 
-/** "2.5 d", "–". */
-export function dayWords(days: number | null): string {
+/** "2.5 d", "–": an average, where the label already says days. */
+export function shortDays(days: number | null): string {
   if (days === null) return "–";
   return `${Number.isInteger(days) ? days : days.toFixed(1)} d`;
 }
@@ -127,12 +140,12 @@ export function ScoreParts({ score }: { score: ArchitectScore }) {
         />
         <Fact label="Share" value={score.onTimePercent === null ? "–" : `${score.onTimePercent}%`} />
         <Fact label="Late" value={score.late} late={score.late > 0} />
-        <Fact label="Avg days late" value={score.late === 0 ? "–" : dayWords(score.avgDaysLate)} late={score.avgDaysLate >= 3} />
+        <Fact label="Avg days late" value={score.late === 0 ? "–" : shortDays(score.avgDaysLate)} late={score.avgDaysLate >= 3} />
       </Part>
       <Part label="Accuracy" value={score.accuracy} max={40} tone={partTone(score.accuracy, 40)}>
         <Fact label="Flags from site" value={score.escalations} late={score.escalations > 0} />
         <Fact label="Errors accepted" value={score.errors} late={score.errors > 0} />
-        <Fact label="Corrections" value={score.rectifications === 0 ? "–" : `${score.rectifications} · ${dayWords(score.avgRectifyDays)}`} />
+        <Fact label="Corrections" value={score.rectifications === 0 ? "–" : `${score.rectifications} · ${shortDays(score.avgRectifyDays)}`} />
         <Fact label="Slow corrections" value={score.slowRectifications} late={score.slowRectifications > 0} />
       </Part>
     </div>
@@ -145,7 +158,7 @@ export function ScoreFormula() {
     <details className="group px-1">
       <summary className="inline-flex min-h-11 cursor-pointer list-none items-center text-15 text-ink-soft hover:text-ink">How it is scored</summary>
       <ul className="grid gap-1 pb-2 text-13 text-ink-soft">
-        <li>Speed, 60: on time share × 40, plus 20 less a point for each 0.7 day late on average.</li>
+        <li>Speed, 60: share uploaded within the timeline × 40, plus 20 less a point for each 0.7 day late on average.</li>
         <li>Accuracy, 40: less 2 for each flag from site (not those closed as no error), 6 for each error accepted, 2 for each correction slower than 3 days.</li>
       </ul>
     </details>
@@ -178,22 +191,28 @@ export function ScoreCard({ person, title = "Drawing score", aside }: { person: 
 
 // ---- The drawings behind it ----
 
-/** Days late on first upload, or still not uploaded past its target. 0 when on time. */
+/** Days late against its timeline: the first upload after its due date, or still not uploaded past it. 0 when on time. */
 export function lateOf(d: DrawingView): number {
-  if (d.firstUploadedAt) return Math.max(0, daysBetween(d.target, datePart(d.firstUploadedAt)));
-  return d.daysToTarget < 0 ? d.daysLate : 0;
+  if (d.firstUploadedAt) return Math.max(0, d.uploadDaysLate ?? 0);
+  return d.overdue ? d.daysLate : 0;
 }
 
-/** The drawings that count on the score, newest first. */
+/** The day a drawing counts from: its first upload, else its due date. */
+function countedOn(d: DrawingView): string {
+  return d.firstUploadedAt ? datePart(d.firstUploadedAt) : (d.dueOn ?? d.target);
+}
+
+/** The drawings that count (uploaded, or not uploaded past their due date), newest first. */
 export function countedDrawings(drawings: DrawingView[]): DrawingView[] {
-  const when = (d: DrawingView) => (d.firstUploadedAt ? datePart(d.firstUploadedAt) : d.target);
-  return drawings.filter((d) => d.firstUploadedAt || d.daysToTarget < 0).sort((a, b) => when(b).localeCompare(when(a)) || a.sheet.localeCompare(b.sheet));
+  return drawings
+    .filter((d) => d.firstUploadedAt || d.overdue)
+    .sort((a, b) => countedOn(b).localeCompare(countedOn(a)) || a.sheet.localeCompare(b.sheet));
 }
 
 function DrawingChip({ d }: { d: DrawingView }) {
   const late = lateOf(d);
-  if (!d.firstUploadedAt) return <StatusChip tone="late">{`Not uploaded · ${late} d`}</StatusChip>;
-  if (late > 0) return <StatusChip tone="late">{`${late} d late`}</StatusChip>;
+  if (!d.firstUploadedAt) return <StatusChip tone="late">{`Not uploaded · ${dayWords(late)} late`}</StatusChip>;
+  if (late > 0) return <StatusChip tone="late">{`${dayWords(late)} late`}</StatusChip>;
   return <StatusChip tone="done">On time</StatusChip>;
 }
 
@@ -208,7 +227,7 @@ export function ScoreDrawings({ person, limit = 8, links = true }: { person: Per
     <div className="grid gap-2">
       <ul className="grid gap-1">
         {shown.map((d) => {
-          const sub = `${d.projectName} · ${d.firstUploadedAt ? `Uploaded ${formatShortDate(datePart(d.firstUploadedAt))}` : `Due ${formatShortDate(d.target)}`}`;
+          const sub = `${d.projectName} · ${d.timelineWords} · ${d.firstUploadedAt ? `uploaded ${formatShortDate(datePart(d.firstUploadedAt))}` : `due ${formatShortDate(d.dueOn ?? d.target)}`}`;
           const flags = d.flags.filter((f) => f.architect === person);
           const body = (
             <>
@@ -255,7 +274,7 @@ export function ScoreDrawings({ person, limit = 8, links = true }: { person: Per
 function flagSub(f: DrawingFlagView): string {
   const parts = [f.projectName, `Flagged by ${f.byName.split(" ")[0]} ${formatShortDate(datePart(f.at))}`];
   if (f.answer?.answer === "accept" && f.rectifiedAt) {
-    parts.push(`Corrected in ${Math.max(0, daysBetween(datePart(f.answer.at), datePart(f.rectifiedAt)))} d`);
+    parts.push(`Corrected in ${dayWords(Math.max(0, daysBetween(datePart(f.answer.at), datePart(f.rectifiedAt))))}`);
   }
   return parts.join(" · ");
 }
@@ -338,9 +357,136 @@ export function ScoreFigures({ person }: { person: PersonId }) {
       {tile(
         "Corrections",
         s.rectifications,
-        s.rectifications > 0 ? `${dayWords(s.avgRectifyDays)} avg · ${s.slowRectifications} slow` : undefined,
+        s.rectifications > 0 ? `${shortDays(s.avgRectifyDays)} avg · ${s.slowRectifications} slow` : undefined,
         s.slowRectifications > 0,
       )}
     </dl>
+  );
+}
+
+// ---- Due dates and delays, with no score (junior architects) ----
+
+export type DrawingTiming = {
+  /** Not uploaded, or being corrected. */
+  open: number;
+  /** Not uploaded past the due date. */
+  lateNow: number;
+  /** Started, due within the week. */
+  dueSoon: number;
+  /** Uploaded, or late now. */
+  counted: number;
+  onTime: number;
+  late: number;
+  /** Over the late ones; 0 with none. */
+  avgDaysLate: number;
+};
+
+/** An architect's due dates and delays from their drawings alone: never the score. */
+export function timingOf(drawings: DrawingView[]): DrawingTiming {
+  const counted = countedDrawings(drawings);
+  const lates = counted.map(lateOf).filter((n) => n > 0);
+  return {
+    open: drawings.filter((d) => d.state === "pending" || d.correcting).length,
+    lateNow: drawings.filter((d) => d.overdue).length,
+    dueSoon: drawings.filter((d) => d.dueSoon).length,
+    counted: counted.length,
+    onTime: counted.length - lates.length,
+    late: lates.length,
+    avgDaysLate: lates.length === 0 ? 0 : Math.round((lates.reduce((n, x) => n + x, 0) / lates.length) * 10) / 10,
+  };
+}
+
+/** Due dates and delays as four tiles: late now, due this week, on time, and how late on average. */
+export function TimingCard({ person, title = "Due dates and delays", aside }: { person: PersonId; title?: string; aside?: ReactNode }) {
+  const firm = useFirm();
+  const t = timingOf(firm.drawingsBy(person));
+  const tile = (label: string, value: ReactNode, late = false) => (
+    <div className="glass-inner grid min-w-0 content-start gap-0.5 px-3 py-2.5">
+      <dt className="lettering truncate text-ink-soft">{label}</dt>
+      <dd className={`figure text-22 ${late ? "late-text" : "text-ink"}`}>{value}</dd>
+    </div>
+  );
+  return (
+    <section aria-label={title} className="glass-strong grid gap-3 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="lettering text-ink-soft">{title}</p>
+        {aside}
+      </div>
+      <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        {tile("Late now", t.lateNow, t.lateNow > 0)}
+        {tile("Due this week", t.dueSoon)}
+        {tile("On time", t.counted === 0 ? "–" : `${t.onTime} of ${t.counted}`)}
+        {tile("Days late, avg", t.late === 0 ? "–" : shortDays(t.avgDaysLate), t.avgDaysLate >= 3)}
+      </dl>
+    </section>
+  );
+}
+
+/** Where one drawing stands for its architect: days late, due in N days, not started, or on time. */
+function timeChip(d: DrawingView): { tone: Tone; words: string } {
+  if (d.correcting) return { tone: "late", words: "Being corrected" };
+  if (d.state === "pending") {
+    if (d.overdue) return { tone: "late", words: `${dayWords(d.daysLate)} late` };
+    if (d.clock === "waiting") return { tone: "locked", words: "Not started" };
+    return { tone: d.dueSoon ? "waiting" : "locked", words: d.dueWords || d.clockWords };
+  }
+  const late = lateOf(d);
+  return late > 0 ? { tone: "late", words: `${dayWords(late)} late` } : { tone: "done", words: "On time" };
+}
+
+/** Open first (late, then by due date, then not started), then uploaded, newest first. */
+function timeOrder(drawings: DrawingView[]): DrawingView[] {
+  const rank = (d: DrawingView) => (d.correcting ? 0 : d.overdue ? 1 : d.state === "pending" && d.clock !== "waiting" ? 2 : d.state === "pending" ? 3 : 4);
+  return [...drawings].sort((a, b) => {
+    const r = rank(a) - rank(b);
+    if (r !== 0) return r;
+    if (rank(a) === 4) return countedOn(b).localeCompare(countedOn(a)) || a.sheet.localeCompare(b.sheet);
+    if (rank(a) === 1) return b.daysLate - a.daysLate;
+    return a.expectedDueOn.localeCompare(b.expectedDueOn) || a.sheet.localeCompare(b.sheet);
+  });
+}
+
+/** An architect's drawings with their timeline, due date and delay: no score. */
+export function DrawingTimes({ person, limit = 8 }: { person: PersonId; limit?: number }) {
+  const firm = useFirm();
+  const [all, setAll] = useState(false);
+  const rows = timeOrder(firm.drawingsBy(person));
+  const shown = all ? rows : rows.slice(0, limit);
+  if (rows.length === 0) return <p className="px-1 py-3 text-15 text-ink-soft">No drawings yet</p>;
+  return (
+    <div className="grid gap-2">
+      <ul className="grid gap-1">
+        {shown.map((d) => {
+          const chip = timeChip(d);
+          const when = d.firstUploadedAt
+            ? `uploaded ${formatShortDate(datePart(d.firstUploadedAt))}`
+            : d.dueOn
+              ? `due ${formatShortDate(d.dueOn)}`
+              : `after stage ${d.afterStage ?? d.stage - 1}`;
+          return (
+            <li key={d.id}>
+              <Link
+                href={DRAWING_HREF.drawing(d.projectId, d.id)}
+                className="glass-row flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 hover:bg-white/60 sm:flex-nowrap"
+              >
+                <span className="glass-chip figure w-16 shrink-0 justify-center">{d.sheet}</span>
+                <span className="grid min-w-44 flex-1 sm:min-w-0">
+                  <span className="truncate text-15 text-ink">{d.title}</span>
+                  <span className="truncate text-13 text-ink-soft">{`${d.projectName} · ${d.timelineWords} · ${when}`}</span>
+                </span>
+                <StatusChip tone={chip.tone} className="ml-auto shrink-0">
+                  {chip.words}
+                </StatusChip>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+      {rows.length > limit && (
+        <button type="button" className="btn btn-glass min-h-11 justify-self-start px-4 text-15" onClick={() => setAll((v) => !v)}>
+          {all ? "Show fewer" : `Show all ${rows.length}`}
+        </button>
+      )}
+    </div>
   );
 }

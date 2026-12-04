@@ -3,7 +3,7 @@
  */
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { dayWords } from "@/components/admin/admin-data";
 import { Count, Empty, Icon, Meter, Panel } from "@/components/admin/glass-kit";
 import { Chip, ChipGroup, field } from "@/components/register/chips";
@@ -16,12 +16,14 @@ import { TODAY } from "@/lib/demo-data";
 import { getDemoSnapshot, useDemo, useFirm, useProjection } from "@/lib/demo-store";
 import type { CreditAddition, FirmEvent, Pool, ProjectId } from "@/lib/firm-data";
 import { formatStampShort, hours, inr } from "@/lib/format";
-import { ClientRequests } from "./requests";
+import { projectTitle } from "@/lib/project-label";
+import { HOURS_ANCHOR } from "@/lib/project-routes";
+import { useLocationHash } from "./stage-requests";
 
-// The client's requests on this project (more hours, design changes), answered by the Project
-// Head with the fee worked out on approval; then the two pools as cards with a meter, the
-// sessions logged against them, and hours bought. Only the admin changes a pool (with a
-// reason, kept in the log) or adds hours the client paid for offline.
+// The advisory hours on the Stages tab, below the stages (it was the Requests tab; the client's
+// requests now sit inside their stage): the two pools as compact tiles with a meter, then the
+// sessions logged against them and the hours bought, each folded. Only the admin changes a pool
+// (with a reason, kept in the log) or adds hours the client paid for offline.
 
 const POOL_NAME = { before: "Before construction", during: "During construction" } as const;
 
@@ -33,15 +35,15 @@ export function ProjectHours({ projectId }: { projectId: ProjectId }) {
   const projection = useProjection();
   const role = useStaffRole();
   const [form, setForm] = useState<Form>(null);
+  const hash = useLocationHash();
+  const box = useRef<HTMLDivElement>(null);
+  // A link to "#hours" (the pools that were on the Requests tab): drawn after the stages, so brought into view here.
+  useEffect(() => {
+    if (hash === HOURS_ANCHOR) box.current?.scrollIntoView({ block: "start" });
+  }, [hash]);
   const p = firm.project(projectId);
   const credit = firm.credits.find((c) => c.projectId === projectId);
-  // BD sees only what was escalated to them; routine hour and design requests are the head's.
-  const bd = role === "bd";
-  const requests = firm.requestsFor(projectId).filter((r) => !bd || r.escalation);
-  const requestsTitle = bd ? "Escalations" : "Requests";
-  const noRequests = bd ? "No escalations" : "No requests";
-  if (!p || p.phase === "draft") return null;
-  if (!credit) return <ClientRequests title={requestsTitle} requests={requests} empty={noRequests} />;
+  if (!p || p.phase === "draft" || !credit) return null;
 
   const sessions =
     projectId === "iyer"
@@ -71,136 +73,157 @@ export function ProjectHours({ projectId }: { projectId: ProjectId }) {
   const openForm = (next: Form) => setForm((f) => (f === next ? null : next));
 
   return (
-    <div className="grid gap-5">
-      <ClientRequests id="requests" title={requestsTitle} requests={requests} empty={noRequests} />
+    <div ref={box} id={HOURS_ANCHOR} className="scroll-mt-28">
+      <Panel title="Advisory hours" aside={nothingBought ? <span className="glass-chip">No hours bought</span> : undefined}>
+        <div className="grid gap-3">
+          <div className="grid gap-2 sm:grid-cols-2">
+            {(["before", "during"] as const).map((pool) => (
+              <PoolTile
+                key={pool}
+                name={POOL_NAME[pool]}
+                pool={credit[pool]}
+                added={addedTo(pool)}
+                current={credit.current === pool}
+              />
+            ))}
+          </div>
 
-      <section aria-label="The pools" className="grid gap-3 sm:grid-cols-2">
-        {(["before", "during"] as const).map((pool) => (
-          <PoolCard
-            key={pool}
-            name={POOL_NAME[pool]}
-            pool={credit[pool]}
-            added={addedTo(pool)}
-            current={credit.current === pool}
-          />
-        ))}
-      </section>
-
-      {(admin || last) && (
-        <div className="flex flex-wrap items-center gap-3">
-          {admin && (
-            <>
-              <button
-                type="button"
-                className={`btn min-h-12 gap-2 ${form === "add" ? "btn-glass" : "btn-primary"}`}
-                aria-expanded={form === "add"}
-                onClick={() => openForm("add")}
-              >
-                <Icon name="plus" />
-                Add hours
-              </button>
-              <button
-                type="button"
-                className="btn btn-glass min-h-12"
-                aria-expanded={form === "change"}
-                onClick={() => openForm("change")}
-              >
-                Change a pool
-              </button>
-            </>
-          )}
-          {last && (
-            <span className="glass-chip">
-              {POOL_NAME[last.pool]}: {hours(last.from)} → {hours(last.to)} · {formatStampShort(last.at)}
-            </span>
-          )}
-        </div>
-      )}
-
-      {admin && form === "add" && (
-        <AddBoughtHours
-          projectId={projectId}
-          projectName={p.name}
-          current={credit.current}
-          rate={firm.feeRule.ratePerHour}
-          onDone={() => setForm(null)}
-        />
-      )}
-      {admin && form === "change" && (
-        <ChangeHours projectId={projectId} before={credit.before} during={credit.during} onDone={() => setForm(null)} />
-      )}
-
-      <div className={`grid items-start gap-5 ${nothingBought ? "" : "lg:grid-cols-2"}`}>
-        <Panel
-          title="Sessions"
-          aside={
-            <span className="flex flex-wrap items-center gap-2">
-              {nothingBought && <span className="glass-chip">No hours bought</span>}
-              <Count n={sessions.length} />
-            </span>
-          }
-          strong
-        >
-          {sessions.length === 0 && earlierHours <= 0 ? (
-            <Empty>No hours used yet.</Empty>
-          ) : (
-            <ul className="grid gap-1">
-              {sessions.map((s) => (
-                <li key={s.id} className="glass-row flex items-center justify-between gap-4 px-3 py-2.5">
-                  <span className="grid min-w-0">
-                    <span className="truncate text-15 font-semibold">{s.topic}</span>
-                    <span className="truncate text-13 text-ink-soft">
-                      {dayWords(s.date)} · {s.with}
-                    </span>
-                  </span>
-                  <span className="figure whitespace-nowrap text-15">{hours(s.hours)}</span>
-                </li>
-              ))}
-              {earlierHours > 0 && (
-                <li className="glass-row flex items-center justify-between gap-4 px-3 py-2.5">
-                  <span className="grid min-w-0">
-                    <span className="text-15 font-semibold">Earlier sessions</span>
-                    <span className="text-13 text-ink-soft">Before the portal</span>
-                  </span>
-                  <span className="figure whitespace-nowrap text-15">{hours(earlierHours)}</span>
-                </li>
+          {(admin || last) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {admin && (
+                <>
+                  <button
+                    type="button"
+                    className={`btn min-h-11 gap-2 px-4 text-15 ${form === "add" ? "btn-glass" : "btn-primary"}`}
+                    aria-expanded={form === "add"}
+                    onClick={() => openForm("add")}
+                  >
+                    <Icon name="plus" />
+                    Add hours
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-glass min-h-11 px-4 text-15"
+                    aria-expanded={form === "change"}
+                    onClick={() => openForm("change")}
+                  >
+                    Change a pool
+                  </button>
+                </>
               )}
-            </ul>
+              {last && (
+                <span className="glass-chip">
+                  {POOL_NAME[last.pool]}: {hours(last.from)} → {hours(last.to)} · {formatStampShort(last.at)}
+                </span>
+              )}
+            </div>
           )}
-        </Panel>
 
-        {!nothingBought && (
-          <Panel title="Bought" aside={<Count n={credit.added.length} />}>
-            <ul className="grid gap-1">
-              {credit.added.map((a) => (
-                <li key={a.id} className="glass-row flex items-center justify-between gap-4 px-3 py-2.5">
-                  <span className="grid min-w-0">
-                    <span className="text-15 font-semibold">+{hours(a.hours)}</span>
-                    <span className="text-13 text-ink-soft">
-                      {POOL_NAME[a.pool]} · {dayWords(a.receivedOn)} · {a.reference}
-                    </span>
-                  </span>
-                  <span className="figure whitespace-nowrap text-15">{inr(a.amount)}</span>
-                </li>
-              ))}
-            </ul>
-          </Panel>
-        )}
-      </div>
+          {admin && form === "add" && (
+            <AddBoughtHours
+              projectId={projectId}
+              projectName={projectTitle(p, role)}
+              current={credit.current}
+              rate={firm.feeRule.ratePerHour}
+              onDone={() => setForm(null)}
+            />
+          )}
+          {admin && form === "change" && (
+            <ChangeHours projectId={projectId} before={credit.before} during={credit.during} onDone={() => setForm(null)} />
+          )}
+
+          <div className={`grid items-start gap-2 ${nothingBought ? "" : "lg:grid-cols-2"}`}>
+            <Fold title="Sessions" count={sessions.length + (earlierHours > 0 ? 1 : 0)}>
+              {sessions.length === 0 && earlierHours <= 0 ? (
+                <Empty>No hours used yet.</Empty>
+              ) : (
+                <ul className="grid gap-1">
+                  {sessions.map((s) => (
+                    <li key={s.id} className="glass-row flex items-center justify-between gap-4 px-3 py-2">
+                      <span className="grid min-w-0">
+                        <span className="truncate text-15 font-semibold">{s.topic}</span>
+                        <span className="truncate text-13 text-ink-soft">
+                          {dayWords(s.date)} · {s.with}
+                        </span>
+                      </span>
+                      <span className="figure whitespace-nowrap text-15">{hours(s.hours)}</span>
+                    </li>
+                  ))}
+                  {earlierHours > 0 && (
+                    <li className="glass-row flex items-center justify-between gap-4 px-3 py-2">
+                      <span className="grid min-w-0">
+                        <span className="text-15 font-semibold">Earlier sessions</span>
+                        <span className="text-13 text-ink-soft">Before the portal</span>
+                      </span>
+                      <span className="figure whitespace-nowrap text-15">{hours(earlierHours)}</span>
+                    </li>
+                  )}
+                </ul>
+              )}
+            </Fold>
+
+            {!nothingBought && (
+              <Fold title="Bought" count={credit.added.length}>
+                <ul className="grid gap-1">
+                  {credit.added.map((a) => (
+                    <li key={a.id} className="glass-row flex items-center justify-between gap-4 px-3 py-2">
+                      <span className="grid min-w-0">
+                        <span className="text-15 font-semibold">+{hours(a.hours)}</span>
+                        <span className="text-13 text-ink-soft">
+                          {POOL_NAME[a.pool]} · {dayWords(a.receivedOn)} · {a.reference}
+                        </span>
+                      </span>
+                      <span className="figure whitespace-nowrap text-15">{inr(a.amount)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Fold>
+            )}
+          </div>
+        </div>
+      </Panel>
     </div>
   );
 }
 
-function PoolCard({ name, pool, added, current }: { name: string; pool: Pool; added: number; current: boolean }) {
+/** A list folded under its name and count; opens on tap. */
+function Fold({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+  return (
+    <details className="group glass-inner">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-3 py-1.5 [&::-webkit-details-marker]:hidden">
+        <span className="flex items-center gap-2 text-15 font-semibold">
+          {title}
+          <Count n={count} />
+        </span>
+        <svg
+          viewBox="0 0 20 20"
+          className="size-4 text-ink-soft transition-transform duration-150 group-open:rotate-180"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.6}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d="M5 8l5 5 5-5" />
+        </svg>
+      </summary>
+      <div className="px-1.5 pb-1.5">{children}</div>
+    </details>
+  );
+}
+
+function PoolTile({ name, pool, added, current }: { name: string; pool: Pool; added: number; current: boolean }) {
   const left = pool.granted - pool.used;
   const over = left < 0;
   return (
-    <div className="glass grid content-start gap-3 p-4 sm:p-5">
+    <div className="glass-inner grid content-start gap-2 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-17 font-semibold">{name}</h2>
+        <h3 className="text-15 font-semibold">{name}</h3>
         {current && <StatusChip tone="progress">In use</StatusChip>}
       </div>
-      <p className={`figure text-32 leading-none ${over ? "font-semibold text-brick" : "text-ink"}`}>
+      <p className={`figure text-22 leading-none ${over ? "font-semibold text-brick" : "text-ink"}`}>
         {over ? `${hours(-left)} over` : `${hours(left)} left`}
       </p>
       <Meter value={pool.granted > 0 ? pool.used / pool.granted : 0} tone={over ? "late" : current ? "progress" : "done"} label={`${name}, used`} />

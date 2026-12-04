@@ -12,12 +12,14 @@ import { datePart, formatDate, formatStampShort, inr, inrDelta } from "@/lib/for
 import type { RevisedPricingView } from "@/lib/pricing";
 import type { Tone } from "@/lib/portal";
 import { PricingDecision, ScheduleDecision } from "./client-decisions";
-import { clientPricingOf, CompareTable, ScheduleTable, WhatChanged } from "./pricing-kit";
+import { clientPricingOf, ScheduleTable, WhatChanged } from "./pricing-kit";
 
 // Revised pricing for the client: after design, the signed rate stays and the final area and
-// the add-ons are priced on top. One page: the new value with GST first, what changed and old
-// against new, her decision, then the instalments as they will be and, once the pricing is
-// approved, the schedule to approve. Approving makes it the next addendum to her agreement.
+// the add-ons are priced on top. Their sum is the Net cost; her contract value stays as signed.
+// One page: the net cost with GST first, beside the contract value (or what it was, after an
+// earlier addendum) and the change, then what changed, her decision, then the instalments as
+// they will be and, once the pricing is approved, the schedule to approve. Approving makes it
+// the next addendum to her agreement. Each figure shows once.
 
 function clientState(view: RevisedPricingView): { tone: Tone; words: string } {
   if (view.state === "sent") return { tone: "waiting", words: "To approve" };
@@ -54,6 +56,11 @@ function PricingBody({ view }: { view: RevisedPricingView }) {
   const state = clientState(view);
   const head = firm.person(project?.team.head ?? "lakshmi");
   const approved = view.state === "approved";
+  // What the net cost moved from: the contract value as signed, or the net cost an earlier
+  // addendum left (then "Was", since the contract value is only ever the signed figure).
+  const fromSigned = view.previous.amount === view.contract.amount;
+  // The net cost after every addendum, when it is not this pricing's own (a later change).
+  const netNow = project && project.netCost.amount !== view.next.amount ? project.netCost.amount : null;
 
   return (
     <>
@@ -61,7 +68,7 @@ function PricingBody({ view }: { view: RevisedPricingView }) {
         <div className="grid gap-1">
           <p className="flex flex-wrap items-center gap-2">
             <span id="rp-new" className="lettering text-lime/75">
-              {approved ? "Contract value now" : "New contract value"}
+              Net cost
             </span>
             <StatusChip tone={state.tone}>{state.words}</StatusChip>
           </p>
@@ -76,12 +83,12 @@ function PricingBody({ view }: { view: RevisedPricingView }) {
         </div>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-1 md:text-right">
           <div>
-            <dt className="lettering text-lime/75">Change</dt>
-            <dd className="figure text-22">{inrDelta(view.difference.total)}</dd>
+            <dt className="lettering text-lime/75">{fromSigned ? "Contract value" : "Was"}</dt>
+            <dd className="figure text-22">{inr((fromSigned ? view.contract : view.previous).total)}</dd>
           </div>
           <div>
-            <dt className="lettering text-lime/75">Was</dt>
-            <dd className="figure text-22">{inr(view.previous.total)}</dd>
+            <dt className="lettering text-lime/75">Change</dt>
+            <dd className="figure text-22">{inrDelta(view.difference.total)}</dd>
           </div>
         </dl>
       </section>
@@ -92,9 +99,6 @@ function PricingBody({ view }: { view: RevisedPricingView }) {
             What changed
           </h2>
           <WhatChanged view={view} />
-          <div className="glass-inner p-3 sm:p-4">
-            <CompareTable previous={view.previous} next={view.next} />
-          </div>
         </section>
 
         <div className="grid min-w-0 gap-4 lg:gap-5">
@@ -131,16 +135,18 @@ function PricingBody({ view }: { view: RevisedPricingView }) {
                 {project.valueHistory.map((row, i) => (
                   <li key={`${row.label}-${i}`} className="flex items-baseline justify-between gap-3">
                     <span className="grid min-w-0">
-                      <span className="truncate text-15">{i === 0 ? "Signed" : row.label}</span>
+                      <span className="truncate text-15">{i === 0 ? "Contract value" : row.label}</span>
                       {row.at && <span className="text-13 text-ink-soft">{formatDate(datePart(row.at))}</span>}
                     </span>
                     <span className="figure text-15 whitespace-nowrap">{i === 0 ? inr(row.amount) : inrDelta(row.amount)}</span>
                   </li>
                 ))}
-                <li className="flex items-baseline justify-between gap-3 border-t border-ink/10 pt-1.5">
-                  <span className="text-15 font-semibold">Now, before GST</span>
-                  <span className="figure text-15 font-semibold whitespace-nowrap">{inr(project.contractValue)}</span>
-                </li>
+                {netNow !== null && (
+                  <li className="flex items-baseline justify-between gap-3 border-t border-ink/10 pt-1.5">
+                    <span className="text-15 font-semibold">Net cost, before GST</span>
+                    <span className="figure text-15 font-semibold whitespace-nowrap">{inr(netNow)}</span>
+                  </li>
+                )}
               </ul>
             </section>
           )}

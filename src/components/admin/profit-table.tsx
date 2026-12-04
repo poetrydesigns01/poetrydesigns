@@ -15,7 +15,7 @@ import { GlassTable, inrShort, StatCard, StatRow } from "./glass-kit";
 import { healthOf, portfolio } from "./portfolio";
 
 // The profit view: which projects lose money first, then the figures, all before GST:
-// contract value, work done, costs so far, margin so far, received, spent and cash. A loss
+// net cost, work done, costs so far, margin so far, received, spent and cash. A loss
 // or a cash shortfall is written in brick. Each project opens its Money tab.
 
 export function ProfitTable({ children }: { children?: ReactNode } = {}) {
@@ -31,7 +31,7 @@ export function ProfitTable({ children }: { children?: ReactNode } = {}) {
       <div className="mt-6 grid gap-5">
         {children}
         <StatRow cols={5} label="Before GST">
-          <StatCard label="Contract value" value={inrShort(sum.contract)} sub={`${rows.length} projects`} icon="file" />
+          <StatCard label="Net cost" value={inrShort(sum.contract)} sub={`${rows.length} projects`} icon="file" />
           <StatCard label="Work done" value={inrShort(sum.workDone)} icon="hammer" />
           <StatCard label="Costs so far" value={inrShort(sum.costs)} icon="truck" />
           <StatCard
@@ -74,7 +74,7 @@ export function ProfitTable({ children }: { children?: ReactNode } = {}) {
                   );
                 },
               },
-              { label: "Contract", align: "right", cell: (p) => <Fig>{inr(p.contractValue)}</Fig> },
+              { label: "Net cost", align: "right", cell: (p) => <Fig>{inr(p.contractValue)}</Fig> },
               {
                 label: "Work done",
                 align: "right",

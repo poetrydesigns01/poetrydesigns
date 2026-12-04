@@ -143,8 +143,8 @@ export function useChangeAnswer({
           type="button"
           className={`btn btn-glass size-11 min-h-11 p-0 ${change.trying ? "bg-rosewood text-lime hover:bg-rosewood" : ""}`}
           aria-pressed={change.trying}
-          aria-label={`Preview ${change.short} in the contract value`}
-          title="Preview in the contract value"
+          aria-label={`Preview ${change.short} in the net cost`}
+          title="Preview in the net cost"
           onClick={() => demo.setTrying(change.id, !change.trying)}
         >
           <EyeIcon />

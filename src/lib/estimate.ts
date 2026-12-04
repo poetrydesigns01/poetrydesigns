@@ -124,7 +124,11 @@ export function perimeterFromArea(plotArea: number): number {
 
 // ---- The contract value ----
 
-/** Built-up area × rate per sq ft is the contract value; add-ons go on top. Before GST and with GST. */
+/**
+ * Built-up area × rate per sq ft is the contract value of a new estimate; add-ons go on top.
+ * Before GST and with GST. On revised pricing the same sum is the Net cost (`netCostOf`): the
+ * signed contract stays as it is.
+ */
 export function contractValue(
   area: number,
   rate: number,
@@ -134,6 +138,9 @@ export function contractValue(
   const extra = addOns.reduce((sum, a) => sum + a.amount, 0);
   return { base, addOns: extra, ...priced(base + extra) };
 }
+
+/** Revised pricing's final figure, the Net cost: final built-up area × the signed rate + add-ons (contractValue's sum). */
+export const netCostOf = contractValue;
 
 /** Works out an estimate. Pure: the same input always gives the same figures. */
 export function estimate(input: EstimateInput): EstimateResult {

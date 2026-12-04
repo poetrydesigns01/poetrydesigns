@@ -4,6 +4,7 @@
 import { NPS_DESIGN, NPS_HANDOVER, seedDeskEvents, seedProspects, type DeskEventKind } from "./bd-data";
 import type { FirmEvent, LogEntry, PersonId, ProjectId } from "./firm-data";
 import { hours, inr } from "./format";
+import { stageWords } from "./stage-requests";
 
 // The record log's line for the BD and architect refinement events (bd-data.ts). Kept apart
 // so projection.ts only hands over its name helpers.
@@ -76,15 +77,18 @@ export function deskLogWords(
         action: `Signed up ${prospectName(event.prospectId)}, ${inr(event.signUp.amount)} received.`,
         detail: event.signUp.reference || undefined,
       };
-    case "client-request.raised":
+    case "client-request.raised": {
+      // The stage it was raised inside, when it names one: "in Milestone 5".
+      const where = event.request.stage ? ` in ${stageWords(event.request.stage).name}` : "";
       return {
         projectId: event.request.projectId,
         action:
           event.request.type === "hours"
-            ? `Asked for ${hours(event.request.hours ?? 0)} more of advisory time.`
-            : `Asked for a design change: ${event.request.title.toLowerCase()}.`,
+            ? `Asked for ${hours(event.request.hours ?? 0)} more of advisory time${where}.`
+            : `Asked for a change${where}: ${event.request.title.toLowerCase()}.`,
         detail: event.request.note || undefined,
       };
+    }
     case "client-request.approved":
       return {
         projectId: event.projectId,

@@ -6,10 +6,10 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { StatusChip } from "@/components/register/status-chip";
-import { scoreHref } from "@/components/score/score-kit";
+import { scoreHref, useShowsScores } from "@/components/score/score-kit";
 import { WaitChip } from "@/components/shared/wait-chip";
 import type { AttentionItem } from "@/lib/desk";
-import { DRAWING_HREF } from "@/lib/drawing-schedule";
+import { DRAWING_HREF, dayWords } from "@/lib/drawing-schedule";
 import type { DrawingWaitRow } from "@/lib/drawings";
 import { useFirm } from "@/lib/demo-store";
 import type { PersonId } from "@/lib/firm-data";
@@ -51,9 +51,9 @@ function attentionRow(item: AttentionItem) {
 }
 
 function drawingChip(r: DrawingWaitRow): ReactNode {
-  if (r.kind === "due") return <StatusChip tone="waiting">{`Due ${day(r.due)}`}</StatusChip>;
-  if (r.kind === "overdue") return <StatusChip tone="late">{`${r.drawing.daysLate} d late`}</StatusChip>;
-  return <StatusChip tone={r.tone}>{r.days === 0 ? "Today" : `${r.days} d`}</StatusChip>;
+  if (r.kind === "due") return <StatusChip tone="waiting">{r.drawing.dueWords || `Due ${day(r.due)}`}</StatusChip>;
+  if (r.kind === "overdue") return <StatusChip tone="late">{`${dayWords(r.drawing.daysLate)} late`}</StatusChip>;
+  return <StatusChip tone={r.tone}>{r.days === 0 ? "Today" : dayWords(r.days)}</StatusChip>;
 }
 
 function drawingRow(r: DrawingWaitRow, showWho: boolean) {
@@ -207,9 +207,10 @@ export function DrawingsByProject() {
   );
 }
 
-/** The team, one tile each: a green status or a flag with its reason, and the score. */
-export function TeamStatus() {
+/** The team, one tile each: a green status or a flag with its reason, and the score (only for whoever sees scores). */
+export function TeamStatus({ viewer }: { viewer: PersonId }) {
   const firm = useFirm();
+  const sees = useShowsScores(viewer);
   const team = firm.architectStatus;
   if (team.length === 0) return null;
   return (
@@ -226,8 +227,8 @@ export function TeamStatus() {
           return (
             <li key={a.personId} className="min-w-0">
               <Link
-                href={scoreHref(a.personId)}
-                className="glass grid h-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 p-3 hover:bg-white/60"
+                href={sees ? scoreHref(a.personId) : DRAWING_HREF.team}
+                className={`glass grid h-full items-center gap-3 p-3 hover:bg-white/60 ${sees ? "grid-cols-[auto_minmax(0,1fr)_auto]" : "grid-cols-[auto_minmax(0,1fr)]"}`}
               >
                 <span
                   aria-hidden
@@ -249,10 +250,12 @@ export function TeamStatus() {
                     {!green && a.reasons.length > 1 ? ` · +${a.reasons.length - 1}` : ""}
                   </span>
                 </span>
-                <span className="grid justify-items-end">
-                  <span className="lettering text-ink-soft">Score</span>
-                  <span className={`figure text-22 ${a.score.band === "low" ? "text-brick" : "text-ink"}`}>{a.score.score}</span>
-                </span>
+                {sees && (
+                  <span className="grid justify-items-end">
+                    <span className="lettering text-ink-soft">Score</span>
+                    <span className={`figure text-22 ${a.score.band === "low" ? "text-brick" : "text-ink"}`}>{a.score.score}</span>
+                  </span>
+                )}
               </Link>
             </li>
           );

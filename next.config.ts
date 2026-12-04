@@ -38,6 +38,12 @@ const nextConfig: NextConfig = {
       // Each client project stays separate: the cottage has no place on the residence's portal.
       { source: "/client/farm-cottage", destination: "/client", permanent: false },
       { source: "/client/farm-cottage/estimate", destination: "/client", permanent: false },
+      // Poetry's 4 Dec changes to the project record (src/lib/project-routes.ts): Programme is
+      // Stages, the client's requests sit inside each stage, revised pricing is on the Estimate
+      // tab. A link's #anchor is kept by the browser.
+      { source: "/staff/projects/:id/programme", destination: "/staff/projects/:id/stages", permanent: false },
+      { source: "/staff/projects/:id/hours", destination: "/staff/projects/:id/stages", permanent: false },
+      { source: "/staff/projects/:id/pricing", destination: "/staff/projects/:id/estimate", permanent: false },
     ];
   },
 };

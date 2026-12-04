@@ -20,13 +20,41 @@ import { TODAY } from "./demo-data";
 import type { DuplicateView } from "./desk";
 import { addOnAmount } from "./estimate";
 import { deriveFirm, projectOfDraft, type Firm } from "./firm";
-import { BLANK_DRAFT_IDS, BUSINESS_HEAD, isBusinessExecutive, people, type CategoryId, type DraftId, type Person, type PersonId, type ProjectId, type StaffRole } from "./firm-data";
+import {
+  BLANK_DRAFT_IDS,
+  BUSINESS_HEAD,
+  isBusinessExecutive,
+  isJuniorArchitect,
+  people,
+  type CategoryId,
+  type ChatImage,
+  type DraftId,
+  type Person,
+  type PersonId,
+  type PhotoKind,
+  type Post,
+  type ProjectId,
+  type StaffRole,
+} from "./firm-data";
 import { emailKey, phoneKey } from "./prospects";
 import { pricingIdOf, rackRateFields, type RackRateField, type RackRateId, type RevisedAddOnInput } from "./pricing-data";
 import { findLine, type SpecId, type SpecLineStatus } from "./spec-sheets";
 import type { DrawingFlagKind, DrawingTemplatePatch } from "./drawing-data";
-import { DISCIPLINES, DRAWING_STAGES, drawingStage, workIndex, type DrawingDiscipline } from "./drawing-schedule";
+import {
+  DISCIPLINES,
+  DRAWING_STAGES,
+  drawingStage,
+  fullBandDays,
+  PLOT_BAND_IDS,
+  validTimelineDays,
+  workIndex,
+  type BandDays,
+  type DrawingDiscipline,
+} from "./drawing-schedule";
 import { nextDrawingNumber } from "./drawings";
+import { stampNow } from "./clock";
+import { CHAT_IMAGES_PER_POST, chatImagesFit, chatRecordFits, validChatImage } from "./chat-images";
+import { isStageKey, type StageKey } from "./stage-requests";
 
 // The tab's demo state, its writers and the projection live in demo-core.tsx, which the
 // sign-in page imports on its own. This module adds the firm's registers, which only the
@@ -78,23 +106,61 @@ export function mayViewBdAs(session: DemoSession | null, person: PersonId): bool
 }
 
 /**
+ * Whether this tab may view the architect area as `person`. A junior architect signed in never
+ * views it as anyone else, so she never sees a senior's screens or architect scores; anyone
+ * else may (the demo's switch, "See it as" and the guide). `list` is the live people (the
+ * admin may change who is senior); the seed's when not given.
+ */
+export function mayViewArchitectAs(session: DemoSession | null, person: PersonId, list: Person[] = people): boolean {
+  const me = sessionPersonOf(session);
+  return !me || me === person || !isJuniorArchitect(list.find((p) => p.id === me));
+}
+
+/** Whether this tab may view a staff role as `person`: the business executive and junior architect guards above. */
+export function mayViewAs(session: DemoSession | null, role: StaffRole, person: PersonId, list: Person[] = people): boolean {
+  if (role === "bd") return mayViewBdAs(session, person);
+  if (role === "architect") return mayViewArchitectAs(session, person, list);
+  return true;
+}
+
+/**
+ * The person a staff role is viewed as in this tab: whoever was chosen for the role, unless the
+ * person signed in may not view it as them (a business executive or a junior architect is then
+ * always herself). Admin is always Shalini.
+ */
+export function staffViewerOf(role: StaffRole, viewers: DemoState["viewers"], session: DemoSession | null, list: Person[] = people): PersonId {
+  if (role === "admin") return "shalini";
+  const chosen: PersonId = role === "bd" ? bdViewerOf(viewers) : viewers[role];
+  return mayViewAs(session, role, chosen, list) ? chosen : (sessionPersonOf(session) ?? chosen);
+}
+
+/**
  * The person a staff role is being viewed as. BD is Rohan (the Business Head) or Kavya (a
- * business executive), whoever signed in or was chosen; admin is always Shalini.
+ * business executive), whoever signed in or was chosen; architects Vikram or Ananya, and
+ * always Ananya when she is the one signed in; admin is always Shalini.
  */
 export function useViewer(role: StaffRole): Person {
   const state = useDemoState();
   const firm = useFirm();
-  // A business executive signed in is always herself on the business screens.
-  const bd = bdViewerOf(state.viewers);
-  const id: PersonId =
-    role === "bd"
-      ? mayViewBdAs(state.session, bd)
-        ? bd
-        : (sessionPersonOf(state.session) ?? bd)
-      : role === "admin"
-        ? "shalini"
-        : state.viewers[role];
+  const id = staffViewerOf(role, state.viewers, state.session, firm.people);
   return firm.person(id) ?? people.find((p) => p.id === id) ?? people[0];
+}
+
+/**
+ * Whether this tab may see architect scores as `viewer` (the person the screen is viewed as):
+ * the viewer must be a senior architect or the admin, and so must whoever signed in. A junior
+ * architect signed in sees none, even on a page viewed as the admin.
+ */
+export function tabSeesArchitectScores(firm: Firm, session: DemoSession | null, viewer: PersonId): boolean {
+  const me = sessionPersonOf(session);
+  return firm.seesArchitectScores(viewer) && (!me || firm.seesArchitectScores(me));
+}
+
+/** tabSeesArchitectScores for this tab: pass the person the screen is viewed as. */
+export function useSeesArchitectScores(viewer: PersonId): boolean {
+  const state = useDemoState();
+  const firm = useFirm();
+  return tabSeesArchitectScores(firm, state.session, viewer);
 }
 
 // ---- BD and architect writers (bd-data.ts events) ----
@@ -127,6 +193,30 @@ function adminTab(f: Firm, by: PersonId): boolean {
   const me = sessionPersonOf(getDemoSnapshot().session);
   return f.person(by)?.role === "admin" && (!me || f.person(me)?.role === "admin");
 }
+
+/**
+ * The project's client, from a client's tab (or the guide, with no session): only clients raise
+ * requests. A staff login is refused even when it names the client, so no staff screen can
+ * raise one for her.
+ */
+function clientTab(f: Firm, projectId: ProjectId, by: PersonId): boolean {
+  const session = getDemoSnapshot().session;
+  if (!f.isClientOf(projectId, by)) return false;
+  if (!session) return true;
+  const me = sessionPersonOf(session);
+  return session.role === "client" && !!me && f.isClientOf(projectId, me);
+}
+
+/** What a client asks for inside a stage: more advisory hours, or a change (the default). */
+export type StageRequestInput = {
+  type?: ClientRequestType;
+  /** Hours asked for (type hours), in halves; at least half an hour. */
+  hours?: number;
+  /** A few words: "Skylight over the staircase". Required for a change; hours requests default to "5 more advisory hours". */
+  title?: string;
+  /** Details, optional. */
+  note?: string;
+};
 
 /** The writers: each checks the firm as it stands, records one event and says what happened. Handlers only. */
 function deskWriters(record: (event: NewEvent) => void) {
@@ -305,26 +395,61 @@ function deskWriters(record: (event: NewEvent) => void) {
       return true;
     },
 
-    /** The client asks for more advisory hours or a design change; it goes to the Project Head. */
-    raiseClientRequest: (
-      projectId: ProjectId,
-      type: ClientRequestType,
-      body: { hours?: number; title?: string; note?: string; askedBy?: string },
-      by: PersonId = "meera",
-    ): string => {
+    /**
+     * The client asks for a change (or more advisory hours) inside a stage; it goes to the
+     * Project Head. Only the project's client, from a client's tab, on a stage not finished; one
+     * hours request open at a time; a change needs a few words. Returns the request's id, or
+     * null when refused.
+     */
+    raiseChangeRequest: (projectId: ProjectId, stage: StageKey, input: StageRequestInput, by: PersonId = "meera"): string | null => {
+      const f = firm();
+      const type: ClientRequestType = input.type ?? "design-change";
+      if (!isStageKey(stage) || !clientTab(f, projectId, by) || !f.canRaiseRequest(projectId, by, stage)) return null;
+      const title = input.title?.trim() ?? "";
+      let hours: number | undefined;
+      if (type === "hours") {
+        hours = Math.round((input.hours ?? 0) * 2) / 2;
+        if (!(hours >= 0.5) || hours > 100) return null;
+        if (f.requestsFor(projectId).some((r) => r.type === "hours" && r.open)) return null;
+      } else if (title.length < 2) return null;
       const id = `req-${projectId}-e${getDemoSnapshot().events.length + 1}`;
-      const hours = type === "hours" ? Math.max(0.5, body.hours ?? 1) : body.hours;
       record({
         kind: "client-request.raised",
         request: {
           id,
           projectId,
+          stage,
           type,
           hours,
-          title: body.title?.trim() || (type === "hours" ? `${hours} more advisory hours` : "Design change"),
-          note: body.note?.trim() || undefined,
-          askedBy: body.askedBy,
+          title: (title || `${hours} more advisory hours`).slice(0, 120),
+          note: input.note?.trim().slice(0, 600) || undefined,
         },
+        by,
+      });
+      return id;
+    },
+    /**
+     * Older client screens (Your hours, Changes): the same as raiseChangeRequest, inside the
+     * stage the client names or the stage in hand. `askedBy` is no longer taken: staff never log
+     * a request for a client. Returns the id, or null when refused.
+     */
+    raiseClientRequest: (
+      projectId: ProjectId,
+      type: ClientRequestType,
+      body: { hours?: number; title?: string; note?: string; stage?: StageKey },
+      by: PersonId = "meera",
+    ): string | null => {
+      const f = firm();
+      const stage = body.stage ?? f.requestStageNow(projectId);
+      if (!isStageKey(stage) || !clientTab(f, projectId, by) || !f.canRaiseRequest(projectId, by, stage)) return null;
+      const hours = type === "hours" ? Math.max(0.5, Math.round((body.hours ?? 1) * 2) / 2) : undefined;
+      if (type === "hours" && f.requestsFor(projectId).some((r) => r.type === "hours" && r.open)) return null;
+      const title = body.title?.trim() || (type === "hours" ? `${hours} more advisory hours` : "");
+      if (title.length < 2) return null;
+      const id = `req-${projectId}-e${getDemoSnapshot().events.length + 1}`;
+      record({
+        kind: "client-request.raised",
+        request: { id, projectId, stage, type, hours, title: title.slice(0, 120), note: body.note?.trim().slice(0, 600) || undefined },
         by,
       });
       return id;
@@ -682,6 +807,87 @@ function pricingWriters(record: (event: NewEvent) => void) {
 
 export type PricingWriters = ReturnType<typeof pricingWriters>;
 
+// ---- Portal writers: the project's chat (firm-data.ts post.added) ----
+
+/** What a chat post holds: words, drawn site photos, and photos from the device (made small with prepareChatImage). */
+export type ChatPostInput = {
+  text?: string;
+  /** The drawn site photos (the site's sample kinds). */
+  photos?: PhotoKind[];
+  /** Photos from the device, kept with the post so both sides see them (chat-images.ts). */
+  images?: ChatImage[];
+  /** Older posts kept a picked photo by its file name only; still accepted. */
+  files?: string[];
+  storey?: Post["storey"];
+};
+
+export type ChatPostResult =
+  | { ok: true; id: string }
+  | { ok: false; reason: "empty" | "not-on-project" | "too-many" | "bad-image" | "full" };
+
+/** The words for a refused post, for the composer. */
+export const CHAT_POST_ERROR_WORDS: Record<Exclude<ChatPostResult, { ok: true }>["reason"], string> = {
+  empty: "Write a message or add a photo",
+  "not-on-project": "Not your project",
+  "too-many": `Up to ${CHAT_IMAGES_PER_POST} photos at a time`,
+  "bad-image": "Could not use that photo",
+  full: "No room for more photos in this demo",
+};
+
+/**
+ * The project's chat, shared by the team and the client. Each writer checks and records one
+ * event. Handlers only.
+ */
+function portalWriters(record: (event: NewEvent) => void) {
+  const firm = () => firmOf(getDemoSnapshot());
+  return {
+    /**
+     * Posts in a project's chat, as anyone on the staff or the project's client: words, drawn
+     * site photos and up to CHAT_IMAGES_PER_POST photos from the device. Refused when empty,
+     * from a client of another project, with a photo that is not a small image, or when the tab
+     * has no room left for photos (sessionStorage). Returns the post's id.
+     */
+    addChatPost: (projectId: ProjectId, input: ChatPostInput, by: PersonId): ChatPostResult => {
+      const f = firm();
+      const me = f.person(by);
+      const text = input.text?.trim() ?? "";
+      const photos = input.photos ?? [];
+      const images = input.images ?? [];
+      const files = (input.files ?? []).map((name) => name.trim()).filter(Boolean);
+      if (!f.project(projectId) || !me || (me.role === "client" && !f.isClientOf(projectId, by))) return { ok: false, reason: "not-on-project" };
+      if (!text && photos.length === 0 && images.length === 0 && files.length === 0) return { ok: false, reason: "empty" };
+      if (images.length > CHAT_IMAGES_PER_POST) return { ok: false, reason: "too-many" };
+      if (!images.every(validChatImage)) return { ok: false, reason: "bad-image" };
+      const snapshot = getDemoSnapshot();
+      const events = snapshot.events;
+      // Photos are the record's one big item: refuse them before the tab's storage fills.
+      if (!chatImagesFit(events, images)) return { ok: false, reason: "full" };
+      if (images.length > 0 && !chatRecordFits(JSON.stringify(snapshot).length, images)) return { ok: false, reason: "full" };
+      // Counted at the moment of recording, so two posts never share an id.
+      const id = `p-live-${events.filter((e) => e.kind === "post.added").length + 1}`;
+      record({
+        kind: "post.added",
+        post: {
+          id,
+          projectId,
+          by,
+          at: stampNow(),
+          text,
+          photos,
+          ...(files.length > 0 ? { files } : {}),
+          ...(images.length > 0 ? { images: images.map(({ name, src, width, height }) => ({ name, src, width, height })) } : {}),
+          storey: input.storey ?? null,
+          kind: "post",
+        },
+        by,
+      });
+      return { ok: true, id };
+    },
+  };
+}
+
+export type PortalWriters = ReturnType<typeof portalWriters>;
+
 // ---- Drawing writers (drawing-data.ts events) ----
 
 /** A drawing the admin adds to a project type's list. `before` defaults to its stage's site work. */
@@ -691,7 +897,10 @@ export type TemplateDrawingInput = {
   discipline: DrawingDiscipline;
   when?: string;
   before?: string;
+  /** Its own site warning days; null or missing for the list's. */
   leadDays?: number | null;
+  /** Its timeline days by plot-size band; bands left out take the discipline's starting days. */
+  days?: Partial<BandDays>;
 };
 
 /**
@@ -776,6 +985,7 @@ function drawingWriters(record: (event: NewEvent) => void) {
       const before = input.before ?? drawingStage(input.stage).before;
       if (!isAdmin(by) || !title || !DRAWING_STAGES.some((s) => s.no === input.stage) || !DISCIPLINES.includes(input.discipline)) return null;
       if (workIndex(before) < 0 || !validLead(input.leadDays ?? null)) return null;
+      if (input.days && Object.values(input.days).some((d) => d !== undefined && !validTimelineDays(d))) return null;
       const t = f.drawingTemplate(category);
       const id = `dt-e${getDemoSnapshot().events.length + 1}`;
       record({
@@ -791,6 +1001,7 @@ function drawingWriters(record: (event: NewEvent) => void) {
           discipline: input.discipline,
           before,
           leadDays: input.leadDays ?? null,
+          days: fullBandDays(input.days, input.discipline),
         },
         reason: reason?.trim() || undefined,
         by,
@@ -839,7 +1050,33 @@ function drawingWriters(record: (event: NewEvent) => void) {
       record({ kind: "drawing-template.moved", category, itemId, title: items[from].title, from, to: target, by });
       return true;
     },
-    /** Admin, in Setup: lead days for one drawing (null puts it back on the list's), or for the whole list (`itemId` null). */
+    /**
+     * Admin, in Setup: a drawing's timeline days for one or more plot-size bands
+     * (`{ "2001-3000": 6 }`). Whole days, 1 to 120. Records only the bands that change; false
+     * when nothing does or a figure is out of range. Projects opened later take the new days.
+     */
+    setDrawingDays: (category: CategoryId, itemId: string, days: Partial<BandDays>, reason?: string, by: PersonId = "shalini"): boolean => {
+      const item = firm().drawingTemplate(category).items.find((i) => i.id === itemId);
+      if (!isAdmin(by) || !item) return false;
+      const from: Partial<BandDays> = {};
+      const to: Partial<BandDays> = {};
+      for (const band of PLOT_BAND_IDS) {
+        const next = days[band];
+        if (next === undefined) continue;
+        if (!validTimelineDays(next)) return false;
+        if (next === item.days[band]) continue;
+        from[band] = item.days[band];
+        to[band] = next;
+      }
+      if (Object.keys(to).length === 0) return false;
+      record({ kind: "drawing-template.days-set", category, itemId, title: item.title, from, to, reason: reason?.trim() || undefined, by });
+      return true;
+    },
+    /**
+     * Admin, in Setup: site warning days (a drawing not yet received shows "Needed on site in N
+     * days" that long before its site work) for one drawing (null puts it back on the list's), or
+     * for the whole list (`itemId` null). The timeline, not this, sets the due date.
+     */
     setDrawingLeadDays: (category: CategoryId, itemId: string | null, days: number | null, by: PersonId = "shalini"): boolean => {
       const t = firm().drawingTemplate(category);
       if (!isAdmin(by) || !validLead(days)) return false;
@@ -878,8 +1115,8 @@ function drawingWriters(record: (event: NewEvent) => void) {
 
 export type DrawingWriters = ReturnType<typeof drawingWriters>;
 
-/** The tab's state and every writer: the client's, the staff `record`, the BD and architect ones, specs and pricing, and drawings. */
+/** The tab's state and every writer: the client's, the staff `record`, the BD and architect ones, specs and pricing, the chat, and drawings. */
 export function useDemo() {
   const core = useCoreDemo();
-  return { ...core, ...deskWriters(core.record), ...pricingWriters(core.record), ...drawingWriters(core.record) };
+  return { ...core, ...deskWriters(core.record), ...pricingWriters(core.record), ...portalWriters(core.record), ...drawingWriters(core.record) };
 }

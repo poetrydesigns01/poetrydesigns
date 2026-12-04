@@ -5,7 +5,7 @@
 
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { ProgrammeStrip } from "@/components/instruments/programme-strip";
-import { bdViewerOf, mayViewBdAs, sessionPersonOf, useDemo, useFirm, type DemoSession, type DemoState } from "@/lib/demo-store";
+import { staffViewerOf, useDemo, useFirm, type DemoSession, type DemoState } from "@/lib/demo-store";
 import type { Firm, ProjectView } from "@/lib/firm";
 import type { PersonId, ProjectId, StaffRole } from "@/lib/firm-data";
 
@@ -15,15 +15,11 @@ import type { PersonId, ProjectId, StaffRole } from "@/lib/firm-data";
 
 /**
  * The person a role is being viewed as. BD is Rohan or Kavya (who signed in or was chosen), and
- * always a business executive herself when she is the one signed in (`session`); admin is always Shalini.
+ * always a business executive herself when she is the one signed in (`session`); a junior
+ * architect signed in is always herself too; admin is always Shalini.
  */
 export function viewerIdOf(role: StaffRole, viewers: DemoState["viewers"], session: DemoSession | null = null): PersonId {
-  if (role === "bd") {
-    const bd = bdViewerOf(viewers);
-    return mayViewBdAs(session, bd) ? bd : (sessionPersonOf(session) ?? bd);
-  }
-  if (role === "admin") return "shalini";
-  return viewers[role];
+  return staffViewerOf(role, viewers, session);
 }
 
 /** The projects a person works on, in the order the firm lists them. */

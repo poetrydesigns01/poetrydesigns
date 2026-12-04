@@ -255,7 +255,7 @@ export function recentRevisions(revisions: RevisionView[], scope: ProjectId | "a
     .sort((a, b) => b.raisedAt.localeCompare(a.raisedAt));
 }
 
-/** "Cost revisions this week": what changed, or may change, a contract value. */
+/** "Cost revisions this week": what changed, or may change, a net cost (the contract stays as signed). */
 export function RevisionRegister({
   scope,
   title = "Cost revisions this week",
@@ -285,7 +285,7 @@ export function RevisionRegister({
           r.status === "approved" ? (
             <>
               <StatusWord>Approved</StatusWord>
-              {r.addendum ? `, ${r.addendum}` : ""}, +{beforeGstWords(r.amount)}. {project?.name} is now{" "}
+              {r.addendum ? `, ${r.addendum}` : ""}, +{beforeGstWords(r.amount)}. {project?.name} net cost now{" "}
               {beforeGstWords(project?.contractValue ?? 0)}.
             </>
           ) : r.status === "changes-asked" ? (

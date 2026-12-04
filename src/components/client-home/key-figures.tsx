@@ -8,8 +8,9 @@ import { formatDate, inr } from "@/lib/format";
 import type { PaymentStageView, Tone } from "@/lib/portal";
 import { ContractIcon, KeyIcon, PaidIcon, RupeeIcon } from "./icons";
 
-// Four figures: contract value, paid so far, the next payment and the handover date, with
-// the days her changes added in bold brick.
+// Four figures: the net cost (the signed contract value with every addendum since, which the
+// instalments follow; the contract value itself stays as signed), paid so far, the next
+// payment and the handover date, with the days her changes added in bold brick.
 
 function Stat({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
   return (
@@ -24,6 +25,7 @@ function Stat({ icon, label, children }: { icon: ReactNode; label: string; child
 }
 
 export function KeyFigures({
+  // The net cost before GST (the project's contractValue: signed plus every addendum).
   contractValue,
   paid,
   billable,
@@ -44,7 +46,7 @@ export function KeyFigures({
 
   return (
     <ul className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4" aria-label="Key figures">
-      <Stat icon={<ContractIcon className="size-4" />} label="Contract value">
+      <Stat icon={<ContractIcon className="size-4" />} label="Net cost">
         <p className="figure text-17 text-ink min-[360px]:text-22">{inr(contractValue)}</p>
         <p className="mt-auto grid text-13 text-ink-soft">
           <span>Before GST</span>

@@ -122,12 +122,20 @@ function notify() {
 
 function write(next: DemoState) {
   const raw = JSON.stringify(next);
+  let stored: string | null = raw;
   try {
     window.sessionStorage.setItem(storageKey, raw);
   } catch {
-    // See read().
+    // Unavailable (see read()) or full: the state lives on in memory. The cache keeps the record
+    // as storage still has it, so read() does not take the older copy for a change and drop
+    // this state and every event after it.
+    try {
+      stored = window.sessionStorage.getItem(storageKey);
+    } catch {
+      stored = cache.raw;
+    }
   }
-  cache = { raw, value: next };
+  cache = { raw: stored, value: next };
   notify();
 }
 
@@ -238,6 +246,8 @@ export function useDemo() {
      */
     requestCredits: (hours?: unknown) => {
       const now = read();
+      // Only the client raises requests: a staff login's tab records nothing.
+      if (now.session && now.session.role !== "client") return;
       const asked = typeof hours === "number" && hours > 0 ? hours : 5;
       write(
         append(

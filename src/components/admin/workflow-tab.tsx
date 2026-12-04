@@ -8,6 +8,7 @@ import { useState } from "react";
 import { Gantt, GanttKey, stageLabel, templateGantt, weeksWords } from "@/components/project/gantt";
 import { StatusChip } from "@/components/register/status-chip";
 import { useFirm } from "@/lib/demo-store";
+import { PROJECT_HREF } from "@/lib/project-routes";
 import { ROLE_WORDS, TRACK_WORDS, WORKFLOW_TEMPLATE, type WorkflowTask } from "@/lib/workflow-template";
 import { Count, Icon, Panel } from "./glass-kit";
 
@@ -163,7 +164,7 @@ function PlansList() {
         {firm.projects.map((p) => {
           const plan = firm.plan(p.id);
           const draft = p.phase === "draft";
-          const href = draft ? `/staff/projects/${p.id}` : `/staff/projects/${p.id}/programme`;
+          const href = draft ? PROJECT_HREF.project(p.id) : PROJECT_HREF.stages(p.id);
           return (
             <li key={p.id}>
               <Link href={href} className="glass-row grid min-h-12 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 px-3 py-2">

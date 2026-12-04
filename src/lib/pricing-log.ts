@@ -23,7 +23,8 @@ import {
 import { SPEC_SHEETS } from "./spec-sheets";
 
 // The record log's line for the spec and revised pricing events (pricing-data.ts). Kept
-// apart, like desk-log.ts, so projection.ts only hands over its name helpers.
+// apart, like desk-log.ts, so projection.ts only hands over its name helpers. A revised
+// pricing's figure is its Net cost; the contract stays as signed.
 
 type Words = Pick<LogEntry, "action"> & Partial<Pick<LogEntry, "projectId" | "reason" | "detail">>;
 
@@ -140,13 +141,13 @@ export function pricingLogWords(event: FirmEvent, projectName: (id: ProjectId) =
     case "revised-pricing.submitted":
       return {
         projectId: event.projectId,
-        action: `Sent revised pricing for ${projectName(event.projectId)} for approval, ${inr(event.value)} before GST.`,
+        action: `Sent revised pricing for ${projectName(event.projectId)} for approval: net cost ${inr(event.value)} before GST.`,
         detail: event.note || undefined,
       };
     case "revised-pricing.head-approved":
       return {
         projectId: event.projectId,
-        action: `Approved revised pricing for ${projectName(event.projectId)} and sent it to the client, ${inr(event.value)} before GST.`,
+        action: `Approved revised pricing for ${projectName(event.projectId)} and sent it to the client: net cost ${inr(event.value)} before GST.`,
         detail: event.note || undefined,
       };
     case "revised-pricing.head-declined":
@@ -161,7 +162,7 @@ export function pricingLogWords(event: FirmEvent, projectName: (id: ProjectId) =
     case "revised-pricing.sent":
       return {
         projectId: event.projectId,
-        action: `Approved and sent revised pricing for ${projectName(event.projectId)}, ${inr(event.value)} before GST.`,
+        action: `Approved and sent revised pricing for ${projectName(event.projectId)}: net cost ${inr(event.value)} before GST.`,
         detail: event.note || undefined,
       };
     case "revised-pricing.withdrawn":
@@ -178,7 +179,7 @@ export function pricingLogWords(event: FirmEvent, projectName: (id: ProjectId) =
     case "revised-pricing.approved":
       return {
         projectId: event.projectId,
-        action: `Approved the revised pricing for ${projectName(event.projectId)}, ${addendumOf(event.projectId)}${
+        action: `Approved the revised pricing for ${projectName(event.projectId)}: net cost ${inr(event.value)} before GST, ${addendumOf(event.projectId)}${
           event.schedule ? ", and the new payment schedule" : ""
         }.`,
         detail: event.note || undefined,

@@ -100,6 +100,7 @@ import {
 } from "./workflow-plan";
 import { fallsInMilestone, instalmentOf, milestoneStage, WORKFLOW_TEMPLATE, type WorkflowTemplate } from "./workflow-template";
 import { deriveDesk, type DeskApi } from "./desk";
+import { PROJECT_HREF } from "./project-routes";
 import { deriveClientRequests, deskEvents, hoursBoughtInTab } from "./fees";
 import { deriveProspects, draftStep1Of } from "./prospects";
 import { contractValue as contractOf, perimeterFromArea, type Priced } from "./estimate";
@@ -172,10 +173,20 @@ export type MilestoneView = Omit<MilestoneSeed, "state"> & {
 
 export type ProjectView = Omit<ProjectSeed, "milestones" | "plan"> & {
   milestones: MilestoneView[];
-  /** Before GST: as signed plus every addendum (revised pricing included). */
+  /**
+   * Before GST: as signed plus every addendum (revised pricing and approved changes included).
+   * The figure the instalments follow. Since 4 Dec the contract stays as signed: show this as the
+   * "Net cost" (`netCost`), and only `signedContract` as the "Contract value".
+   */
   contractValue: number;
-  /** The contract value before GST, its GST and with GST: payments and demand letters are paid with GST. */
+  /** `contractValue` before GST, its GST and with GST: payments and demand letters are paid with GST. Label it "Net cost". */
   contract: Priced;
+  /** The contract value as signed: before GST, its GST and with GST. The only figure labelled "Contract value". */
+  signedContract: Priced;
+  /** The Net cost: the signed contract value plus every addendum (`contract` under its own name; no other money). */
+  netCost: Priced;
+  /** The net cost differs from the signed contract value (an addendum was approved). */
+  netCostChanged: boolean;
   valueHistory: { label: string; amount: number; at: string }[];
   /** 11 cells, or 12 after a split. */
   strip: StripCell[];
@@ -834,6 +845,8 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         p.ratePerSqFt = draft.step2?.rate ?? p.ratePerSqFt;
         // The compound wall as step 2 priced it: step 1's perimeter, else from the plot area.
         p.plotPerimeter = draft.step1?.plotPerimeter || perimeterFromArea(draft.step2?.plotArea ?? 0) || p.plotPerimeter;
+        // The plot area BD entered sets the band of the drawing timelines.
+        p.plotArea = draft.step2?.plotArea || p.plotArea;
         p.handoff = p.handoff || "Opened in this demo.";
         if (draft.step4?.head) p.team.head = draft.step4.head;
         if (draft.step4?.poc) p.team.poc = draft.step4.poc;
@@ -1446,6 +1459,9 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       milestones,
       contractValue,
       contract: withGst(contractValue),
+      signedContract: withGst(p.originalValue),
+      netCost: withGst(contractValue),
+      netCostChanged: contractValue !== p.originalValue,
       valueHistory,
       strip,
       stageWords,
@@ -2151,8 +2167,8 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
                   )}.`,
               margin: ageWords(days),
               days,
-              href: `/staff/projects/${p.id}/programme`,
-              action: { label: "Raise payment", href: `/staff/projects/${p.id}/programme` },
+              href: PROJECT_HREF.stages(p.id),
+              action: { label: "Raise payment", href: PROJECT_HREF.stages(p.id) },
               figure: inr(m.total),
             }),
           );
@@ -2168,8 +2184,8 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
               sentence: `${r.id}. Revise the price or the specification and raise it again.`,
               margin: "Today",
               days: 0,
-              href: `/staff/projects/${p.id}/programme#revision`,
-              action: { label: "Revise", href: `/staff/projects/${p.id}/programme#revision` },
+              href: PROJECT_HREF.revision(p.id),
+              action: { label: "Revise", href: PROJECT_HREF.revision(p.id) },
             }),
           );
         }
@@ -2183,8 +2199,8 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
               sentence: split.comment ?? "Look again at the two parts.",
               margin: "Today",
               days: 0,
-              href: `/staff/projects/${p.id}/programme`,
-              action: { label: "Revise split", href: `/staff/projects/${p.id}/programme` },
+              href: PROJECT_HREF.stages(p.id),
+              action: { label: "Revise split", href: PROJECT_HREF.stages(p.id) },
             }),
           );
       }
@@ -2202,8 +2218,8 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
             sentence: note.text,
             margin: ageWords(days),
             days,
-            href: `/staff/projects/${note.projectId}/programme`,
-            action: { label: "Propose a split", href: `/staff/projects/${note.projectId}/programme` },
+            href: PROJECT_HREF.stages(note.projectId),
+            action: { label: "Propose a split", href: PROJECT_HREF.stages(note.projectId) },
           }),
         );
       }
@@ -2681,7 +2697,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         sentence: note.text,
         margin: ageWords(days),
         days,
-        href: `${projectLink(note.projectId)}/programme`,
+        href: PROJECT_HREF.stages(note.projectId),
       }),
     );
   }

@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { SamplePhoto } from "@/components/instruments/sample-photo";
 import { StatusChip } from "@/components/register/status-chip";
 import { TODAY } from "@/lib/demo-data";
+import { dayWords as daysWord } from "@/lib/drawing-schedule";
 import type { Firm, RequestView } from "@/lib/firm";
 import type { PersonId, PhotoKind, ProjectId } from "@/lib/firm-data";
 import { daysBetween, datePart, formatShortDate } from "@/lib/format";
@@ -414,7 +415,7 @@ export function drawingSummary(task: SiteTaskView): Summary | null {
   if (task.gate.toReceive.length > 0) return { words: `${task.gate.toReceive[0].sheet} to receive`, tone: "waiting" };
   if (task.drawings.length === 0) return null;
   const late = task.drawings.filter((d) => d.status === "awaited" && d.daysLate > 0);
-  if (late.length > 0) return { words: `${late[0].sheet} ${late[0].daysLate} d late`, tone: "late" };
+  if (late.length > 0) return { words: `${late[0].sheet} ${daysWord(late[0].daysLate)} late`, tone: "late" };
   if (task.drawings.some((d) => d.state === "uploaded")) return { words: "To receive", tone: "waiting" };
   if (task.drawings.some((d) => d.status === "awaited")) return { words: "Awaited", tone: "waiting" };
   return { words: "Received", tone: "done" };

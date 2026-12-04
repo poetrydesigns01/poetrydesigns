@@ -8,10 +8,11 @@ import { flushSync } from "react-dom";
 import { CLIENT_PAGE, PageHead } from "@/components/client-home/page-frame";
 import { ClockIcon, PlusIcon } from "@/components/craft/glass-icons";
 import {
+  AskForChangeLink,
   CLIENT_PROJECT,
-  DesignChangeAsk,
   RequestRows,
   clientStatus,
+  useAsksAsClient,
   useHeadWords,
 } from "@/components/hours/client-requests";
 import { h, HoursMeter } from "@/components/hours/hours-meter";
@@ -23,8 +24,9 @@ import { personName } from "@/lib/projection";
 import { formatDate, formatShortDate, formatStampShort } from "@/lib/format";
 
 // Advisory hours: 12 before construction and 8 during it. A meter for each, the sessions
-// that used them as a compact table, and one way to ask for more. A request for hours or a
-// design change goes to the Project Head; once approved, its cost comes back here to approve.
+// that used them as a compact table, and one way to ask for more (it goes into the stage in
+// hand). A change is asked inside its stage on the timeline; this page links there. Either
+// goes to the Project Head; once approved, its cost comes back here to approve.
 
 const ASKS = [2, 5, 10];
 const SESSION_GRID = "md:grid-cols-[7rem_minmax(0,1fr)_9.5rem_4rem] md:gap-x-4";
@@ -34,6 +36,7 @@ export default function HoursPage() {
   const firm = useFirm();
   const projection = useProjection();
   const head = useHeadWords();
+  const asClient = useAsksAsClient();
   const pause = usePause();
   const [asking, setAsking] = useState(false);
   const [ask, setAsk] = useState(5);
@@ -169,10 +172,12 @@ export default function HoursPage() {
                 </div>
               </div>
             ) : (
-              <button ref={askRef} type="button" className="btn btn-primary min-h-11 gap-1.5 px-5 text-15" onClick={openAsk}>
-                <PlusIcon size={17} />
-                Request more hours
-              </button>
+              asClient && (
+                <button ref={askRef} type="button" className="btn btn-primary min-h-11 gap-1.5 px-5 text-15" onClick={openAsk}>
+                  <PlusIcon size={17} />
+                  Request more hours
+                </button>
+              )
             )}
           </div>
         </section>
@@ -230,12 +235,12 @@ export default function HoursPage() {
             Your requests
             {toApprove > 0 && <StatusChip tone="waiting">{toApprove} to approve</StatusChip>}
           </h2>
-          <DesignChangeAsk />
+          <AskForChangeLink />
         </div>
         {requests.length === 0 ? (
           <p className="px-3 pb-3 text-15 text-ink-soft">None yet</p>
         ) : (
-          <RequestRows requests={requests} label="Your requests" />
+          <RequestRows requests={requests} label="Your requests" showStage />
         )}
       </section>
 

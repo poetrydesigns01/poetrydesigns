@@ -3,11 +3,12 @@
  */
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { PRIVATE } from "@/app/shared-metadata";
 
 // The tab's name, after the project's (see the project layout); the page draws the rest.
 
-export const metadata: Metadata = { title: "Programme" };
+export const metadata: Metadata = { title: "Stages", robots: PRIVATE };
 
-export default function StaffProjectsIdProgrammeLayout({ children }: { children: ReactNode }) {
+export default function StaffProjectsIdStagesLayout({ children }: { children: ReactNode }) {
   return children;
 }

@@ -265,6 +265,11 @@ const WIDE = {
   md: { table: "hidden md:block", list: "md:hidden" },
   lg: { table: "hidden lg:block", list: "lg:hidden" },
   xl: { table: "hidden xl:block", list: "xl:hidden" },
+  // By the table's own width (a container query), for project tabs: from 1280 px the chat
+  // panel sits beside them, so the screen's width says nothing about the room a table has.
+  "@md": { table: "hidden @md:block", list: "@md:hidden" },
+  "@3xl": { table: "hidden @3xl:block", list: "@3xl:hidden" },
+  "@4xl": { table: "hidden @4xl:block", list: "@4xl:hidden" },
 } as const;
 
 export function GlassTable<T>({
@@ -299,7 +304,7 @@ export function GlassTable<T>({
   if (rows.length === 0) return empty ? <Empty>{empty}</Empty> : null;
   const [first, ...rest] = columns;
   const shown = rest.filter((c) => c.phone !== false);
-  return (
+  const body = (
     <>
       <div className={WIDE[wide].table}>
         <table className={`w-full border-separate border-spacing-0 text-15 ${fixed ? "table-fixed" : ""}`}>
@@ -369,6 +374,8 @@ export function GlassTable<T>({
       </ul>
     </>
   );
+  // A container-query width measures the table's own room.
+  return wide.startsWith("@") ? <div className="@container">{body}</div> : body;
 }
 
 // ---- Small marks ----

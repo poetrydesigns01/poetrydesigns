@@ -50,7 +50,7 @@ export type HeadRow = {
   kindWords: string;
   /** The executive who asked. */
   who: string;
-  /** "₹2,450 on the ₹2,600 sheet", "₹63,06,000, was ₹58,96,000" (before GST). */
+  /** "₹2,450 on the ₹2,600 sheet", "Net cost ₹63,06,000, was ₹57,20,000" (before GST). */
   compare: string;
   /** "−₹150/sq ft", "+₹4,10,000". */
   change: string;
@@ -104,7 +104,7 @@ export function headApprovalRows(firm: Firm, items: AttentionItem[], scope: Scop
         title: r.projectName,
         kindWords: "Revised pricing",
         who: first(r.submittedBy ?? r.preparedBy),
-        compare: `${inr(r.next.amount)}, was ${inr(r.previous.amount)}`,
+        compare: `Net cost ${inr(r.netCost.amount)}, was ${inr(r.previous.amount)}`,
         change: inrDelta(r.difference.amount),
         // What the client will read with it: an answer sent with it, else the line saved with it.
         note: r.submitNote ?? r.note,
@@ -337,7 +337,7 @@ export function askRows(firm: Firm, me: PersonId, items: AttentionItem[], scope:
       id: `pricing:${r.id}`,
       title: r.projectName,
       kindWords: "Revised pricing",
-      compare: `${inr(r.next.amount)}, was ${inr(r.previous.amount)}`,
+      compare: `Net cost ${inr(r.netCost.amount)}, was ${inr(r.previous.amount)}`,
       href: PRICING_HREF.staff(r.projectId),
     };
     if (r.state === "submitted" && r.submittedBy === me && r.submittedAt)

@@ -102,7 +102,7 @@ export function PaySummary({ stages }: { stages: PaymentStageView[] }) {
         <div
           className="h-2 overflow-hidden rounded-full bg-lime/15"
           role="progressbar"
-          aria-label="Contract paid"
+          aria-label="Net cost paid"
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(share * 100)}

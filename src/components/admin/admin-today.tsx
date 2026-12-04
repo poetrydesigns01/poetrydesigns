@@ -14,6 +14,7 @@ import { useFirm } from "@/lib/demo-store";
 import type { Firm, ProjectView } from "@/lib/firm";
 import { percent, weekdayDate } from "@/lib/format";
 import type { PaymentStageView } from "@/lib/portal";
+import { PROJECT_HREF } from "@/lib/project-routes";
 import { todayItems } from "@/lib/today-count";
 import { milestoneStage } from "@/lib/workflow-template";
 import { GlassTable, Icon, inrShort, Panel, Segments, StatCard, StatRow } from "./glass-kit";
@@ -22,7 +23,7 @@ import { ProjectsAttention, WaitingPanel } from "./today-desk";
 
 // Shalini's Today: the portfolio in five figures, what needs her, and every project with
 // its code, the milestone in hand, the next instalment's week, margin and cash, a loss in
-// brick. Each row opens the project's programme.
+// brick. Each row opens the project's Stages tab.
 
 type Sort = "listed" | "margin" | "cash"; // "listed" is A to Z by name
 
@@ -54,7 +55,7 @@ export function AdminToday() {
         {/* On a phone the list that needs her comes first; the figures follow it. */}
         <div className="order-2 sm:order-none">
           <StatRow cols={5} label="Portfolio">
-            <StatCard label="Contract value" value={inrShort(sum.contract)} sub={`${live.length} projects`} icon="file" />
+            <StatCard label="Net cost" value={inrShort(sum.contract)} sub={`${live.length} projects`} icon="file" />
             <StatCard label="Received" value={inrShort(sum.received)} sub="Before GST" icon="rupee" />
             <StatCard
               label="Outstanding"
@@ -151,7 +152,7 @@ export function ProjectTable({ projects, firm, aside }: { projects: ProjectView[
             label: "Project",
             cell: (p) => (
               <span className="grid min-w-0">
-                <Link href={`/staff/projects/${p.id}/programme`} className="link -my-3 inline-flex min-h-11 items-center">
+                <Link href={PROJECT_HREF.stages(p.id)} className="link -my-3 inline-flex min-h-11 items-center">
                   {p.name}
                 </Link>
                 <span className="figure text-13 font-normal text-ink-soft">{p.code || "–"}</span>

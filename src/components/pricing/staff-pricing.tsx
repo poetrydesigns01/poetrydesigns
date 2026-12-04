@@ -35,14 +35,18 @@ import {
   type RevisedPricingView,
 } from "@/lib/pricing";
 import { REVISED_PRESETS, type RevisedAddOnInput, type RevisedPreset } from "@/lib/pricing-data";
-import { areaDelta, CompareTable, ScheduleTable, stateTone, WhatChanged } from "./pricing-kit";
+import { projectTitle } from "@/lib/project-label";
+import { areaDelta, ScheduleTable, stateTone, WhatChanged } from "./pricing-kit";
 
-// Revised pricing on a project: the final estimate after design. The signed rate is locked;
-// the final built-up area and the add-ons are priced on top, with the totals before and with
-// GST, old against new, and the instalments as they will be. A business executive prepares it
-// and sends it to the Business Head; he approves it (it goes to the client) or declines it with
-// a note. His own goes straight to the client. Either takes it back while it waits. The
-// Project Head, finance and the admin read it. Add-on presets fill from Poetry's rack rates.
+// Revised pricing on a project, the section under the signed estimate on its Estimate tab: the
+// final estimate after design. The signed rate is locked; the final built-up area and the
+// add-ons are priced on top, and their sum is the Net cost (the contract stays as signed, and
+// the agreement above shows it), before and with GST, with the instalments as they will be. A
+// business executive prepares it and sends it to the Business Head; he approves it (it goes to
+// the client) or declines it with a note. His own goes straight to the client. Either takes it
+// back while it waits. The Project Head, finance and the admin read it. Add-on presets fill
+// from Poetry's rack rates. Business development reads the project by its code. Two columns
+// follow the section's own width (a container), not the window's.
 
 // ---- The form as typed: digits as strings, so a field can be empty while it is edited ----
 
@@ -251,6 +255,8 @@ export function StaffRevisedPricing({ projectId }: { projectId: ProjectId }) {
   if (!p || p.phase === "draft") return null;
   const view = firm.revisedPricingFor(projectId);
   const actions = firm.pricingActions(projectId, viewer.id);
+  // How the pause line names the project: its code for business development.
+  const title = projectTitle(p, viewer.role);
   // The Project Head, finance and the admin read it; the business team prepares it.
   const outside = viewer.role !== "bd";
   // Where pressing Send takes it: a first one has no actions yet, so ask who is pricing.
@@ -270,14 +276,14 @@ export function StaffRevisedPricing({ projectId }: { projectId: ProjectId }) {
   }
 
   return (
-    <div className="grid gap-5">
-      <Head project={p} view={view} outside={outside} />
+    <div className="@container grid gap-5">
+      <Head view={view} outside={outside} />
       {view?.declined && <Declined view={view} />}
       {view?.state === "returned" && view.returned && <Returned view={view} project={p} />}
       {actions.save ? (
-        <Editor key={view ? `${view.savedAt}|${view.state}` : "new"} project={p} view={view} by={viewer.id} forward={forward} />
+        <Editor key={view ? `${view.savedAt}|${view.state}` : "new"} project={p} title={title} view={view} by={viewer.id} forward={forward} />
       ) : view ? (
-        <ReadOnly project={p} view={view} by={viewer.id} actions={actions} />
+        <ReadOnly project={p} title={title} view={view} by={viewer.id} actions={actions} />
       ) : null}
     </div>
   );
@@ -294,23 +300,15 @@ function whoLine(view: RevisedPricingView, first: (id: PersonId) => string): str
   return `Prepared by ${made}`;
 }
 
-function Head({ project, view, outside }: { project: ProjectView; view: RevisedPricingView | null; outside: boolean }) {
+/** The section's head. The signed rate and the spec are on the agreement and the spec card above. */
+function Head({ view, outside }: { view: RevisedPricingView | null; outside: boolean }) {
   const firm = useFirm();
-  const spec = firm.projectSpec(project.id);
   const first = (id: PersonId) => firm.person(id)?.first ?? id;
   return (
     <section aria-label="Revised pricing" className="glass flex flex-wrap items-center gap-x-3 gap-y-2 p-4 sm:p-5">
       <h2 className="text-17 font-semibold">Revised pricing</h2>
       <StatusChip tone={view ? stateTone(view) : "locked"}>{view ? view.stateWords : "Not started"}</StatusChip>
-      <span className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
-        <span className="glass-chip">
-          <Icon name="lock" className="size-3.5" />
-          <span className="figure">{`${inr(view?.rate ?? project.ratePerSqFt)} / sq ft`}</span>
-        </span>
-        {/* Below its sheet, the chip names the sheet's own rate, not the signed one. */}
-        {spec && <span className="glass-chip">{spec.rate < spec.sheetRate ? `Sheet ${inr(spec.sheetRate)}` : spec.tierLabel}</span>}
-        {view?.validUntil && view.state === "sent" && <span className="glass-chip">Valid to {formatDate(view.validUntil)}</span>}
-      </span>
+      {view?.validUntil && view.state === "sent" && <span className="glass-chip sm:ml-auto">Valid to {formatDate(view.validUntil)}</span>}
       {view && <p className="basis-full text-15 text-ink-soft">{whoLine(view, first)}</p>}
       {outside && (
         <p className="flex basis-full items-center gap-1.5 text-13 text-ink-soft">
@@ -352,41 +350,43 @@ function Returned({ view, project }: { view: RevisedPricingView; project: Projec
   );
 }
 
-/** Two columns from 1024 px: the work on the left, the totals and buttons on the right, held in view. */
+/**
+ * Two columns once the section is 896 px wide: the work on the left, the net cost and the
+ * buttons on the right, held in view. Narrower (a phone, or beside the chat panel) they stack.
+ */
 function Layout({ main, aside, schedule }: { main: ReactNode; aside: ReactNode; schedule: ReactNode }) {
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
-      <div className="grid min-w-0 gap-5 lg:col-start-1">{main}</div>
-      <aside aria-label="Totals" className="grid min-w-0 gap-4 lg:sticky lg:top-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+    <div className="grid items-start gap-5 @4xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="grid min-w-0 gap-5 @4xl:col-start-1">{main}</div>
+      <aside aria-label="Net cost" className="grid min-w-0 gap-4 @4xl:sticky @4xl:top-6 @4xl:col-start-2 @4xl:row-span-2 @4xl:row-start-1">
         {aside}
       </aside>
-      <div className="min-w-0 lg:col-start-1">{schedule}</div>
+      <div className="min-w-0 @4xl:col-start-1">{schedule}</div>
     </div>
   );
 }
 
+/**
+ * The final figure, the Net cost: with GST, before GST, and how far it moved. The contract value
+ * stays as signed and is on the agreement above, so it is not repeated here.
+ */
 function Totals({ figures }: { figures: Figures }) {
   return (
-    <>
-      <section aria-labelledby="rp-total" className="glass-dark grid gap-1 p-5">
-        <h3 id="rp-total" className="lettering text-lime/75">
-          New contract value
-        </h3>
-        <p className="figure text-32">{inr(figures.next.total)}</p>
-        <p className="text-15 text-lime/80">
-          <span className="figure">{inr(figures.next.amount)}</span> + GST
-        </p>
-        <p className="mt-2 flex flex-wrap gap-1.5">
-          <span className="glass-chip">
-            <span className="figure">{inrDelta(figures.difference.amount)}</span> before GST
-          </span>
-          {figures.area.change !== 0 && <span className="glass-chip">{areaDelta(figures.area.change)}</span>}
-        </p>
-      </section>
-      <section aria-label="Old and new" className="glass-strong p-4">
-        <CompareTable previous={figures.previous} next={figures.next} />
-      </section>
-    </>
+    <section aria-labelledby="rp-total" className="glass-dark grid gap-1 p-5">
+      <h3 id="rp-total" className="lettering text-lime/75">
+        Net cost
+      </h3>
+      <p className="figure text-32">{inr(figures.next.total)}</p>
+      <p className="text-15 text-lime/80">
+        <span className="figure">{inr(figures.next.amount)}</span> + GST
+      </p>
+      <p className="mt-2 flex flex-wrap gap-1.5">
+        <span className="glass-chip">
+          <span className="figure">{inrDelta(figures.difference.amount)}</span> before GST
+        </span>
+        {figures.area.change !== 0 && <span className="glass-chip">{areaDelta(figures.area.change)}</span>}
+      </p>
+    </section>
   );
 }
 
@@ -435,7 +435,20 @@ function History({ steps }: { steps: RevisedPricingStep[] }) {
 
 // ---- Read only: with the Business Head, sent, approved, or someone who may not change it ----
 
-function ReadOnly({ project, view, by, actions }: { project: ProjectView; view: RevisedPricingView; by: PersonId; actions: PricingActions }) {
+function ReadOnly({
+  project,
+  title,
+  view,
+  by,
+  actions,
+}: {
+  project: ProjectView;
+  /** The project as the pause line names it (its code for business development). */
+  title: string;
+  view: RevisedPricingView;
+  by: PersonId;
+  actions: PricingActions;
+}) {
   const demo = useDemo();
   const firm = useFirm();
   const pause = usePause();
@@ -457,7 +470,7 @@ function ReadOnly({ project, view, by, actions }: { project: ProjectView; view: 
   const takeBack = () => {
     if (busy) return;
     pause.start({
-      what: `Revised pricing for ${project.name}, taken back`,
+      what: `Revised pricing for ${title}, taken back`,
       commit: () => {
         demo.withdrawRevisedPricing(project.id, by);
       },
@@ -474,17 +487,18 @@ function ReadOnly({ project, view, by, actions }: { project: ProjectView; view: 
       }
       aside={
         <>
-          <Totals figures={figures} />
-          {view.state === "approved" && (
+          {/* Once approved, its net cost is an addendum on the agreement above: shown there, not twice. */}
+          {view.state === "approved" ? (
             <p className="glass flex flex-wrap items-center gap-2 p-4">
-              <StatusChip tone="done">{view.addendum}</StatusChip>
               <StatusChip tone={view.scheduleState === "approved" ? "done" : "waiting"}>
                 {view.scheduleState === "approved" ? "Schedule approved" : `Schedule with ${clientFirst(project)}`}
               </StatusChip>
             </p>
+          ) : (
+            <Totals figures={figures} />
           )}
           {actions.approve ? (
-            <HeadDecision project={project} view={view} by={by} decline={actions.decline} />
+            <HeadDecision project={project} title={title} view={view} by={by} decline={actions.decline} />
           ) : view.state === "submitted" ? (
             <div className="glass grid gap-3 p-4">
               <p className="flex flex-wrap items-center gap-2">
@@ -516,7 +530,19 @@ function ReadOnly({ project, view, by, actions }: { project: ProjectView; view: 
 }
 
 /** The Business Head on a submitted one: what the executive sent, then Approve and send, or Decline with a note. */
-function HeadDecision({ project, view, by, decline }: { project: ProjectView; view: RevisedPricingView; by: PersonId; decline: boolean }) {
+function HeadDecision({
+  project,
+  title,
+  view,
+  by,
+  decline,
+}: {
+  project: ProjectView;
+  title: string;
+  view: RevisedPricingView;
+  by: PersonId;
+  decline: boolean;
+}) {
   const demo = useDemo();
   const firm = useFirm();
   const pause = usePause();
@@ -540,7 +566,7 @@ function HeadDecision({ project, view, by, decline }: { project: ProjectView; vi
     if (busy) return;
     pause.start({
       verb: "Sending",
-      what: `Revised pricing for ${project.name}, approved and sent to ${client}`,
+      what: `Revised pricing for ${title}, approved and sent to ${client}`,
       origin,
       commit: () => {
         demo.headApproveRevisedPricing(project.id, by);
@@ -558,7 +584,7 @@ function HeadDecision({ project, view, by, decline }: { project: ProjectView; vi
       return;
     }
     pause.start({
-      what: `Revised pricing for ${project.name}, declined`,
+      what: `Revised pricing for ${title}, declined`,
       commit: () => {
         demo.headDeclineRevisedPricing(project.id, by, words);
       },
@@ -664,11 +690,14 @@ function HeadDecision({ project, view, by, decline }: { project: ProjectView; vi
 
 function Editor({
   project,
+  title,
   view,
   by,
   forward,
 }: {
   project: ProjectView;
+  /** The project as the pause line names it (its code for business development). */
+  title: string;
   view: RevisedPricingView | null;
   by: PersonId;
   /** Where Send takes it: the client (the Business Head's own) or the Business Head (an executive's). */
@@ -778,7 +807,7 @@ function Editor({
     }
     const input = { area: num(draft.area), addOns: draft.lines.map(inputOf), note: draft.note };
     pause.start({
-      what: `Revised pricing for ${project.name}, saved`,
+      what: `Revised pricing for ${title}, saved`,
       commit: () => {
         demo.saveRevisedPricing(project.id, input, by);
       },
@@ -792,7 +821,7 @@ function Editor({
     const words = answer;
     pause.start({
       verb: "Sending",
-      what: forward === "head" ? `Revised pricing for ${project.name}, to ${head} for approval` : `Revised pricing for ${project.name}, to ${client}`,
+      what: forward === "head" ? `Revised pricing for ${title}, to ${head} for approval` : `Revised pricing for ${title}, to ${client}`,
       commit: () => {
         if (dirty && !demo.saveRevisedPricing(project.id, input, by)) return;
         demo.sendRevisedPricing(project.id, by, words);
@@ -834,9 +863,16 @@ function Editor({
                     {figures.area.change !== 0 && <span className="font-semibold text-ink"> · {areaDelta(figures.area.change)}</span>}
                   </span>
                 </div>
-                <p className="figure text-17 sm:text-right">
-                  <span className="sr-only">Area at the signed rate: </span>
-                  {inr(figures.areaValue.amount)}
+                <p className="grid sm:justify-items-end">
+                  <span className="figure text-17">
+                    <span className="sr-only">Area at the signed rate: </span>
+                    {inr(figures.areaValue.amount)}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-13 text-ink-soft">
+                    <Icon name="lock" className="size-3" />
+                    <span className="figure">{`× ${inr(figures.rate)}/sq ft`}</span>
+                    <span className="sr-only">, the signed rate, locked</span>
+                  </span>
                 </p>
               </div>
 

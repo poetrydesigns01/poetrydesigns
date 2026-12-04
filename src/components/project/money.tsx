@@ -18,8 +18,8 @@ import { NotForRole, seesMoney } from "./project-frame";
 import { milestoneTag, Stats } from "./record-kit";
 
 // A project's money for finance and the admin: five figures (a loss or a cash shortfall in
-// brick), the instalments with money in and bills against each, the contract value's
-// history, orders not yet billed, and the bills. The admin alone deletes a bill, in two
+// brick), the instalments with money in and bills against each, the net cost's history from
+// the contract value as signed (the contract never changes; addenda move the net cost), orders not yet billed, and the bills. The admin alone deletes a bill, in two
 // steps with a reason; it stays as a struck line and leaves the figures.
 
 function billWhat(bill: BillView, projectName: string): string {
@@ -43,9 +43,9 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
   const losing = p.margin !== null && p.margin < 0;
 
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-5 @container">
       <Stats cols={5} label="Money, before GST">
-        <StatCard label="Contract" value={inrShort(p.contractValue)} icon="file" />
+        <StatCard label="Net cost" value={inrShort(p.contractValue)} icon="file" />
         <StatCard label="Received" value={inrShort(p.received)} icon="rupee" />
         <StatCard label="Spent" value={inrShort(p.spent)} sub={committed.length > 0 ? `${inrShort(p.committed)} on order` : undefined} icon="truck" />
         <StatCard
@@ -63,7 +63,7 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
           caption="Instalments, money in and bills"
           rows={stages}
           rowKey={(s) => String(s.n)}
-          wide="lg"
+          wide="@3xl"
           chip={(s) => <StatusChip tone={s.tone}>{s.status}</StatusChip>}
           columns={[
             {
@@ -96,9 +96,9 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
         />
       </Panel>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid gap-5 @2xl:grid-cols-2">
         <Panel
-          title="Contract value"
+          title="Net cost"
           aside={
             <span className="grid justify-items-end">
               <span className="figure text-15">{inr(p.contractValue)}</span>
@@ -110,8 +110,8 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
             {p.valueHistory.map((step, i) => (
               <li key={`${step.label}-${i}`} className="glass-row flex items-center justify-between gap-4 px-3 py-2.5">
                 <span className="grid min-w-0">
-                  <span className="truncate text-15 font-semibold">{step.label}</span>
-                  {step.at && <span className="text-13 text-ink-soft">{dayWords(step.at)}</span>}
+                  <span className="truncate text-15 font-semibold">{i === 0 ? "Contract value" : step.label}</span>
+                  {step.at && <span className="text-13 text-ink-soft">{i === 0 ? `Signed ${dayWords(step.at)}` : dayWords(step.at)}</span>}
                 </span>
                 <span className="figure whitespace-nowrap text-15">{i === 0 ? inr(step.amount) : inrDelta(step.amount)}</span>
               </li>

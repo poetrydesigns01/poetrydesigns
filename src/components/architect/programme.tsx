@@ -20,14 +20,16 @@ import { changeTone } from "./design-bits";
 import { weeksLabel } from "./plan-bits";
 import { dated, day, Empty, IconFile, IconPlus, IconSend, Panel, rowBtn, rowPrimary, Stat, Stats } from "./glass-ui";
 
-// The programme of one project, in the project record: the ten payment stages with their
+// One project's payment stages and changes, under its Stages tab: the ten payment stages with their
 // amounts, dates and status, and the changes the architect recommends. The payment rows are
 // read-only for the architect: every receipt in the workbook is Accounts & Finance's, who
 // raise the letters on their own screen (admin may still raise one here). The client then
 // pays, and the next milestone opens once finance confirms the money.
 
 // Stage, amount, date, status, and the row action (or the letter number) at the right edge.
-const COLS = "md:grid md:grid-cols-[minmax(0,1fr)_7.5rem_6.5rem_11rem_9.5rem]";
+// The columns come in once the panel itself is 48rem wide (a container query): beside the chat
+// panel from 1280 px the tab is narrower than the screen suggests, and the name keeps 9rem.
+const COLS = "@3xl:grid @3xl:grid-cols-[minmax(9rem,1fr)_7.5rem_6.5rem_11rem_9.5rem]";
 
 /** The date that matters for a stage now. */
 function stageDate(s: PaymentStageView): { label: string; at: string } {
@@ -166,7 +168,7 @@ export function ProjectProgramme({ id }: { id: ProjectId }) {
 
   const stages = firm.payments(id);
   const timeline = firm.timeline(id);
-  const viewer = viewerIdOf(role, demo.viewers);
+  const viewer = viewerIdOf(role, demo.viewers, demo.session);
   const canRaise = role === "admin";
   const canRecommend = role !== "admin" && viewer === p.team.head;
 
@@ -211,61 +213,63 @@ export function ProjectProgramme({ id }: { id: ProjectId }) {
       </Stats>
 
       <Panel title="Payment stages" id="payments">
-        <div aria-hidden="true" className={`lettering hidden gap-x-3 px-3 pb-1 text-ink-soft ${COLS}`}>
-          <span>Stage</span>
-          <span className="text-right">Amount</span>
-          <span>Date</span>
-          <span>Status</span>
-          <span className="text-right">Letter</span>
-        </div>
-        <ol className="grid grid-cols-1 gap-1">
-          {stages.map((s) => {
-            const date = stageDate(s);
-            const late = s.overdueDays > 0;
-            const raisable = canRaise && s.canRaiseLetter;
-            const requested = !raisable && !s.letterNo && !!s.letterRequestedAt && s.state === "work-done";
-            return (
-              <li key={s.n} id={`m${s.n}`} className="glass-row scroll-mt-28 px-3 py-2.5">
-                <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 ${COLS} md:items-center`}>
-                  <div className="min-w-0 basis-full md:basis-auto">
-                    <p className="truncate text-15 font-semibold text-ink">
-                      <span className="figure mr-2 text-ink-soft">{s.n === 0 ? "S" : s.n}</span>
-                      {s.name}
-                      <span className="figure ml-2 text-13 font-normal text-ink-soft">{weeksLabel(s.dueClock, s.dueWeek, s.dueWeek)}</span>
-                    </p>
+        <div className="@container">
+          <div aria-hidden="true" className={`lettering hidden gap-x-3 px-3 pb-1 text-ink-soft ${COLS}`}>
+            <span>Stage</span>
+            <span className="text-right">Amount</span>
+            <span>Date</span>
+            <span>Status</span>
+            <span className="text-right">Letter</span>
+          </div>
+          <ol className="grid grid-cols-1 gap-1">
+            {stages.map((s) => {
+              const date = stageDate(s);
+              const late = s.overdueDays > 0;
+              const raisable = canRaise && s.canRaiseLetter;
+              const requested = !raisable && !s.letterNo && !!s.letterRequestedAt && s.state === "work-done";
+              return (
+                <li key={s.n} id={`m${s.n}`} className="glass-row scroll-mt-28 px-3 py-2.5">
+                  <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 ${COLS} @3xl:items-center`}>
+                    <div className="min-w-0 basis-full @3xl:basis-auto">
+                      <p className="truncate text-15 font-semibold text-ink">
+                        <span className="figure mr-2 text-ink-soft">{s.n === 0 ? "S" : s.n}</span>
+                        {s.name}
+                        <span className="figure ml-2 text-13 font-normal text-ink-soft">{weeksLabel(s.dueClock, s.dueWeek, s.dueWeek)}</span>
+                      </p>
+                    </div>
+                    <span className="figure text-15 text-ink @3xl:text-right">{inr(s.total)}</span>
+                    <span className={`text-13 ${late ? "late-text" : "text-ink"}`}>
+                      <span className="text-ink-soft @3xl:hidden">{date.label} </span>
+                      {dated(date.at)}
+                    </span>
+                    <span>
+                      <StatusChip tone={s.tone}>{s.status}</StatusChip>
+                    </span>
+                    <span className={`ml-auto min-w-0 justify-end @3xl:ml-0 @3xl:flex ${raisable || requested ? "flex" : "hidden"}`}>
+                      {raisable ? (
+                        <button
+                          type="button"
+                          className={s.n === firstRaise ? rowPrimary : rowBtn}
+                          aria-disabled={pause.pending !== null}
+                          onClick={(e) => raise(s, e.currentTarget)}
+                        >
+                          <IconSend /> Raise letter
+                        </button>
+                      ) : s.letterNo ? (
+                        <span className="hidden min-w-0 items-center gap-1.5 text-13 text-ink @3xl:inline-flex">
+                          <IconFile className="text-ink-soft" label="Demand letter" />
+                          <span className="truncate">{s.letterNo}</span>
+                        </span>
+                      ) : (
+                        requested && <StatusChip tone="late">Requested</StatusChip>
+                      )}
+                    </span>
                   </div>
-                  <span className="figure text-15 text-ink md:text-right">{inr(s.total)}</span>
-                  <span className={`text-13 ${late ? "late-text" : "text-ink"}`}>
-                    <span className="text-ink-soft md:hidden">{date.label} </span>
-                    {dated(date.at)}
-                  </span>
-                  <span>
-                    <StatusChip tone={s.tone}>{s.status}</StatusChip>
-                  </span>
-                  <span className={`ml-auto min-w-0 justify-end md:ml-0 md:flex ${raisable || requested ? "flex" : "hidden"}`}>
-                    {raisable ? (
-                      <button
-                        type="button"
-                        className={s.n === firstRaise ? rowPrimary : rowBtn}
-                        aria-disabled={pause.pending !== null}
-                        onClick={(e) => raise(s, e.currentTarget)}
-                      >
-                        <IconSend /> Raise letter
-                      </button>
-                    ) : s.letterNo ? (
-                      <span className="hidden min-w-0 items-center gap-1.5 text-13 text-ink md:inline-flex">
-                        <IconFile className="text-ink-soft" label="Demand letter" />
-                        <span className="truncate">{s.letterNo}</span>
-                      </span>
-                    ) : (
-                      requested && <StatusChip tone="late">Requested</StatusChip>
-                    )}
-                  </span>
-                </div>
-              </li>
-            );
-          })}
-        </ol>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
       </Panel>
 
       <Panel

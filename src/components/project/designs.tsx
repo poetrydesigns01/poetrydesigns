@@ -82,8 +82,8 @@ export function ProjectDesigns({ projectId }: { projectId: ProjectId }) {
                 rows={s.items}
                 rowKey={(item) => item.id}
                 // Five tables stand one above another: fixed widths give them one column grid.
-                // Below 1280 px there is no room for it, so the rows stay cards.
-                wide="xl"
+                // Until the tab is 56rem wide (never beside the chat at 1440 px) the rows stay cards.
+                wide="@4xl"
                 fixed
                 chip={(item) => <StatusChip tone={item.tone}>{item.statusWords}</StatusChip>}
                 columns={[

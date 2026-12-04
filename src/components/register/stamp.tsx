@@ -4,7 +4,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { mayViewBdAs, useDemo, useFirm } from "@/lib/demo-store";
+import { mayViewAs, useDemo, useFirm } from "@/lib/demo-store";
 import { carbonLine, type StampView } from "@/lib/firm";
 import { ROLE_PEOPLE, type Person, type PersonId, type StaffRole } from "@/lib/firm-data";
 import { formatStampShort } from "@/lib/format";
@@ -88,8 +88,9 @@ export function CarbonLine({ stamp }: { stamp: StampView }) {
   // record is seen as the last staff role used.
   const here = roleOfHref(pathname) ?? (pathname.startsWith("/staff/") ? demo.lastRole : null);
   const self = here === null ? null : here === "client" ? "meera" : viewerIdOf(here, demo.viewers, demo.session);
-  // A business executive signed in never sees a business screen as the Business Head.
-  const person = seeAsTarget(carbon.to, carbon.href, firm.person, self, (p) => p.role !== "bd" || mayViewBdAs(demo.session, p.id));
+  // A business executive signed in never sees a business screen as the Business Head, nor a
+  // junior architect an architect screen as a senior.
+  const person = seeAsTarget(carbon.to, carbon.href, firm.person, self, (p) => p.role === "client" || mayViewAs(demo.session, p.role, p.id, firm.people));
   // Site screens are used outdoors on a phone: their targets are 56 px.
   const site = pathname === "/staff/site" || pathname.startsWith("/staff/site/");
 

@@ -511,8 +511,11 @@ export function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | nu
         detail: event.comment || undefined,
       };
     }
-    case "post.added":
-      return { ...base, projectId: event.post.projectId, action: `Posted in the ${projectName(event.post.projectId)} thread.` };
+    case "post.added": {
+      const shared = event.post.photos.length + (event.post.images?.length ?? 0) + (event.post.files?.length ?? 0);
+      const photos = shared === 0 ? "" : shared === 1 ? " a photo" : ` ${shared} photos`;
+      return { ...base, projectId: event.post.projectId, action: `Posted${photos} in the ${projectName(event.post.projectId)} thread.` };
+    }
     case "draft.saved": {
       const client = seedDrafts.find((d) => d.id === event.draftId)?.step1?.clients[0];
       const draft = event.draftId === "kulkarni" ? "the Kulkarni Eco Home draft" : client ? `${client}’s draft` : "the new draft";
@@ -708,7 +711,7 @@ export function threadPosts(events: FirmEvent[]): Post[] {
           projectId: event.projectId,
           by: from,
           at,
-          text: `Revised pricing is ready: ${inr(withGst(event.value).total)} with GST.${line ? ` ${line}` : ""}`,
+          text: `Revised pricing is ready. Net cost ${inr(withGst(event.value).total)} with GST.${line ? ` ${line}` : ""}`,
           photos: [],
           storey: null,
           kind: "revision",

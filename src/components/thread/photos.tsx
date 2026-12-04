@@ -5,13 +5,19 @@
 
 import { useEffect, useRef } from "react";
 import { SamplePhoto } from "@/components/instruments/sample-photo";
-import type { PhotoKind, Post } from "@/lib/firm-data";
+import { imagesOf } from "@/lib/chat-images";
+import type { ChatImage, PhotoKind, Post } from "@/lib/firm-data";
 import { CloseIcon, ImageIcon, NextIcon, PrevIcon } from "./icons";
 
-// Photos in the chat. A site photo is one of the drawn sample kinds; a photo picked from the
-// device is kept by its file name, and shows as itself for as long as this tab is open.
+// Photos in the chat. A site photo is one of the drawn site kinds; a photo from the device is
+// kept with the post itself (made small first, chat-images.ts), so the team and the client both
+// see it after a reload. Older posts kept a device photo by its file name only: those show as a
+// named tile.
 
-export type ChatPhoto = { type: "sample"; kind: PhotoKind } | { type: "file"; name: string };
+export type ChatPhoto =
+  | { type: "sample"; kind: PhotoKind }
+  | { type: "image"; image: ChatImage }
+  | { type: "file"; name: string };
 
 export const SAMPLE_KINDS: PhotoKind[] = ["slab-pour", "shuttering", "curing", "columns", "blocks", "tiles", "steel", "sand"];
 
@@ -26,38 +32,41 @@ const SAMPLE_WORDS: Record<PhotoKind, string> = {
   sand: "Sand",
 };
 
-/** Photos chosen from the device in this tab, by file name. Written only in handlers. */
-const deviceUrls = new Map<string, string>();
-
-export function rememberDevicePhoto(name: string, file: Blob) {
-  const old = deviceUrls.get(name);
-  if (old) URL.revokeObjectURL(old);
-  deviceUrls.set(name, URL.createObjectURL(file));
-}
-
-export function photosOf(post: Pick<Post, "photos" | "files">): ChatPhoto[] {
+export function photosOf(post: Pick<Post, "photos" | "files" | "images">): ChatPhoto[] {
   return [
+    ...imagesOf(post).map((image): ChatPhoto => ({ type: "image", image })),
     ...post.photos.map((kind): ChatPhoto => ({ type: "sample", kind })),
     ...(post.files ?? []).map((name): ChatPhoto => ({ type: "file", name })),
   ];
 }
 
 export function photoWords(photo: ChatPhoto): string {
-  return photo.type === "sample" ? SAMPLE_WORDS[photo.kind] : photo.name;
+  if (photo.type === "sample") return SAMPLE_WORDS[photo.kind];
+  return photo.type === "image" ? photo.image.name : photo.name;
+}
+
+/** A photo from a device says nothing by its file name: it reads as whose it is and when. */
+function spokenAs(photo: ChatPhoto, from: string | undefined): string {
+  return photo.type !== "sample" && from ? from : photoWords(photo);
+}
+
+/** Width over height for one photo shown alone: its own shape, kept between 3 by 4 and 16 by 10. */
+function shapeOf(photo: ChatPhoto): number {
+  if (photo.type !== "image") return 4 / 3;
+  return Math.min(1.6, Math.max(0.75, photo.image.width / photo.image.height));
 }
 
 /**
  * One photo filling its box (4 by 3 unless the box says otherwise). `from` says whose post it
- * came in and when ("Photo from Suresh Gowda, Today 10:05 am"); a photo from the device reads
- * as that, since its file name says nothing. A sample is described by its drawing.
+ * came in and when ("Photo from Suresh Gowda, Today 10:05 am"). A drawn site photo is described
+ * by its drawing.
  */
 export function PhotoArt({ photo, from }: { photo: ChatPhoto; from?: string }) {
   if (photo.type === "sample") return <SamplePhoto kind={photo.kind} tag={false} />;
-  const url = deviceUrls.get(photo.name);
-  if (url) {
-    // A local blob from the device: nothing for the image optimiser to fetch.
+  if (photo.type === "image") {
+    // A small data URL kept with the post: nothing for the image optimiser to fetch.
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={url} alt={from ?? photo.name} />;
+    return <img src={photo.image.src} alt={from ?? photo.image.name} decoding="async" />;
   }
   return (
     <span
@@ -71,7 +80,10 @@ export function PhotoArt({ photo, from }: { photo: ChatPhoto; from?: string }) {
   );
 }
 
-/** The photos in a bubble: one wide, or a grid of two columns with "+n" on the fourth. */
+/**
+ * The photos in a bubble: one photo as wide as the bubble in its own shape, or a grid of two
+ * columns with "+n" on the fourth.
+ */
 export function PhotoGrid({
   photos,
   from,
@@ -84,25 +96,29 @@ export function PhotoGrid({
 }) {
   const shown = photos.slice(0, 4);
   const more = photos.length - shown.length;
+  const alone = shown.length === 1;
   return (
-    <div className={`grid gap-1 ${shown.length === 1 ? "w-64 max-w-full grid-cols-1" : "w-72 max-w-full grid-cols-2"}`}>
-      {shown.map((photo, i) => (
-        <button
-          key={`${photo.type}-${i}`}
-          type="button"
-          className={`chat-photo ${shown.length === 3 && i === 0 ? "col-span-2" : ""}`}
-          style={shown.length === 3 && i === 0 ? { aspectRatio: "8 / 3" } : undefined}
-          onClick={() => onOpen(i)}
-          aria-label={`Open photo ${i + 1} of ${photos.length}: ${photo.type === "file" && from ? from : photoWords(photo)}`}
-        >
-          <PhotoArt photo={photo} from={from} />
-          {i === 3 && more > 0 && (
-            <span className="chat-photo-more" aria-hidden>
-              +{more}
-            </span>
-          )}
-        </button>
-      ))}
+    <div className={`chat-photos grid gap-1 ${alone ? "grid-cols-1" : "grid-cols-2"}`}>
+      {shown.map((photo, i) => {
+        const wide = shown.length === 3 && i === 0;
+        return (
+          <button
+            key={`${photo.type}-${i}`}
+            type="button"
+            className={`chat-photo ${wide ? "col-span-2" : ""}`}
+            style={wide ? { aspectRatio: "8 / 3" } : alone ? { aspectRatio: String(shapeOf(photo)) } : undefined}
+            onClick={() => onOpen(i)}
+            aria-label={`Open photo ${i + 1} of ${photos.length}: ${spokenAs(photo, from)}`}
+          >
+            <PhotoArt photo={photo} from={from} />
+            {i === 3 && more > 0 && (
+              <span className="chat-photo-more" aria-hidden>
+                +{more}
+              </span>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -142,7 +158,7 @@ export function Lightbox({
     <dialog
       ref={ref}
       className="chat-lightbox"
-      aria-label={photo ? (photo.type === "file" && from ? from : photoWords(photo)) : "Photo"}
+      aria-label={photo ? spokenAs(photo, from) : "Photo"}
       onClose={onClose}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
@@ -165,7 +181,11 @@ export function Lightbox({
             </button>
           </div>
           <div className="relative">
-            <div className="chat-photo">
+            {/* A photo from a device keeps its own shape, so a phone's upright photo fills the screen. */}
+            <div
+              className="chat-photo"
+              style={photo.type === "image" ? { aspectRatio: String(photo.image.width / photo.image.height) } : undefined}
+            >
               <PhotoArt photo={photo} from={from} />
             </div>
             {many && (

@@ -7,6 +7,7 @@ import { useId, useState } from "react";
 import { ProjectTile } from "@/components/shared/project-tile";
 import { ThumbnailUpload } from "@/components/shared/thumbnail-upload";
 import { useFirm } from "@/lib/demo-store";
+import { PROJECT_HREF } from "@/lib/project-routes";
 import { Count } from "./glass-kit";
 import { healthOf } from "./portfolio";
 
@@ -52,7 +53,7 @@ export function ProjectTiles() {
               <li key={p.id} className="min-w-0">
                 <ProjectTile
                   project={p}
-                  href={`/staff/projects/${p.id}/programme`}
+                  href={PROJECT_HREF.stages(p.id)}
                   badge={health.tone === "late" ? health : undefined}
                   className="h-full content-start"
                 />

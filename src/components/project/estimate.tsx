@@ -3,63 +3,109 @@
  */
 "use client";
 
-import Link from "next/link";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { dayWords } from "@/components/admin/admin-data";
-import { Empty, Icon, inrShort, Panel, StatCard } from "@/components/admin/glass-kit";
+import { Empty, Icon, Panel } from "@/components/admin/glass-kit";
+import { stateTone } from "@/components/pricing/pricing-kit";
+import { StaffRevisedPricing } from "@/components/pricing/staff-pricing";
+import { StatusChip } from "@/components/register/status-chip";
 import { SpecCard } from "@/components/specs/spec-card";
 import { withGst } from "@/lib/demo-data";
 import { useFirm } from "@/lib/demo-store";
-import { estimate, estimateInputFor, GST_PERCENT } from "@/lib/estimate";
+import { estimate, estimateInputFor } from "@/lib/estimate";
+import type { Firm } from "@/lib/firm";
 import type { ProjectId } from "@/lib/firm-data";
 import { inr, inrDelta } from "@/lib/format";
-import { PRICING_HREF } from "@/lib/pricing";
-import { Stats } from "./record-kit";
+import { REVISED_PRICING_ANCHOR } from "@/lib/project-routes";
 
-// The agreement and the estimate, read only: the signed value and every addendum since
-// (each before and with GST, since payments and demand letters are paid with GST), the spec
-// the project was signed on beside it, then the estimate in two parts (the house, the work
-// around it) and the grand total.
+// The Estimate tab, one place for the money as agreed: the agreement (the contract value as
+// signed, every addendum since and the net cost they come to, each before and with GST) with
+// the spec beside it, the estimate as signed in two parts and its grand total; then, while the
+// project has revised pricing or may have one, the revised pricing section with every action.
+// The contract value is only ever the signed figure; revised pricing's final figure is the net
+// cost. Each figure shows once: the revised area and add-ons live in their own section, so the
+// estimate above stays as signed. Two columns follow the tab's own width (a container), so the
+// chat panel beside the tab never squeezes them.
 
-type Line = { name: string; sub?: string; amount: number };
+type Line = { name: string; sub?: string; amount: number; chip?: string };
+
+function subscribeHash(onChange: () => void) {
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
+}
+
+function readHash(): string {
+  try {
+    return decodeURIComponent(window.location.hash.slice(1));
+  } catch {
+    return "";
+  }
+}
+
+/** The estimate as signed: priced without revised pricing, which has its own section below. */
+function signedInput(projectId: ProjectId, firm: Firm) {
+  return estimateInputFor(projectId, { ...firm, revisedPricingFor: () => null });
+}
 
 export function ProjectEstimate({ projectId }: { projectId: ProjectId }) {
   const firm = useFirm();
+  const hash = useSyncExternalStore(subscribeHash, readHash, () => "");
+  const pricingRef = useRef<HTMLDivElement>(null);
   const p = firm.project(projectId);
+  const shows = !!p && p.phase !== "draft" && firm.showsRevisedPricing(projectId);
+  // A link to "#revised-pricing" (a Today row, the old Revised pricing tab) lands on the
+  // section: the tab is drawn once the record is read, after the browser's own jump.
+  useEffect(() => {
+    if (shows && hash === REVISED_PRICING_ANCHOR) pricingRef.current?.scrollIntoView({ block: "start" });
+  }, [hash, shows]);
   if (!p || p.phase === "draft") return null;
-  const [signed, ...addenda] = p.valueHistory;
-  const changes = addenda.reduce((t, a) => t + a.amount, 0);
-  const input = estimateInputFor(projectId, firm);
+
+  const addenda = p.valueHistory.slice(1);
+  const input = signedInput(projectId, firm);
   const result = input ? estimate(input) : null;
   const spec = firm.projectSpec(projectId);
-  // Once revised pricing is with the client, the house below is priced on it, not as signed.
-  const revised = firm.revisedPricingFor(projectId);
-  const pending = revised && (revised.state === "sent" || revised.state === "returned") ? revised : null;
+  const revised = shows ? firm.revisedPricingFor(projectId) : null;
+  // While it is being worked on, a chip at the top leads down to it.
+  const live = revised && revised.state !== "approved" ? revised : null;
+  // A sump or compound wall that revised pricing prices in the house is said once there: its
+  // signed Part B line is marked, so nobody counts it twice.
+  const inRevised = new Set(revised?.addOns.map((a) => a.preset) ?? []);
+  const movedNames = new Set(
+    (input?.partB ?? [])
+      .filter((item) => (item.id === "compound" && inRevised.has("compound-wall")) || (item.id === "sump" && inRevised.has("sump")))
+      .map((item) => item.name),
+  );
 
   const agreement = (
     <Panel
       title="Agreement"
       aside={
-        <span className="inline-flex items-center gap-1.5 text-13 text-ink-soft">
-          <Icon name="file" className="size-3.5" />
-          Signed agreement.pdf
+        <span className="flex flex-wrap items-center gap-x-3">
+          {live && (
+            <a href={`#${REVISED_PRICING_ANCHOR}`} className="inline-flex min-h-11 items-center">
+              <StatusChip tone={stateTone(live)}>{`Revised pricing · ${live.stateWords}`}</StatusChip>
+            </a>
+          )}
+          <span className="inline-flex items-center gap-1.5 text-13 text-ink-soft">
+            <Icon name="file" className="size-3.5" />
+            Signed agreement.pdf
+          </span>
         </span>
       }
     >
       <ul className="grid gap-1">
-        {p.valueHistory.map((step, i) => (
-          <li key={`${step.label}-${i}`} className="glass-row flex items-center justify-between gap-4 px-3 py-2.5">
-            <span className="grid min-w-0">
-              <span className="text-15 font-semibold">{step.label}</span>
-              {step.at && <span className="text-13 text-ink-soft">{dayWords(step.at)}</span>}
-            </span>
-            <WithGst amount={step.amount} signed={i > 0} />
-          </li>
+        <ValueRow
+          label="Contract value"
+          sub={p.signedOn ? `Signed ${dayWords(p.signedOn)}` : "Not signed"}
+          amount={p.signedContract.amount}
+        />
+        {addenda.map((step, i) => (
+          <ValueRow key={`${step.label}-${i}`} label={step.label} sub={step.at ? dayWords(step.at) : undefined} amount={step.amount} signed />
         ))}
         {addenda.length > 0 && (
           <li className="flex items-center justify-between gap-4 border-t border-ink/10 px-3 pt-3 pb-1">
-            <span className="text-15 font-semibold">Contract now</span>
-            <WithGst amount={p.contract.amount} strong />
+            <span className="text-15 font-semibold">Net cost</span>
+            <WithGst amount={p.netCost.amount} strong />
           </li>
         )}
       </ul>
@@ -67,17 +113,10 @@ export function ProjectEstimate({ projectId }: { projectId: ProjectId }) {
   );
 
   return (
-    <div className="grid gap-5">
-      <Stats cols={4} label="Contract value">
-        <StatCard label="Signed" value={inrShort(signed?.amount ?? p.originalValue)} sub={p.signedOn ? dayWords(p.signedOn) : "Not signed"} icon="file" />
-        <StatCard label="Changes" value={addenda.length === 0 ? "–" : inrShort(changes)} sub={`${addenda.length} ${addenda.length === 1 ? "addendum" : "addenda"}`} icon="plus" />
-        <StatCard label="Contract now" value={inrShort(p.contract.amount)} sub="Before GST" icon="rupee" />
-        <StatCard label="With GST" value={inrShort(p.contract.total)} sub={`Contract now + ${GST_PERCENT}%`} icon="rupee" />
-      </Stats>
-
-      {/* The spec takes the space right of the agreement from 1024 px. */}
+    <div className="@container grid gap-5">
+      {/* The spec takes the space right of the agreement once the tab is 768 px wide. */}
       {spec ? (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)]">
+        <div className="grid gap-5 @3xl:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)]">
           {agreement}
           <SpecCard projectId={projectId} specId={spec.specId} />
         </div>
@@ -91,7 +130,7 @@ export function ProjectEstimate({ projectId }: { projectId: ProjectId }) {
         </Panel>
       ) : (
         <>
-          <div className="grid gap-5 lg:grid-cols-2">
+          <div className="grid gap-5 @4xl:grid-cols-2">
             <Part
               title="A. The house"
               lines={[
@@ -105,13 +144,7 @@ export function ProjectEstimate({ projectId }: { projectId: ProjectId }) {
               amount={result.partA.amount}
               gst={result.partA.gst}
               total={result.partA.total}
-              aside={
-                pending ? (
-                  <Link href={PRICING_HREF.staff(projectId)} className="glass-chip chip-waiting">
-                    Revised pricing · {pending.stateWords}
-                  </Link>
-                ) : undefined
-              }
+              aside={revised ? <span className="glass-chip">As signed</span> : undefined}
             />
             <Part
               title="B. Around the house"
@@ -119,6 +152,7 @@ export function ProjectEstimate({ projectId }: { projectId: ProjectId }) {
                 name: item.name,
                 sub: item.formula === inr(item.amount) ? undefined : item.formula,
                 amount: item.amount,
+                chip: movedNames.has(item.name) ? "In revised pricing" : undefined,
               }))}
               amount={result.partB.amount}
               gst={result.partB.gst}
@@ -138,7 +172,26 @@ export function ProjectEstimate({ projectId }: { projectId: ProjectId }) {
           </section>
         </>
       )}
+
+      {shows && (
+        <div id={REVISED_PRICING_ANCHOR} ref={pricingRef} className="scroll-mt-4 pt-3">
+          <StaffRevisedPricing projectId={projectId} />
+        </div>
+      )}
     </div>
+  );
+}
+
+/** A line of the agreement: its name and date, the figure before GST with its with-GST figure under it. */
+function ValueRow({ label, sub, amount, signed = false }: { label: string; sub?: string; amount: number; signed?: boolean }) {
+  return (
+    <li className="glass-row flex items-center justify-between gap-4 px-3 py-2.5">
+      <span className="grid min-w-0">
+        <span className="text-15 font-semibold">{label}</span>
+        {sub && <span className="text-13 text-ink-soft">{sub}</span>}
+      </span>
+      <WithGst amount={amount} signed={signed} />
+    </li>
   );
 }
 
@@ -165,9 +218,10 @@ function Part({
         <ul className="grid gap-1">
           {lines.map((line) => (
             <li key={line.name} className="glass-row flex items-center justify-between gap-4 px-3 py-2.5">
-              <span className="grid min-w-0">
+              <span className="grid min-w-0 justify-items-start gap-0.5">
                 <span className="text-15 font-semibold">{line.name}</span>
                 {line.sub && <span className="text-13 text-ink-soft">{line.sub}</span>}
+                {line.chip && <span className="glass-chip chip-locked">{line.chip}</span>}
               </span>
               <span className="figure whitespace-nowrap text-15">{inr(line.amount)}</span>
             </li>

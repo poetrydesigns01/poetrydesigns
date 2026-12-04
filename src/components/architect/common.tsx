@@ -25,7 +25,7 @@ export type ArchitectView = {
 export function useArchitect(): ArchitectView {
   const demo = useDemo();
   const firm = useFirm();
-  const id = viewerIdOf("architect", demo.viewers);
+  const id = viewerIdOf("architect", demo.viewers, demo.session);
   const person = firm.person(id);
   const scope = useScope("architect");
   return { id, person, first: person?.first ?? "", senior: Boolean(person?.senior), scope };

@@ -9,27 +9,35 @@ import {
   type FeeRule,
   type SeedDeskEvent,
 } from "./bd-data";
-import type { FirmEvent, PersonId, ProjectId } from "./firm-data";
+import { people, type FirmEvent, type PersonId, type ProjectId } from "./firm-data";
+import { datePart } from "./format";
 import type { Tone } from "./portal";
+import { stageWords, type StageKey } from "./stage-requests";
 
-// Client requests for architect time (more advisory hours, a design change) and the fee that
-// follows. They go to the Project Head, not BD: the head approves or declines; an approval
-// works the fee out at once from the admin's rate (hours x rate, plus GST); the client approves
-// the fee; finance bills it and records the money. Either side can escalate a request to the
-// client's BD person, who settles it (and may waive the fee). Pure; no clock.
+// Client requests for architect time (more advisory hours, a change) and the fee that
+// follows. Only the client raises one, inside a stage (stage-requests.ts). They go to the
+// Project Head, not BD: the head approves or declines; an approval works the fee out at once
+// from the admin's rate (hours x rate, plus GST); the client approves the fee; finance bills it
+// and records the money. Either side can escalate a request to the client's BD person, who
+// settles it (and may waive the fee). Pure; no clock.
 
 /** Seed and tab events in one list, oldest first, for the derivations here and in desk.ts. */
 export type DeskEvent = FirmEvent | SeedDeskEvent;
 
 const SORTED_SEED: SeedDeskEvent[] = [...seedDeskEvents].sort((a, b) => (a.at === b.at ? 0 : a.at < b.at ? -1 : 1));
 
+/** The people who may raise a client request in the tab: the clients. */
+const CLIENTS = new Set<PersonId>(people.filter((p) => p.role === "client").map((p) => p.id));
+
 /**
  * The seed (by time), then the tab's events in the order they were recorded. Every seed fact is
  * older than the tab, and a tab stamp is TODAY plus the browser's clock, so sorting the tab by
- * stamp could put an approval before its request (just after midnight, say).
+ * stamp could put an approval before its request (just after midnight, say). Only clients raise
+ * requests: a request the tab recorded from anyone else is left out (the seed keeps the few
+ * business development logged for clients before the portal).
  */
 export function deskEvents(events: FirmEvent[]): DeskEvent[] {
-  return [...SORTED_SEED, ...events];
+  return [...SORTED_SEED, ...events.filter((e) => e.kind !== "client-request.raised" || CLIENTS.has(e.by))];
 }
 
 /** The admin's fee rule as it stands. */
@@ -117,7 +125,13 @@ export type EscalationView = {
   open: boolean;
 };
 
-export type ClientRequestView = ClientRequestBody & {
+export type ClientRequestView = Omit<ClientRequestBody, "stage"> & {
+  /** The stage it was raised inside: as the client named it, or the stage in hand that day for an older one. */
+  stage: StageKey;
+  /** "Milestone 5". */
+  stageName: string;
+  /** "First floor roof slab". */
+  stageShort: string;
   raisedAt: string;
   raisedBy: PersonId;
   /** The client's name: who asked. */
@@ -145,7 +159,8 @@ export type ClientRequestView = ClientRequestBody & {
   open: boolean;
 };
 
-type ProjectFacts = (id: ProjectId) => { head: PersonId; client: string } | undefined;
+/** A project's Project Head and client name, and the stage in hand on a day (for requests raised without one). */
+type ProjectFacts = (id: ProjectId) => { head: PersonId; client: string; stageAt?: (date: string) => StageKey } | undefined;
 
 /** Every client request, seed and tab, newest first. */
 export function deriveClientRequests(all: DeskEvent[], facts: ProjectFacts): ClientRequestView[] {
@@ -155,8 +170,13 @@ export function deriveClientRequests(all: DeskEvent[], facts: ProjectFacts): Cli
     if (e.kind === "client-request.raised") {
       if (map.has(e.request.id)) continue;
       const f = facts(e.request.projectId);
+      const stage = e.request.stage ?? f?.stageAt?.(datePart(e.at)) ?? "planning-design";
+      const words = stageWords(stage);
       map.set(e.request.id, {
         ...e.request,
+        stage,
+        stageName: words.name,
+        stageShort: words.short,
         raisedAt: e.at,
         raisedBy: e.by,
         askedBy: e.request.askedBy ?? f?.client ?? "Client",

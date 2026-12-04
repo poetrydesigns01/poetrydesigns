@@ -44,6 +44,7 @@ import {
   type RevisedAddOnInput,
   type RevisedPreset,
 } from "./pricing-data";
+import { PROJECT_HREF } from "./project-routes";
 import {
   copySheet,
   findLine,
@@ -62,13 +63,17 @@ import {
 // lines, the sheet a draft is pricing on, each project's revised pricing (its figures, its new
 // schedule and where it stands) and the add-on rack rates. Revised pricing is prepared by a
 // business executive and approved by the Business Head before the client sees it; his own
-// goes straight to the client. Pure: TODAY, never the clock.
+// goes straight to the client. Its final figure is the Net cost: the contract stays as signed
+// (Poetry, 4 Dec), so never call it a new or changed contract value. Pure: TODAY, never the clock.
 
 // ---- Where rows link (screens may move; change them here) ----
 
 export const PRICING_HREF = {
-  /** Staff prepare, send and answer revised pricing here (the project's Revised pricing tab). */
-  staff: (id: ProjectId) => `/staff/projects/${id}/pricing`,
+  /**
+   * Staff prepare, send and answer revised pricing here: its section on the project's Estimate
+   * tab, under the signed estimate (the Revised pricing tab, /pricing, was merged into it).
+   */
+  staff: (id: ProjectId) => PROJECT_HREF.revisedPricing(id),
   /**
    * The client reads and approves revised pricing here, for whichever of her houses it is. (The
    * cottage's old pages, /client/farm-cottage, redirect to /client in next.config.ts.)
@@ -199,13 +204,20 @@ export type RevisedPricingView = {
   areaValue: Priced;
   addOns: RevisedAddOnView[];
   addOnsValue: Priced;
-  /** The contract value before this pricing. */
+  /**
+   * The contract value as signed (before GST, its GST, with GST). The contract stays the same:
+   * this is the only figure to label "Contract value".
+   */
+  contract: Priced;
+  /** The net cost before this pricing: the signed contract value plus any earlier addenda. Label it "Was" or "Net cost before". */
   previous: Priced;
-  /** The new contract value: final area × rate + add-ons. */
+  /** The Net cost: final area × the signed rate + add-ons. Never a "new contract value". The same figure as `netCost`. */
   next: Priced;
+  /** The final figure, labelled "Net cost": `next` under its own name (no other money). */
+  netCost: Priced;
   /** next − previous, each figure signed. */
   difference: Priced;
-  /** The sign-up and ten instalments on the new value; billed and paid rows keep their amounts. */
+  /** The sign-up and ten instalments on the net cost; billed and paid rows keep their amounts. */
   schedule: RespreadRow[];
   /** `note` in amounts before GST (beside the estimate); `noteWithGst` beside the with-GST instalments. */
   gap: { amount: number; into: number | null; note: string | null; noteWithGst: string | null };
@@ -267,6 +279,12 @@ export type PricingApi = {
   revisedPricingOf: (id: string) => RevisedPricingView | undefined;
   /** A project's revised pricing (one per project), or null. */
   revisedPricingFor: (projectId: ProjectId) => RevisedPricingView | null;
+  /**
+   * Whether the project's Estimate tab shows the revised pricing section under the signed
+   * estimate: it has one, or may have one (invited or in design, after design and before
+   * construction). The Revised pricing tab drew on the same rule.
+   */
+  showsRevisedPricing: (projectId: ProjectId) => boolean;
   /**
    * May this person prepare revised pricing on the project? Business development only (the
    * executives, and the Business Head), before construction. The Project Head, finance and the
@@ -610,6 +628,7 @@ export function derivePricing({ events, seeds, drafts, people }: PricingInput): 
       ...priced(addOnAmount(a, perimeter)),
       formula: addOnFormula(a, perimeter),
     }));
+    // area × rate + add-ons (estimate.ts names it the contract value of a new estimate): here, the net cost.
     const value = contractValue(r.area, p.ratePerSqFt, addOns);
     const previousAmount = p.originalValue + p.revisions.reduce((sum, x) => sum + x.amount, 0);
     const previous = priced(previousAmount);
@@ -665,8 +684,10 @@ export function derivePricing({ events, seeds, drafts, people }: PricingInput): 
       areaValue: priced(value.base),
       addOns,
       addOnsValue: priced(value.addOns),
+      contract: priced(p.originalValue),
       previous,
       next,
+      netCost: next,
       difference: { amount: next.amount - previous.amount, gst: next.gst - previous.gst, total: next.total - previous.total },
       schedule: spread.rows,
       gap: {
@@ -780,6 +801,10 @@ export function derivePricing({ events, seeds, drafts, people }: PricingInput): 
       revisedPricing: views,
       revisedPricingOf: (id) => views.find((v) => v.id === id),
       revisedPricingFor: viewFor,
+      showsRevisedPricing: (projectId) => {
+        const p = seedOf(projectId);
+        return !!p && (!!viewFor(projectId) || PRICING_PHASES.has(p.phase));
+      },
       canPrice,
       pricingActions,
       pricingForHead: views

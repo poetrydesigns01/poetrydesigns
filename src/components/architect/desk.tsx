@@ -11,16 +11,18 @@ import { StatusChip } from "@/components/register/status-chip";
 import { AttentionList } from "@/components/shared/attention-list";
 import { ProjectTile } from "@/components/shared/project-tile";
 import { TODAY } from "@/lib/demo-data";
-import { DRAWING_HREF } from "@/lib/drawing-schedule";
+import { DRAWING_HREF, dayWords } from "@/lib/drawing-schedule";
+import type { DrawingView } from "@/lib/drawings";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import type { ProjectId } from "@/lib/firm-data";
-import type { DesignItemView, TaskDrawingView, Tone } from "@/lib/portal";
-import { addDays, datePart, dayCount, daysBetween, inrDelta } from "@/lib/format";
+import type { DesignItemView, Tone } from "@/lib/portal";
+import { PROJECT_HREF } from "@/lib/project-routes";
+import { addDays, datePart, dayCount, inrDelta } from "@/lib/format";
 import { todayItems } from "@/lib/today-count";
 import { useArchitect } from "./common";
 import { changeTone } from "./design-bits";
 import { DESIGNS_HREF, isDesignTrack, itemChip } from "./designs";
-import { day, dayTime, Empty, IconArrow, IconEye, IconUpload, Panel, rowBtn, Stat, Stats } from "./glass-ui";
+import { dayTime, Empty, IconArrow, IconEye, IconUpload, Panel, rowBtn, Stat, Stats } from "./glass-ui";
 import { DrawingsByProject, HeadWaiting, TeamStatus } from "./head-desk";
 import { dueNow, planChip, weeksLabel } from "./plan-bits";
 import { ProjectRow } from "./project-row";
@@ -36,12 +38,12 @@ import { ProjectRow } from "./project-row";
 /** "This week" shows this many design tasks; the rest are on the design track. */
 const WEEK_ROWS = 6;
 
-/** Days until a drawing is needed, or how late it is. */
-function drawingChip(d: TaskDrawingView): { tone: Tone; words: string } {
-  if (d.daysLate > 0) return { tone: "late", words: `${d.daysLate} ${d.daysLate === 1 ? "day" : "days"} late` };
-  const left = daysBetween(TODAY, d.neededBy);
-  if (left <= 0) return { tone: "waiting", words: "Due today" };
-  return { tone: left <= 7 ? "waiting" : "locked", words: `Due ${day(d.neededBy)}` };
+/** Where a drawing's timeline stands: days late, being corrected, due in N days, or not started. */
+function drawingChip(d: DrawingView): { tone: Tone; words: string } {
+  if (d.correcting) return { tone: "late", words: "Being corrected" };
+  if (d.overdue) return { tone: "late", words: `${dayWords(d.daysLate)} late` };
+  if (d.clock === "waiting") return { tone: "locked", words: d.clockWords };
+  return { tone: d.dueSoon ? "waiting" : "locked", words: d.dayOf !== null ? `Day ${d.dayOf} of ${d.timelineDays}` : d.dueWords };
 }
 
 export function ArchitectDesk() {
@@ -168,7 +170,7 @@ export function ArchitectDesk() {
         {isHead && (
           <>
             <HeadWaiting person={me.id} attention={attention} />
-            <TeamStatus />
+            <TeamStatus viewer={me.id} />
           </>
         )}
 
@@ -341,7 +343,7 @@ export function ArchitectDesk() {
               <>
                 {timeline && timeline.extraDays > 0 && <span className="late-text text-15">+{timeline.extraDays} days</span>}
                 {me.senior && recommendAt && (
-                  <Link href={`/staff/projects/${recommendAt.id}/programme#changes`} className={rowBtn}>
+                  <Link href={`${PROJECT_HREF.stages(recommendAt.id)}#changes`} className={rowBtn}>
                     Recommend <IconArrow />
                   </Link>
                 )}

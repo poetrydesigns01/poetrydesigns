@@ -2,6 +2,7 @@
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
 import { projects, type DraftId, type PersonId, type ProjectId } from "./firm-data";
+import type { WorkflowStageId } from "./workflow-template";
 
 // Business development and architect refinement: the seed and the event shapes for
 // prospects (the enquiry form and the sales levels), client requests for architect time and
@@ -474,7 +475,9 @@ export const DUPLICATE_MONTHS = 12;
 /** A prospect with no level change for this many days needs a follow-up. */
 export const PROSPECT_IDLE_DAYS = 14;
 
-// ---- Architect fees ----
+// ---- Architect fees and client requests ----
+// Only clients raise requests (more advisory hours, a change), each inside a stage. A few seeds
+// below were logged by business development for clients before the portal (`askedBy`).
 
 /** Set by the admin. Hours bought and design changes are charged at the hourly rate, plus GST. */
 export type FeeRule = {
@@ -493,12 +496,18 @@ export type ClientRequestBody = {
   id: string;
   projectId: ProjectId;
   type: ClientRequestType;
+  /**
+   * The stage it was raised inside (a workflow stage: the Stages tab's rows and the client's
+   * own stage list). Older requests have none: the stage in hand on the day it was raised is
+   * read instead (see stage-requests.ts).
+   */
+  stage?: WorkflowStageId;
   /** Hours asked for (type hours). */
   hours?: number;
   /** "4 more advisory hours", "Skylight over the staircase". */
   title: string;
   note?: string;
-  /** The client who asked, when someone logs it for them: "Priya Nair". */
+  /** The client who asked, when someone logged it for them before the portal: "Priya Nair". */
   askedBy?: string;
 };
 
@@ -564,23 +573,23 @@ export const seedDeskEvents: SeedDeskEvent[] = [
     at: "2026-11-06T18:30",
     by: "kavya",
     kind: "client-request.raised",
-    request: { id: "req-nair-1", projectId: "nair", type: "hours", hours: 4, title: "4 more advisory hours", note: "Kitchen and puja room finishes.", askedBy: "Priya Nair" },
+    request: { id: "req-nair-1", projectId: "nair", stage: "m8", type: "hours", hours: 4, title: "4 more advisory hours", note: "Kitchen and puja room finishes.", askedBy: "Priya Nair" },
   },
-  // Meera: a skylight over the staircase.
+  // Meera: a skylight over the staircase, raised inside Milestone 5 (the first floor roof slab it sits in).
   {
     id: "s-req-2",
     at: "2026-11-09T21:10",
     by: "meera",
     kind: "client-request.raised",
-    request: { id: "req-iyer-1", projectId: "iyer", type: "design-change", title: "Skylight over the staircase", note: "Natural light on the landing." },
+    request: { id: "req-iyer-1", projectId: "iyer", stage: "m5", type: "design-change", title: "Skylight over the staircase", note: "Natural light on the landing." },
   },
-  // D'Souza: study moved to the rear; approved, the client approved the fee, finance to bill.
+  // D'Souza: study moved to the rear, inside Milestone 2 (ground floor block work); approved, the client approved the fee, finance to bill.
   {
     id: "s-req-3",
     at: "2026-10-28T19:00",
     by: "rohan",
     kind: "client-request.raised",
-    request: { id: "req-dsouza-1", projectId: "dsouza", type: "design-change", title: "Study to the rear of the ground floor", askedBy: "Leah D'Souza" },
+    request: { id: "req-dsouza-1", projectId: "dsouza", stage: "m2", type: "design-change", title: "Study to the rear of the ground floor", askedBy: "Leah D'Souza" },
   },
   {
     id: "s-req-4",
@@ -598,7 +607,7 @@ export const seedDeskEvents: SeedDeskEvent[] = [
     at: "2026-10-20T17:00",
     by: "kavya",
     kind: "client-request.raised",
-    request: { id: "req-bhat-1", projectId: "bhat", type: "hours", hours: 3, title: "3 more advisory hours", askedBy: "Sunil Bhat" },
+    request: { id: "req-bhat-1", projectId: "bhat", stage: "m4", type: "hours", hours: 3, title: "3 more advisory hours", askedBy: "Sunil Bhat" },
   },
   {
     id: "s-req-7",
@@ -625,7 +634,7 @@ export const seedDeskEvents: SeedDeskEvent[] = [
     at: "2026-10-10T20:30",
     by: "meera",
     kind: "client-request.raised",
-    request: { id: "req-cottage-1", projectId: "iyer-cottage", type: "design-change", title: "Deeper verandah on the east side" },
+    request: { id: "req-cottage-1", projectId: "iyer-cottage", stage: "planning-design", type: "design-change", title: "Deeper verandah on the east side" },
   },
   {
     id: "s-req-10",
@@ -662,7 +671,7 @@ export const seedDeskEvents: SeedDeskEvent[] = [
     at: "2026-06-02T18:00",
     by: "kavya",
     kind: "client-request.raised",
-    request: { id: "req-fernandes-1", projectId: "fernandes", type: "hours", hours: 2, title: "2 more advisory hours", askedBy: "Neil Fernandes" },
+    request: { id: "req-fernandes-1", projectId: "fernandes", stage: "m9", type: "hours", hours: 2, title: "2 more advisory hours", askedBy: "Neil Fernandes" },
   },
   {
     id: "s-req-15",

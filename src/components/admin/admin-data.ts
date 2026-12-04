@@ -207,8 +207,8 @@ export function exceptionRow(item: TurnItem, firm: Firm): ExceptionRow {
       item,
       margin: withFirst(p?.team.head),
       marginSub: days,
-      action: "Open the programme",
-      href: `${base}/programme`,
+      action: "Open the stages",
+      href: `${base}/stages#revision`,
     };
   if (kind === "client")
     return {
@@ -224,8 +224,8 @@ export function exceptionRow(item: TurnItem, firm: Firm): ExceptionRow {
       item,
       margin: withFirst(p?.team.head),
       marginSub: days,
-      action: "Open the programme",
-      href: `${base}/programme`,
+      action: "Open the stages",
+      href: `${base}/stages#revision`,
     };
   return {
     item,

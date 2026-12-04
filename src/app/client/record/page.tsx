@@ -13,8 +13,9 @@ import { datePart, formatDate, inr, inrDelta } from "@/lib/format";
 
 // Her agreement and every decision since, as proof. Nothing here can be changed: the
 // agreement is view only, the value history only grows, and the log has no edit or delete.
-// The value now is shown before and with GST, since every payment and demand letter is
-// paid with GST. The spec she is building to sits on the right of the agreement and opens
+// The net cost now (the signed contract value with every addendum since) is shown before and
+// with GST, since every payment and demand letter is paid with GST; the contract value itself
+// stays as signed (Poetry, 4 Dec). The spec she is building to sits on the right of the agreement and opens
 // its sheet. Each client project stays on its own: this is always Iyer Residence.
 
 export default function RecordPage() {
@@ -40,7 +41,7 @@ export default function RecordPage() {
         >
           <div>
             <h2 id="record-value" className="lettering text-lime/75">
-              Contract value now
+              Net cost now
             </h2>
             <dl className="mt-1 flex flex-wrap gap-x-6 gap-y-2">
               <div className="grid">
@@ -57,7 +58,7 @@ export default function RecordPage() {
             {history.map((row, i) => (
               <li key={`${row.label}-${row.at}`} className="flex items-baseline justify-between gap-3">
                 <span className="min-w-0">
-                  <span className="block text-15">{i === 0 ? `Signed · ${area.toLocaleString("en-IN")} sq ft` : row.label}</span>
+                  <span className="block text-15">{i === 0 ? `Contract value · ${area.toLocaleString("en-IN")} sq ft` : row.label}</span>
                   <span className="block text-13 text-lime/75">
                     {i === 0 ? `${inr(project.ratePerSqFt)} per sq ft` : row.at ? formatDate(datePart(row.at)) : ""}
                   </span>

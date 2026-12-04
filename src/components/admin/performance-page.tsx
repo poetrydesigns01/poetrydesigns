@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
-import { ScoreRing } from "@/components/score/score-kit";
+import { ScoreRing, useShowsScores } from "@/components/score/score-kit";
 import { NpsScore } from "@/components/shared/nps-score";
 import { useFirm } from "@/lib/demo-store";
 import type { Appraisal } from "@/lib/desk";
@@ -47,6 +47,8 @@ function Delay({ days }: { days: number | null }) {
 
 export function PerformancePage() {
   const firm = useFirm();
+  // Architect scores: the admin's own screen, but never for a junior architect signed in on it.
+  const seesScores = useShowsScores("shalini");
   const [periodId, setPeriodId] = useState<PeriodId>("cycle");
   const [teamSort, setTeamSort] = useState<TeamSort>("delay");
   const [sort, setSort] = useState<Key>("tasks");
@@ -158,7 +160,7 @@ export function PerformancePage() {
                 width: "w-28",
                 phone: false,
                 cell: (a) =>
-                  firm.person(a.personId)?.role === "architect" ? (
+                  seesScores && firm.person(a.personId)?.role === "architect" ? (
                     <ScoreRing score={firm.architectScore(a.personId)} size="sm" />
                   ) : (
                     <span className="font-normal text-ink-soft">–</span>

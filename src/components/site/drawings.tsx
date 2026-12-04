@@ -10,7 +10,8 @@ import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import type { DrawingFlagKind } from "@/lib/drawing-data";
-import { DRAWING_HREF } from "@/lib/drawing-schedule";
+import { TimelineMeter, timelineLine } from "@/components/drawings/drawing-kit";
+import { DRAWING_HREF, dayWords } from "@/lib/drawing-schedule";
 import type { DrawingFlagView, DrawingGate, DrawingView } from "@/lib/drawings";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { formatShortDate } from "@/lib/format";
@@ -38,8 +39,9 @@ export function siteDrawingChip(d: DrawingView): { words: string; tone: Tone } {
   if (d.correcting) return { words: "Being corrected", tone: "late" };
   if (d.state === "uploaded") return { words: "To receive", tone: "waiting" };
   if (d.state === "received") return { words: "Received", tone: "done" };
-  if (d.overdue) return { words: `${d.daysLate} d late`, tone: "late" };
-  return { words: "Not uploaded", tone: "locked" };
+  if (d.overdue) return { words: `${dayWords(d.daysLate)} late`, tone: "late" };
+  if (d.clock === "waiting") return { words: "Not started", tone: "locked" };
+  return { words: "Not uploaded", tone: d.dueSoon ? "waiting" : "locked" };
 }
 
 /** A flag as its engineer follows it: sent, accepted, rectified, closed. */
@@ -58,12 +60,12 @@ export function flagChip(f: DrawingFlagView): { words: string; tone: Tone } {
   }
 }
 
-/** "Rev 1 · Ananya · 10 Nov", or who draws it and when it is due. */
+/** "Rev 1 · Ananya · 10 Nov", or who draws it and its timeline: "Ananya · Day 3 of 5 · due in 2 days". */
 function drawingSub(d: DrawingView): { words: string; late: boolean } {
   const latest = d.revisions[d.revisions.length - 1];
   if (d.state === "received" && latest) return { words: `Rev ${d.rev} · received ${formatShortDate(d.receivedAt ?? latest.at)}`, late: false };
   if (d.state === "uploaded" && latest) return { words: `Rev ${d.rev} · ${first(latest.byName)} · ${formatShortDate(latest.at)}`, late: false };
-  return { words: `${first(d.byName)} · due ${formatShortDate(d.target)}`, late: d.overdue };
+  return { words: `${first(d.byName)} · ${timelineLine(d)}`, late: d.overdue };
 }
 
 // ---- Received ----
@@ -211,6 +213,8 @@ export function DrawingRow({ d, person, receive = true }: { d: DrawingView; pers
             <span className="figure">{d.sheet}</span> {d.title}
           </p>
           <p className={`text-13 ${sub.late ? "late-text" : "text-ink-soft"}`}>{sub.words}</p>
+          <TimelineMeter d={d} className="mt-0.5" />
+          {d.siteRisk && d.state === "pending" && <p className="text-13 text-brass-deep">{d.siteWords}</p>}
           {latest && (
             <p className="text-13 text-ink">
               {latest.file}
@@ -249,6 +253,12 @@ export function DrawingRow({ d, person, receive = true }: { d: DrawingView; pers
 
 /** A task that cannot start: which drawings it waits for and why, with Received where he can open it himself. */
 export function GateBlock({ gate, person }: { gate: DrawingGate; person: PersonId }) {
+  const firm = useFirm();
+  // A drawing not uploaded and not late says where its timeline stands: "due in 2 days", "starts after stage 3".
+  const dueOf = (id: string) => {
+    const words = firm.drawing(id)?.dueWords ?? "";
+    return words ? ` · ${words.charAt(0).toLowerCase()}${words.slice(1)}` : "";
+  };
   return (
     <div className="glass-inner grid gap-2 p-3" role="status">
       <p className="flex items-center gap-2 text-15 font-semibold text-ink">
@@ -263,7 +273,7 @@ export function GateBlock({ gate, person }: { gate: DrawingGate; person: PersonI
               <span className={`text-13 ${m.daysLate > 0 ? "late-text" : "text-ink-soft"}`}>
                 {m.whyWords}
                 {m.why === "not-uploaded" && ` · ${first(m.byName)}`}
-                {m.daysLate > 0 && ` · ${m.daysLate} d late`}
+                {m.daysLate > 0 ? ` · ${dayWords(m.daysLate)} late` : m.why === "not-uploaded" ? dueOf(m.drawingId) : ""}
               </span>
             </span>
             {m.why === "not-received" && <ReceiveButton drawingId={m.drawingId} person={person} />}

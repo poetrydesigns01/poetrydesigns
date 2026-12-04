@@ -12,8 +12,9 @@ import { useDemo, useFirm } from "@/lib/demo-store";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { formatStamp, inr } from "@/lib/format";
 
-// The client's two decisions on revised pricing: the pricing itself, which becomes the next
-// addendum to her agreement, then the payment schedule worked out on it. Each is one approve
+// The client's two decisions on revised pricing: the pricing itself (its Net cost; the
+// contract value stays as signed), which becomes the next addendum to her agreement, then the
+// payment schedule worked out on it. Each is one approve
 // control: tap for two steps or hold, then the five-second pause, then the receipt. Instead of
 // approving she can ask a question, which sends it back to the team with her note.
 
@@ -26,9 +27,9 @@ export function PricingDecision({ projectId, by = "meera" }: { projectId: Projec
 
   return (
     <ApproveControl
-      label={`Hold to approve ${inr(view.next.total)}`}
+      label={`Hold to approve ${inr(view.netCost.total)}`}
       confirmTitle={`Approve revised pricing for ${view.projectName}?`}
-      confirmBody={`${inr(view.next.total)} with GST. It becomes ${view.addendum} to your agreement.`}
+      confirmBody={`Net cost ${inr(view.netCost.total)} with GST. It becomes ${view.addendum} to your agreement.`}
       what={`Your approval of revised pricing for ${view.projectName}`}
       approved={approved}
       note
@@ -56,7 +57,7 @@ export function ScheduleDecision({ projectId, by = "meera" }: { projectId: Proje
     <ApproveControl
       label="Hold to approve the schedule"
       confirmTitle={`Approve the new payment schedule for ${view.projectName}?`}
-      confirmBody={`Sign-up and ten instalments on ${inr(view.next.amount)} before GST.`}
+      confirmBody={`Sign-up and ten instalments on the net cost, ${inr(view.netCost.amount)} before GST.`}
       what={`Your approval of the payment schedule for ${view.projectName}`}
       approved={approved}
       onApprove={() => demo.approveRevisedSchedule(projectId, by)}

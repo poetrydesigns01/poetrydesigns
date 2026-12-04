@@ -10,13 +10,16 @@ import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
 import { FLAG_WORDS, type DrawingFlagKind } from "@/lib/drawing-data";
 import type { DrawingFlagView, DrawingView } from "@/lib/drawings";
+import { useStaffRole } from "@/components/register/staff-shell";
 import { useDemo, useFirm } from "@/lib/demo-store";
+import { dayWords } from "@/lib/drawing-schedule";
 import type { PersonId } from "@/lib/firm-data";
 import { formatShortDate, datePart } from "@/lib/format";
 import type { Tone } from "@/lib/portal";
+import { projectTitle } from "@/lib/project-label";
 
-// One drawing of the register as a glass row: the sheet, its title, one status chip, the
-// date that matters and who draws it. The row's buttons follow who is looking: an architect
+// One drawing of the register as a glass row: the sheet, its title, one status chip, its
+// timeline ("Day 3 of 5 · due in 2 days") and who draws it. The row's buttons follow who is looking: an architect
 // uploads (or corrects) with the file picked from the device, the project's engineer
 // receives it or flags it, the Head Architect answers a flag. Every write waits in the
 // five-second pause. A small disclosure keeps the drawing's history.
@@ -30,17 +33,60 @@ export function drawingChip(d: DrawingView): { tone: Tone; words: string } {
   if (d.state === "received") return { tone: "done", words: "Received" };
   if (d.state === "uploaded") return { tone: "progress", words: "Waiting for engineer" };
   if (d.overdue) return { tone: "late", words: "Overdue" };
+  if (d.clock === "waiting") return { tone: "locked", words: "Not started" };
   return { tone: d.dueSoon ? "waiting" : "locked", words: "Not uploaded" };
 }
 
-/** The date that matters now: the target while not uploaded, else the latest revision. */
+/** "Due in 2 days" read inside a line: "due in 2 days". */
+function inLine(words: string): string {
+  return words ? words.charAt(0).toLowerCase() + words.slice(1) : words;
+}
+
+/** Where a drawing's timeline stands: "Day 3 of 5 · due in 2 days", "9 days · starts after stage 2", "5 days · 2 days late". "" once uploaded. */
+export function timelineLine(d: DrawingView): string {
+  if (d.state !== "pending") return "";
+  if (d.clock === "waiting") return `${d.timelineWords} · ${inLine(d.clockWords)}`;
+  if (d.clock === "late") return `${d.timelineWords} · ${d.clockWords}`;
+  if (d.dayOf !== null) return `Day ${d.dayOf} of ${d.timelineDays} · ${inLine(d.dueWords)}`;
+  return `${d.timelineWords} · ${inLine(d.dueWords)}`;
+}
+
+/** The line under the title: the timeline while not uploaded, else the latest revision (and how late the first upload was). */
 export function drawingWhen(d: DrawingView): ReactNode {
   if (d.state === "pending") {
-    if (d.overdue) return <span className="late-text">{`Due ${day(d.target)} · ${d.daysLate} d late`}</span>;
-    return `Due ${day(d.target)}`;
+    const words = timelineLine(d);
+    return d.clock === "late" ? <span className="late-text">{words}</span> : words;
   }
-  if (d.state === "received") return `Rev ${d.rev} · received ${day(d.receivedAt)}`;
-  return `Rev ${d.rev} · sent ${day(d.uploadedAt)}`;
+  const rev = d.state === "received" ? `Rev ${d.rev} · received ${day(d.receivedAt)}` : `Rev ${d.rev} · sent ${day(d.uploadedAt)}`;
+  const late = d.uploadDaysLate ?? 0;
+  if (late <= 0) return rev;
+  return (
+    <>
+      {`${rev} · `}
+      <span className="late-text">{`${dayWords(late)} late`}</span>
+    </>
+  );
+}
+
+/** A thin bar for a drawing's timeline while it runs: day N of its days, full and brick once late. Nothing before it starts or once uploaded. */
+export function TimelineMeter({ d, className = "" }: { d: DrawingView; className?: string }) {
+  if (d.state !== "pending" || d.clock === "waiting" || d.timelineDays <= 0) return null;
+  const late = d.clock === "late";
+  const now = late ? d.timelineDays : Math.min(d.timelineDays, Math.max(0, d.dayOf ?? 0));
+  const share = now / d.timelineDays;
+  const bar = late ? "bg-brick" : (d.daysLeft ?? d.timelineDays) <= 1 ? "bg-brass" : "bg-laterite";
+  return (
+    <span
+      role="meter"
+      aria-label={late ? `${d.timelineWords}, ${d.clockWords}` : `Day ${now} of ${d.timelineDays}`}
+      aria-valuemin={0}
+      aria-valuemax={d.timelineDays}
+      aria-valuenow={now}
+      className={`block h-1 w-full max-w-48 overflow-hidden rounded-full bg-ink/10 ${className}`}
+    >
+      <span className={`block h-full origin-left rounded-full ${bar}`} style={{ transform: `scaleX(${share})` }} />
+    </span>
+  );
 }
 
 function first(name: string): string {
@@ -70,6 +116,7 @@ export function DrawingRow({
 }) {
   const firm = useFirm();
   const pause = usePause();
+  const role = useStaffRole();
   const [open, setOpen] = useState<Open>(null);
   const chip = drawingChip(d);
   const canUpload = firm.canUploadDrawing(d.id, me);
@@ -89,7 +136,8 @@ export function DrawingRow({
 
   // A new revision of a drawing already issued is a quiet icon; a first upload or a correction says so.
   const quiet = d.rev > 0 && !d.correcting;
-  const sub = [showProject ? d.projectName : null, d.by === me ? null : first(d.byName), d.extra ? null : d.discipline]
+  const project = showProject ? projectTitle({ name: d.projectName, code: d.projectCode }, role) : null;
+  const sub = [project, d.by === me ? null : first(d.byName), d.extra ? null : d.discipline]
     .filter(Boolean)
     .join(" · ");
 
@@ -113,6 +161,8 @@ export function DrawingRow({
             {drawingWhen(d)}
             {sub ? ` · ${sub}` : ""}
           </p>
+          <TimelineMeter d={d} className="mt-1" />
+          {d.siteRisk && (d.state === "pending" || d.correcting) && <p className="truncate text-13 text-brass-deep">{d.siteWords}</p>}
         </div>
         <span className="flex items-center gap-1.5">
           <StatusChip tone={chip.tone}>{chip.words}</StatusChip>
@@ -466,6 +516,9 @@ function History({ d }: { d: DrawingView }) {
         note: f.answer.note,
       });
   }
+  // Its timeline: the day its clock started and the day it is due.
+  if (d.startedOn) steps.push({ at: d.startedOn, key: "0-start", words: `Started · ${d.timelineWords}`, tone: "locked" });
+  if (d.dueOn) steps.push({ at: d.dueOn, key: "z-due", words: `Due · before ${d.beforeName}`, tone: d.overdue ? "late" : "locked" });
   steps.sort((a, b) => a.at.localeCompare(b.at) || a.key.localeCompare(b.key));
   return (
     <ol className="glass-inner mt-2 grid gap-2 p-3" aria-label={`History of ${d.sheet}`}>
@@ -473,15 +526,17 @@ function History({ d }: { d: DrawingView }) {
         <li key={s.key} className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-3 text-13">
           <span className="figure text-ink-soft">{formatShortDate(datePart(s.at))}</span>
           <span className="min-w-0">
-            <span className={`block ${s.tone === "late" ? "late-text" : "text-ink"}`}>{s.words}</span>
+            <span className={`block ${s.tone === "late" ? "late-text" : s.tone === "locked" ? "text-ink-soft" : "text-ink"}`}>{s.words}</span>
             {s.note && <span className="block truncate text-ink-soft">{s.note}</span>}
           </span>
         </li>
       ))}
-      <li className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-3 text-13">
-        <span className="figure text-ink-soft">{formatShortDate(d.target)}</span>
-        <span className="text-ink-soft">{`Target · before ${d.beforeName}`}</span>
-      </li>
+      {!d.startedOn && (
+        <li className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-3 text-13">
+          <span className="figure text-ink-soft">–</span>
+          <span className="text-ink-soft">{`${d.timelineWords} · ${inLine(d.clockWords)}`}</span>
+        </li>
+      )}
     </ol>
   );
 }

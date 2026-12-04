@@ -10,7 +10,7 @@ import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
 import { DrawingRow } from "@/components/drawings/drawing-kit";
-import { ScoreRing, scoreHref } from "@/components/score/score-kit";
+import { ScoreRing, scoreHref, timingOf, useShowsScores } from "@/components/score/score-kit";
 import { LogTime } from "@/components/tasks/log-time";
 import { DRAWING_HREF } from "@/lib/drawing-schedule";
 import type { DrawingView } from "@/lib/drawings";
@@ -88,10 +88,15 @@ function HandIn({ task, person, onDone }: { task: TaskView; person: PersonId; on
 
 type Group = { key: string; label: string; rows: DrawingView[] };
 
-/** By date: what is late or being corrected, the next two weeks, then later. */
+/** Started, not late, due within SOON_DAYS. A drawing whose stage has not started waits under Later. */
+function isSoon(d: DrawingView): boolean {
+  return !d.overdue && !d.correcting && d.clock !== "waiting" && d.daysToTarget <= SOON_DAYS;
+}
+
+/** By date: what is late or being corrected, the next two weeks, then later (and not started). */
 function byDate(rows: DrawingView[]): Group[] {
   const now = rows.filter((d) => d.correcting || d.overdue);
-  const soon = rows.filter((d) => !now.includes(d) && d.daysToTarget <= SOON_DAYS);
+  const soon = rows.filter((d) => !now.includes(d) && isSoon(d));
   const later = rows.filter((d) => !now.includes(d) && !soon.includes(d));
   return [
     { key: "now", label: "Late or to correct", rows: now },
@@ -115,6 +120,7 @@ export function ArchitectTasks() {
   const firm = useFirm();
   const pause = usePause();
   const me = useArchitect();
+  const sees = useShowsScores(me.id);
   const [open, setOpen] = useState<string | null>(null);
   const [logging, setLogging] = useState(false);
   const [order, setOrder] = useState<"date" | "project">("date");
@@ -129,7 +135,7 @@ export function ArchitectTasks() {
     .filter((d) => inScope(d.projectId) && d.state === "uploaded" && !d.correcting)
     .sort((a, b) => (a.uploadedAt ?? "").localeCompare(b.uploadedAt ?? ""));
   const late = drawings.filter((d) => d.overdue || d.correcting).length;
-  const soon = drawings.filter((d) => !d.overdue && !d.correcting && d.daysToTarget <= SOON_DAYS).length;
+  const soon = drawings.filter(isSoon).length;
   const groups = order === "date" ? byDate(drawings) : byProject(drawings);
   const tiles = [
     late > 0 && <Stat key="late" label="Late or to correct" value={late} tone="late" />,
@@ -144,7 +150,9 @@ export function ArchitectTasks() {
     .sort((a, b) => taskRank(a) - taskRank(b) || (a.dueAt ?? "").localeCompare(b.dueAt ?? ""));
   const otherOpen = other.filter((t) => isOpen(t) || t.status === "submitted");
   const logged = firm.hoursThisWeek(me.id);
-  const score = firm.architectScore(me.id);
+  // Senior architects see their score here; a junior their due dates and delays only.
+  const score = sees ? firm.architectScoreFor(me.id, me.id) : null;
+  const timing = timingOf(firm.drawingsBy(me.id));
 
   const close = () => {
     if (pause.pending !== null) pause.cancel();
@@ -166,17 +174,30 @@ export function ArchitectTasks() {
           </Stats>
         )}
 
-        <Link
-          href={scoreHref(me.id)}
-          className="glass grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 p-3 hover:bg-white/60"
-        >
-          <ScoreRing score={score} size="sm" />
-          <span className="grid min-w-0">
-            <span className="text-15 font-semibold text-ink">Your score</span>
-            <span className="truncate text-13 text-ink-soft">{`${score.bandWords} · speed ${score.speed}/60 · accuracy ${score.accuracy}/40`}</span>
-          </span>
-          <IconArrow />
-        </Link>
+        {score ? (
+          <Link
+            href={scoreHref(me.id)}
+            className="glass grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 p-3 hover:bg-white/60"
+          >
+            <ScoreRing score={score} size="sm" />
+            <span className="grid min-w-0">
+              <span className="text-15 font-semibold text-ink">Your score</span>
+              <span className="truncate text-13 text-ink-soft">{`${score.bandWords} · speed ${score.speed}/60 · accuracy ${score.accuracy}/40`}</span>
+            </span>
+            <IconArrow />
+          </Link>
+        ) : (
+          <Link href={scoreHref(me.id)} className="glass grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-3 hover:bg-white/60">
+            <span className="grid min-w-0">
+              <span className="text-15 font-semibold text-ink">Due dates and delays</span>
+              <span className="truncate text-13 text-ink-soft">
+                {timing.counted === 0 ? "Nothing due yet" : `${timing.onTime} of ${timing.counted} on time`}
+                {timing.lateNow > 0 && <span className="late-text">{` · ${timing.lateNow} late now`}</span>}
+              </span>
+            </span>
+            <IconArrow />
+          </Link>
+        )}
 
         <Panel
           title="Drawings"

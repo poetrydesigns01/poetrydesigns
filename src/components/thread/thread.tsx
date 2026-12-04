@@ -3,13 +3,14 @@
  */
 "use client";
 
-import { SamplePhoto } from "@/components/instruments/sample-photo";
+import "./chat.css";
 import { useFirm } from "@/lib/demo-store";
 import type { Post } from "@/lib/firm-data";
 import { datePart, formatStampShort, formatTime } from "@/lib/format";
 import { TODAY } from "@/lib/demo-data";
 import { SealIcon } from "./icons";
 import { colourOf, roleWords } from "./people";
+import { PhotoArt, photosOf } from "./photos";
 
 // A single message in brief, for previews outside the chat (the client's home). The chat
 // itself is in chat.tsx.
@@ -19,6 +20,7 @@ export function ThreadPost({ post }: { post: Post; /** Kept for older callers; p
   const firm = useFirm();
   const person = firm.person(post.by);
   const when = datePart(post.at) === TODAY ? formatTime(post.at) : formatStampShort(post.at);
+  const photos = photosOf(post);
 
   if (post.kind !== "post") {
     return (
@@ -45,11 +47,11 @@ export function ThreadPost({ post }: { post: Post; /** Kept for older callers; p
         </time>
       </p>
       {post.text && <p className="text-15 whitespace-pre-wrap">{post.text}</p>}
-      {post.photos.length > 0 && (
+      {photos.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          {post.photos.slice(0, 3).map((kind, i) => (
-            <span key={`${kind}-${i}`} className="overflow-hidden rounded-xl">
-              <SamplePhoto kind={kind} tag={false} />
+          {photos.slice(0, 3).map((photo, i) => (
+            <span key={`${photo.type}-${i}`} className="chat-photo w-32">
+              <PhotoArt photo={photo} from={`Photo from ${person?.name ?? post.by}`} />
             </span>
           ))}
         </div>

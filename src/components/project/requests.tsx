@@ -3,28 +3,31 @@
  */
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useId, useState, type FormEvent, type Ref } from "react";
 import { Empty, Panel } from "@/components/admin/glass-kit";
-import { field } from "@/components/register/chips";
+import { Chip, ChipGroup, field } from "@/components/register/chips";
 import { Field } from "@/components/register/field";
 import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
 import { WaitChip } from "@/components/shared/wait-chip";
-import { tierOf, waitedDaysOf } from "@/lib/desk";
+import { DESK_HREF, tierOf, waitedDaysOf } from "@/lib/desk";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import type { ClientRequestView } from "@/lib/fees";
 import { formatShortDate, datePart, hours, inr } from "@/lib/format";
+import { requestAnchor } from "@/lib/project-routes";
+import { REQUEST_TYPE_WORDS } from "@/lib/stage-requests";
 import { useProjectViewer } from "./viewer";
 
-// Client requests for more advisory hours or a design change, routed to the Project Head.
-// Each row: what was asked, by whom, how long it has waited and where it stands. The head
-// (or the admin) approves with the fee worked out on the spot, declines with a reason, or
-// escalates a commercial question to the client's BD person. A fee the client declined comes
-// back to the head, to send to BD or close.
+// Client requests for more advisory hours or a change, routed to the Project Head. Only the
+// client raises them, inside a stage: the Stages tab shows each stage's requests inside it,
+// the head's desk lists them across projects. Each row: what was asked, by whom, how long it
+// has waited and where it stands. The head (or the admin) approves with the fee worked out on
+// the spot, declines with a reason, or escalates a commercial question to the client's BD
+// person, who settles it here or on their Escalations page. A fee the client declined comes
+// back to the head, to send to BD or close. No staff screen raises a request.
 
-type Mode = "approve" | "decline" | "escalate";
-
-const TYPE_WORDS = { hours: "Advisory hours", "design-change": "Design change" } as const;
+type Mode = "approve" | "decline" | "escalate" | "settle";
 
 /** What a request asks for, in a few words. */
 export function requestTitle(r: ClientRequestView): string {
@@ -42,7 +45,7 @@ export function ClientRequests({
 }: {
   requests: ClientRequestView[];
   title?: string;
-  /** On the desk, where rows come from several projects. */
+  /** On the desk, where rows come from several projects (each row then names its stage too). */
   showProject?: boolean;
   empty?: string;
   id?: string;
@@ -64,7 +67,7 @@ export function ClientRequests({
       ) : (
         <ul className="grid gap-1">
           {rows.map((r) => (
-            <RequestRow key={r.id} r={r} showProject={showProject} />
+            <RequestRow key={r.id} r={r} showProject={showProject} showStage={showProject} />
           ))}
         </ul>
       )}
@@ -72,7 +75,27 @@ export function ClientRequests({
   );
 }
 
-function RequestRow({ r, showProject }: { r: ClientRequestView; showProject: boolean }) {
+/**
+ * One request with the answers the viewer may give: the Project Head or the admin approve,
+ * decline or send it to BD; the BD person it went to settles it. `showStage` names the stage
+ * (lists across stages); `focused` rings it when a link named it.
+ */
+export function RequestRow({
+  r,
+  showProject = false,
+  showStage = false,
+  focused = false,
+  rowRef,
+  onAnswer,
+}: {
+  r: ClientRequestView;
+  showProject?: boolean;
+  showStage?: boolean;
+  focused?: boolean;
+  rowRef?: Ref<HTMLLIElement>;
+  /** The viewer started an answer: the stage around it stays open once the request no longer waits on them. */
+  onAnswer?: () => void;
+}) {
   const firm = useFirm();
   const pause = usePause();
   const viewer = useProjectViewer();
@@ -83,11 +106,16 @@ function RequestRow({ r, showProject }: { r: ClientRequestView; showProject: boo
   const canApprove = canDecide && r.status === "with-head";
   const closing = r.status === "fee-declined";
   const canEscalate = mayAct && r.open && !r.escalation?.open && r.waitingOn !== "bd";
+  // The BD person it was escalated to settles it in place, as on their Escalations page.
+  const canSettle = viewer.role === "bd" && !!r.escalation?.open && r.escalation.to === viewer.id;
+  // Finance bills the fee on Money in, where every architect fee is billed.
+  const toBill = viewer.role === "finance" && r.waitingOn === "finance";
   const waited = r.open && r.waitingSince ? waitedDaysOf(r.waitingSince) : null;
   const sub = [
     showProject ? (project?.code || project?.name) : null,
     r.askedBy,
-    TYPE_WORDS[r.type],
+    REQUEST_TYPE_WORDS[r.type],
+    showStage ? r.stageName : null,
     formatShortDate(datePart(r.raisedAt)),
   ]
     .filter(Boolean)
@@ -95,15 +123,21 @@ function RequestRow({ r, showProject }: { r: ClientRequestView; showProject: boo
 
   const toggle = (next: Mode) => {
     if (pause.pending !== null) pause.cancel();
+    onAnswer?.();
     setMode((m) => (m === next ? null : next));
   };
 
   return (
-    <li className="glass-row px-3 py-2.5">
+    <li
+      ref={rowRef}
+      id={requestAnchor(r.id)}
+      className={`glass-row scroll-mt-28 px-3 py-2.5 ${focused ? "ring-2 ring-laterite/60" : ""}`}
+    >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="grid min-w-0 flex-[1_1_14rem] gap-0.5">
           <p className="truncate text-15 font-semibold text-ink">{requestTitle(r)}</p>
           <p className="truncate text-13 text-ink-soft">{sub}</p>
+          {r.note && <p className="line-clamp-2 text-13 text-ink">{r.note}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {r.fee && (
@@ -114,8 +148,10 @@ function RequestRow({ r, showProject }: { r: ClientRequestView; showProject: boo
           <StatusChip tone={r.tone}>{r.statusWords}</StatusChip>
         </div>
       </div>
+      {r.escalation && <EscalationLine r={r} />}
+      {r.status === "declined" && r.declineReason && <p className="mt-1 line-clamp-2 text-13 text-ink-soft">{r.declineReason}</p>}
 
-      {(canDecide || canEscalate) && (
+      {(canDecide || canEscalate || canSettle) && (
         <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={`Answer ${requestTitle(r)}`}>
           {canApprove && (
             <button
@@ -124,27 +160,53 @@ function RequestRow({ r, showProject }: { r: ClientRequestView; showProject: boo
               aria-expanded={mode === "approve"}
               onClick={() => toggle("approve")}
             >
-              Approve
+              {mode === "approve" ? "Cancel" : "Approve"}
             </button>
           )}
           {canDecide && (
             <button type="button" className="btn btn-glass min-h-11 px-4 text-15" aria-expanded={mode === "decline"} onClick={() => toggle("decline")}>
-              {closing ? "Close" : "Decline"}
+              {mode === "decline" ? "Cancel" : closing ? "Close" : "Decline"}
             </button>
           )}
           {canEscalate && (
             <button type="button" className="btn btn-glass min-h-11 px-4 text-15" aria-expanded={mode === "escalate"} onClick={() => toggle("escalate")}>
-              To BD
+              {mode === "escalate" ? "Cancel" : "To BD"}
+            </button>
+          )}
+          {canSettle && (
+            <button type="button" className="btn btn-glass min-h-11 px-4 text-15" aria-expanded={mode === "settle"} onClick={() => toggle("settle")}>
+              {mode === "settle" ? "Cancel" : "Settle"}
             </button>
           )}
         </div>
       )}
 
+      {toBill && (
+        <p className="mt-2">
+          <Link href={`${DESK_HREF.financeMoney}#fees-heading`} className="btn btn-glass min-h-11 px-4 text-15">
+            Bill
+          </Link>
+        </p>
+      )}
+
       {mode === "approve" && canApprove && <ApproveForm r={r} by={viewer.id} onDone={() => setMode(null)} />}
       {mode === "decline" && canDecide && <ReasonForm r={r} kind="decline" by={viewer.id} onDone={() => setMode(null)} />}
       {mode === "escalate" && canEscalate && <ReasonForm r={r} kind="escalate" by={viewer.id} onDone={() => setMode(null)} />}
+      {mode === "settle" && canSettle && <SettleForm r={r} by={viewer.id} onDone={() => setMode(null)} />}
     </li>
   );
+}
+
+/** Why it went to BD, or what was agreed once settled: one quiet line. */
+function EscalationLine({ r }: { r: ClientRequestView }) {
+  const firm = useFirm();
+  const e = r.escalation;
+  if (!e) return null;
+  const to = firm.person(e.to)?.first ?? e.to;
+  const words = e.open
+    ? `To ${to}: ${e.reason}`
+    : `Settled by ${firm.person(e.settledBy ?? e.to)?.first ?? to}${e.waived ? ", fee waived" : ""}${e.note ? `: ${e.note}` : ""}`;
+  return <p className="mt-1 line-clamp-2 text-13 text-ink-soft">{words}</p>;
 }
 
 /** The hours to charge, the fee worked out as they are typed, and one button to approve it. */
@@ -292,6 +354,54 @@ function ReasonForm({
       <button type="submit" className="btn btn-primary min-h-12" aria-disabled={pause.pending !== null || undefined}>
         {kind === "decline" ? (closing ? "Close" : "Decline") : "Escalate"}
       </button>
+    </form>
+  );
+}
+
+/** BD settles an escalation: charge the fee or waive it, and what was agreed. */
+function SettleForm({ r, by, onDone }: { r: ClientRequestView; by: ClientRequestView["head"]; onDone: () => void }) {
+  const demo = useDemo();
+  const pause = usePause();
+  const ids = useId();
+  const [note, setNote] = useState("");
+  const [waive, setWaive] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (pause.pending !== null) return;
+    const agreed = note.trim();
+    if (!agreed) return setError("Add what was agreed.");
+    setError("");
+    const waived = waive;
+    pause.start({
+      what: `${requestTitle(r)} settled${waived ? ", fee waived" : ""}`,
+      origin: (event.nativeEvent as SubmitEvent).submitter,
+      commit: () => {
+        demo.settleEscalation(r.id, agreed, waived, by);
+        onDone();
+      },
+    });
+  };
+
+  return (
+    <form onSubmit={submit} className="glass-inner mt-2 grid gap-3 p-3">
+      <ChipGroup label="Fee">
+        <Chip pressed={!waive} onClick={() => setWaive(false)}>
+          {r.fee ? `Charge ${inr(r.fee.total)}` : "Charge"}
+        </Chip>
+        <Chip pressed={waive} onClick={() => setWaive(true)}>
+          Waive
+        </Chip>
+      </ChipGroup>
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+        <Field label="Agreed" htmlFor={`${ids}-a`} error={error || undefined}>
+          <input id={`${ids}-a`} className={field} value={note} autoComplete="off" onChange={(e) => setNote(e.target.value)} />
+        </Field>
+        <button type="submit" className="btn btn-primary min-h-12" aria-disabled={pause.pending !== null || undefined}>
+          Settle
+        </button>
+      </div>
     </form>
   );
 }

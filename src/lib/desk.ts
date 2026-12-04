@@ -40,6 +40,16 @@ import { DRAWING_HREF, DUE_SOON_DAYS, RECTIFY_DAYS } from "./drawing-schedule";
 import type { DrawingWaitRow } from "./drawings";
 import { PRICING_HREF } from "./pricing";
 import type { Tone } from "./portal";
+import { PROJECT_HREF } from "./project-routes";
+import {
+  currentStageOf,
+  groupRequestsByStage,
+  isStageKey,
+  stageOnDate,
+  stageTakesRequests,
+  type StageKey,
+  type StageRequests,
+} from "./stage-requests";
 import {
   addMonths,
   deriveProspects,
@@ -63,7 +73,8 @@ export const DESK_HREF = {
   onboard: (draftId: string) => `/staff/bd/onboard/${draftId}`,
   escalations: "/staff/bd/hours",
   project: (id: ProjectId) => `/staff/projects/${id}`,
-  projectRequests: (id: ProjectId) => `/staff/projects/${id}/hours`,
+  /** A client request inside its stage on the Stages tab (the Requests tab is gone); the stages alone with no request. */
+  projectRequests: (id: ProjectId, requestId?: string) => (requestId ? PROJECT_HREF.request(id, requestId) : PROJECT_HREF.stages(id)),
   projectTeam: (id: ProjectId) => `/staff/projects/${id}`,
   architectDesigns: "/staff/architect/designs",
   financeMoney: "/staff/finance/money",
@@ -382,6 +393,19 @@ export type DeskApi = {
   clientRequests: ClientRequestView[];
   clientRequest: (id: string) => ClientRequestView | undefined;
   requestsFor: (projectId: ProjectId) => ClientRequestView[];
+  /**
+   * Every stage of a project (sign-up to handover, the Stages tab's rows and the client's stage
+   * list), each with the requests raised inside it as `viewer` sees them: business development
+   * sees only escalations, the client and the rest of the staff all of them. `canRequest` is
+   * true only for the project's client, on a stage not finished.
+   */
+  requestsByStage: (projectId: ProjectId, viewer: PersonId) => StageRequests[];
+  /** Is this person a client of the project (role client, named on it or with its client email)? */
+  isClientOf: (projectId: ProjectId, person: PersonId) => boolean;
+  /** May this person raise a request now: the project's client, inside a stage not finished (the stage in hand when none is named). */
+  canRaiseRequest: (projectId: ProjectId, person: PersonId, stage?: StageKey) => boolean;
+  /** The stage a new request goes into when none is named: the plan's stage in hand. */
+  requestStageNow: (projectId: ProjectId) => StageKey;
   /** Requests on the projects this person heads, open first. */
   requestsForHead: (person: PersonId) => ClientRequestView[];
   /** Requests escalated to this person (BD), open first. */
@@ -505,10 +529,26 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
   const feeRule = feeRuleOf(events);
   const clientRequests = deriveClientRequests(all, (id) => {
     const p = projectOf(id);
-    return p ? { head: p.team.head, client: p.clients[0] ?? "Client" } : undefined;
+    const plan = core.plan(id);
+    return p ? { head: p.team.head, client: p.clients[0] ?? "Client", stageAt: (date: string) => stageOnDate(plan, date) } : undefined;
   });
   const openFirst = (list: ClientRequestView[]) =>
     [...list].sort((a, b) => Number(b.open) - Number(a.open) || b.raisedAt.localeCompare(a.raisedAt));
+  // Only the client raises a request, on a project under way, inside a stage not finished.
+  const isClientOf = (projectId: ProjectId, person: PersonId): boolean => {
+    const me = personOf(person);
+    const p = projectOf(projectId);
+    if (me?.role !== "client" || !p) return false;
+    return p.clients.includes(me.name) || (!!me.email && p.clientEmail.trim().toLowerCase() === me.email.trim().toLowerCase());
+  };
+  const requestStageNow = (projectId: ProjectId): StageKey => currentStageOf(core.plan(projectId));
+  const canRaiseRequest = (projectId: ProjectId, person: PersonId, stage?: StageKey): boolean => {
+    const p = projectOf(projectId);
+    if (!p || !isClientOf(projectId, person)) return false;
+    const key = stage ?? requestStageNow(projectId);
+    if (!isStageKey(key)) return false;
+    return stageTakesRequests(p.phase, core.plan(projectId)?.stages.find((s) => s.id === key)?.state);
+  };
 
   // ---- NPS ----
   const npsAnswers: NpsAnswer[] = all
@@ -830,7 +870,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
         // Revised pricing to approve, then its new payment schedule.
         const priced = core.revisedPricingFor(id);
         if (priced?.state === "sent" && priced.sentAt)
-          push(item({ id: `pricing:${priced.id}`, kind: "approval", what: "Approve revised pricing", detail: `${inr(priced.next.total)} with GST`, projectId: id, since: priced.sentAt, due: priced.validUntil, href: PRICING_HREF.client, action: "Review", figure: inr(priced.next.total), approval: true }));
+          push(item({ id: `pricing:${priced.id}`, kind: "approval", what: "Approve revised pricing", detail: `Net cost ${inr(priced.netCost.total)} with GST`, projectId: id, since: priced.sentAt, due: priced.validUntil, href: PRICING_HREF.client, action: "Review", figure: inr(priced.next.total), approval: true }));
         else if (priced?.scheduleState === "waiting" && priced.approvedAt)
           push(item({ id: `pricing-schedule:${priced.id}`, kind: "approval", what: "Approve the new payment schedule", projectId: id, since: priced.approvedAt, href: PRICING_HREF.clientSchedule, action: "Approve", approval: true }));
       }
@@ -853,9 +893,9 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
         if (r.waitingOn !== "head" || r.head !== person) continue;
         const asked = r.type === "hours" ? `${r.hours ?? 0} more hours, ${r.askedBy.split(" ")[0]}` : r.title;
         if (r.status === "fee-declined")
-          push(item({ id: `req:${r.id}`, kind: "request", what: `Fee declined, ${asked}`, detail: "To BD or close", projectId: r.projectId, since: r.waitingSince ?? r.raisedAt, href: DESK_HREF.projectRequests(r.projectId), action: "Decide", approval: true }));
+          push(item({ id: `req:${r.id}`, kind: "request", what: `Fee declined, ${asked}`, detail: "To BD or close", projectId: r.projectId, since: r.waitingSince ?? r.raisedAt, href: DESK_HREF.projectRequests(r.projectId, r.id), action: "Decide", approval: true }));
         else
-          push(item({ id: `req:${r.id}`, kind: "request", what: asked, detail: r.feeWaived ? "Fee waived" : r.type === "hours" ? "Advisory hours" : "Design change", projectId: r.projectId, since: r.raisedAt, href: DESK_HREF.projectRequests(r.projectId), action: "Decide", approval: true }));
+          push(item({ id: `req:${r.id}`, kind: "request", what: asked, detail: `${r.feeWaived ? "Fee waived" : r.type === "hours" ? "Advisory hours" : "Change"} · ${r.stageName}`, projectId: r.projectId, since: r.raisedAt, href: DESK_HREF.projectRequests(r.projectId, r.id), action: "Decide", approval: true }));
       }
       for (const inv of openInvites)
         if (inv.personId === person)
@@ -864,7 +904,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
         if (p.team.head !== person) continue;
         for (const m of p.milestones)
           if (m.state === "done")
-            push(item({ id: `pay:${p.id}:${m.n}`, kind: "payment", what: `Raise letter, instalment ${m.n}`, projectId: p.id, since: m.doneOn ?? m.dueOn, href: `/staff/projects/${p.id}/programme`, action: "Raise", figure: inr(m.total), approval: true }));
+            push(item({ id: `pay:${p.id}:${m.n}`, kind: "payment", what: `Raise letter, instalment ${m.n}`, projectId: p.id, since: m.doneOn ?? m.dueOn, href: PROJECT_HREF.stages(p.id), action: "Raise", figure: inr(m.total), approval: true }));
       }
       for (const p of live) {
         if (p.team.head !== person && !p.team.architects.includes(person)) continue;
@@ -873,14 +913,18 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
             if (d.status === "modify" && d.preparedBy === person)
               push(item({ id: `design:${p.id}:${d.id}`, kind: "design", what: `Revise ${d.title.toLowerCase()}`, detail: d.comment, projectId: p.id, since: d.decidedAt ?? TODAY, href: DESK_HREF.architectDesigns, action: "Upload", approval: false }));
       }
-      // Their drawings: corrections the Head Architect asked for, then drawings overdue or due within a week.
+      // Their drawings: corrections the Head Architect asked for, then drawings late or due within
+      // a week by their timeline (the clock started: the stage before is uploaded).
       for (const d of core.drawingTasksFor(person)) {
         const flag = d.openFlag;
         if (d.correcting && flag) {
           const asked = flag.answer?.at ?? flag.at;
           push(item({ id: `drawing-fix:${flag.id}`, kind: "drawing", what: `Correct ${d.sheet}`, detail: flag.answer?.note ?? flag.note, projectId: d.projectId, since: asked, due: addDays(datePart(asked), RECTIFY_DAYS), href: DRAWING_HREF.drawing(d.projectId, d.id), action: "Upload", approval: false }));
-        } else if (d.overdue || d.dueSoon)
-          push(item({ id: `drawing:${d.id}`, kind: "drawing", what: `Upload ${d.sheet}`, detail: d.title, projectId: d.projectId, since: d.overdue ? d.target : addDays(d.target, -DUE_SOON_DAYS), due: d.target, href: DRAWING_HREF.drawing(d.projectId, d.id), action: "Upload", approval: false }));
+        } else if ((d.overdue || d.dueSoon) && d.dueOn) {
+          // The timeline in the row: "Day 5 of 6 · due tomorrow", "5 days late".
+          const when = d.clock === "running" ? `${d.clockWords} · ${d.dueWords.charAt(0).toLowerCase()}${d.dueWords.slice(1)}` : d.dueWords;
+          push(item({ id: `drawing:${d.id}`, kind: "drawing", what: `Upload ${d.sheet}`, detail: `${d.title} · ${when}`, projectId: d.projectId, since: (d.overdue ? d.dueOn : d.startedOn) ?? addDays(d.dueOn, -DUE_SOON_DAYS), due: d.dueOn, href: DRAWING_HREF.drawing(d.projectId, d.id), action: "Upload", approval: false }));
+        }
       }
       // A project with no site engineer: its Project Head receives the drawings in the app.
       for (const d of core.drawings)
@@ -957,7 +1001,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
       }
       if (head)
         for (const r of core.pricingForHead)
-          push(item({ id: `pricing:${r.id}`, kind: "approval", what: "Approve revised pricing", detail: `From ${firstOf(r.submittedBy ?? r.preparedBy)} · ${inr(r.next.amount)} before GST`, projectId: r.projectId, since: r.submittedAt ?? r.savedAt, href: PRICING_HREF.staff(r.projectId), action: "Review", figure: inr(r.next.total), approval: true }));
+          push(item({ id: `pricing:${r.id}`, kind: "approval", what: "Approve revised pricing", detail: `From ${firstOf(r.submittedBy ?? r.preparedBy)} · Net cost ${inr(r.netCost.amount)} before GST`, projectId: r.projectId, since: r.submittedAt ?? r.savedAt, href: PRICING_HREF.staff(r.projectId), action: "Review", figure: inr(r.next.total), approval: true }));
       for (const r of core.revisedPricing) {
         // Whoever prepared it (the last save); one prepared outside business development falls to the client's BD person.
         const owner = personOf(r.preparedBy)?.role === "bd" ? r.preparedBy : advisorOf(r.projectId);
@@ -967,7 +1011,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
         else if (r.state === "draft" && r.declined)
           push(item({ id: `pricing:${r.id}`, kind: "approval", what: "Rework revised pricing", detail: r.declined.note, projectId: r.projectId, since: r.declined.at, href: PRICING_HREF.staff(r.projectId), action: "Open", figure: inr(r.next.total), approval: false }));
         else if (r.state === "draft")
-          push(item({ id: `pricing:${r.id}`, kind: "approval", what: head ? "Send revised pricing" : "Send revised pricing for approval", detail: `${inr(r.next.amount)} before GST`, projectId: r.projectId, since: r.savedAt, href: PRICING_HREF.staff(r.projectId), action: "Send", figure: inr(r.next.total), approval: false }));
+          push(item({ id: `pricing:${r.id}`, kind: "approval", what: head ? "Send revised pricing" : "Send revised pricing for approval", detail: `Net cost ${inr(r.netCost.amount)} before GST`, projectId: r.projectId, since: r.savedAt, href: PRICING_HREF.staff(r.projectId), action: "Send", figure: inr(r.next.total), approval: false }));
       }
     }
 
@@ -1152,6 +1196,21 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
     clientRequests,
     clientRequest: (id) => clientRequests.find((r) => r.id === id),
     requestsFor: (projectId) => openFirst(clientRequests.filter((r) => r.projectId === projectId)),
+    requestsByStage: (projectId, viewer) => {
+      const p = projectOf(projectId);
+      const me = personOf(viewer);
+      if (!p || !me) return [];
+      return groupRequestsByStage({
+        plan: core.plan(projectId),
+        phase: p.phase,
+        requests: clientRequests.filter((r) => r.projectId === projectId),
+        viewer: { id: viewer, role: me.role },
+        isClient: isClientOf(projectId, viewer),
+      });
+    },
+    isClientOf,
+    canRaiseRequest,
+    requestStageNow,
     requestsForHead: (person) => openFirst(clientRequests.filter((r) => r.head === person)),
     escalationsFor,
     feesFor: (projectId) => clientRequests.filter((r) => r.projectId === projectId && r.fee).map((r) => r.fee as FeeView),
