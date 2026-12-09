@@ -3,7 +3,6 @@
  */
 import { TODAY } from "./demo-data";
 import {
-  DRAWING_ASSIGNEES,
   DRAWING_KINDS,
   extraDrawings,
   FLAG_WORDS,
@@ -43,7 +42,7 @@ import {
   type PlotBandId,
 } from "./drawing-schedule";
 import type { ProjectView } from "./firm";
-import { isSeniorArchitect, seesArchitectScores, type CategoryId, type FirmEvent, type Person, type PersonId, type ProjectId } from "./firm-data";
+import { seesArchitectScores, type CategoryId, type FirmEvent, type Person, type PersonId, type ProjectId } from "./firm-data";
 import { datePart, daysBetween } from "./format";
 import type { Tone } from "./portal";
 import { defaultConstructionStart, mondayOf, type PlanAnchors } from "./workflow-plan";
@@ -73,9 +72,9 @@ import { workflowStage, workflowTask } from "./workflow-template";
 // ---- Types ----
 
 /** pending: not uploaded. uploaded: the latest revision is not received yet. received: the engineer received the latest revision in the app. */
-export type DrawingState = "pending" | "uploaded" | "received";
+type DrawingState = "pending" | "uploaded" | "received";
 
-export type DrawingRevisionView = {
+type DrawingRevisionView = {
   rev: number;
   file: string;
   note?: string;
@@ -94,7 +93,7 @@ export type DrawingRevisionView = {
  * receive it. resolved: the correction (or, for a late flag, the drawing) was received.
  * closed: the Head Architect closed it as not an error.
  */
-export type DrawingFlagState = "with-head" | "with-architect" | "with-engineer" | "resolved" | "closed";
+type DrawingFlagState = "with-head" | "with-architect" | "with-engineer" | "resolved" | "closed";
 
 export type DrawingFlagView = {
   id: string;
@@ -151,7 +150,7 @@ export type DrawingView = {
   stage: number;
   /** "Footing". */
   stageName: string;
-  /** "Stage 2, Footing". */
+  /** "Before stage 1 · footing" (drawing-schedule.ts stageLabel). */
   stageLabel: string;
   discipline: DrawingDiscipline;
   /** When to issue, in Poetry's words ("" for an extra). */
@@ -252,9 +251,9 @@ export type DrawingView = {
 };
 
 /** Where a drawing's clock stands (see DrawingView.clock). */
-export type DrawingClock = "waiting" | "running" | "due-today" | "late" | "on-time" | "uploaded-late";
+type DrawingClock = "waiting" | "running" | "due-today" | "late" | "on-time" | "uploaded-late";
 
-export type DrawingCounts = {
+type DrawingCounts = {
   total: number;
   /** Received. */
   done: number;
@@ -270,7 +269,7 @@ export type DrawingCounts = {
 export type DrawingStageGroup = {
   no: number;
   name: string;
-  /** "Stage 2, Footing". */
+  /** "Before stage 1 · footing" (drawing-schedule.ts stageLabel). */
   label: string;
   drawings: DrawingView[];
   counts: DrawingCounts;
@@ -282,7 +281,7 @@ export type DrawingStageGroup = {
   uploadedOn: string | null;
 };
 
-export type ProjectDrawings = {
+type ProjectDrawings = {
   projectId: ProjectId;
   projectName: string;
   category: CategoryId;
@@ -308,7 +307,7 @@ export type ProjectDrawings = {
   href: string;
 };
 
-export type GateMissing = {
+type GateMissing = {
   drawingId: string;
   sheet: string;
   title: string;
@@ -344,7 +343,7 @@ export type DrawingGate = {
   note: string;
 };
 
-export type ProjectDrawingSummary = {
+type ProjectDrawingSummary = {
   projectId: ProjectId;
   projectName: string;
   projectCode: string;
@@ -362,7 +361,7 @@ export type ProjectDrawingSummary = {
   href: string;
 };
 
-export type DrawingWaitKind = "flag" | "receive" | "overdue" | "due" | "correct";
+type DrawingWaitKind = "flag" | "receive" | "overdue" | "due" | "correct";
 
 /** One row of the Head Architect's Engineer requests or Team tasks. */
 export type DrawingWaitRow = {
@@ -421,7 +420,7 @@ export type ArchitectScore = {
   formula: string;
 };
 
-export type ArchitectStatus = {
+type ArchitectStatus = {
   personId: PersonId;
   name: string;
   first: string;
@@ -437,7 +436,7 @@ export type ArchitectStatus = {
   score: ArchitectScore;
 };
 
-export type GatedTask = {
+type GatedTask = {
   projectId: ProjectId;
   projectName: string;
   taskId: string;
@@ -481,8 +480,6 @@ export type DrawingsApi = {
   architectScoreFor: (viewer: PersonId, person: PersonId) => ArchitectScore | null;
   /** Senior architects (Vikram, Lakshmi) and the admin: the only people who see architect scores. Juniors see due dates and delays only. */
   seesArchitectScores: (viewer: PersonId) => boolean;
-  /** An architect the admin marked senior. */
-  isSeniorArchitect: (person: PersonId) => boolean;
   /** A site engineer's drawings: revisions to receive, tasks waiting on drawings, flags they raised. */
   siteDrawingsFor: (person: PersonId) => { toReceive: DrawingView[]; gated: GatedTask[]; flags: DrawingFlagView[] };
   /** The site's view for older screens: every drawing of building projects that is received or due within three weeks. */
@@ -493,12 +490,11 @@ export type DrawingsApi = {
   canReceiveDrawing: (drawingId: string, person: PersonId) => boolean;
   canFlagDrawing: (drawingId: string, person: PersonId) => boolean;
   canAnswerFlag: (flagId: string, person: PersonId) => boolean;
-  canEditDrawingTemplates: (person: PersonId) => boolean;
   /** The flag id the next drawing.flagged event should carry. */
   nextFlagId: string;
 };
 
-export type DrawingsInput = {
+type DrawingsInput = {
   events: FirmEvent[];
   /** Project views with plans, after openings and team changes. */
   projects: ProjectView[];
@@ -520,7 +516,7 @@ function copyTemplates(t: Record<CategoryId, DrawingTemplate>): Record<CategoryI
 }
 
 /** Every category's list after the admin's changes among the first `upTo` events. */
-export function drawingTemplatesAt(events: FirmEvent[], upTo: number = events.length): Record<CategoryId, DrawingTemplate> {
+function drawingTemplatesAt(events: FirmEvent[], upTo: number = events.length): Record<CategoryId, DrawingTemplate> {
   const lists = copyTemplates(seedDrawingTemplates());
   for (const e of events.slice(0, Math.max(0, upTo))) {
     if (!e.kind.startsWith("drawing-template.") || !isDrawingEvent(e)) continue;
@@ -599,7 +595,7 @@ function average(values: number[]): number | null {
 }
 
 /** A drawing id as events may carry it: older ids of the site's first list map to the register's. */
-export function registerDrawingId(id: string): string {
+function registerDrawingId(id: string): string {
   return LEGACY_DRAWING_IDS[id] ?? id;
 }
 
@@ -734,7 +730,7 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
         beforeName: workName(item.before),
         milestone: workflowStage(workflowTask(item.before)?.stage ?? "m1").milestone ?? 0,
         planTaskId: `${p.id}-${item.before}`,
-        by: drawingAssignee(p.team, item.discipline, DRAWING_ASSIGNEES[p.id]?.[item.id]),
+        by: drawingAssignee(p.team, item.discipline),
         accountable: p.team.head,
         band,
         bandLabel,
@@ -983,7 +979,8 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
           : daysLeft === 0
             ? "due-today"
             : "running";
-    const waitWords = c.afterStage !== null ? `Starts after stage ${c.afterStage}` : "Not started";
+    // The group before is Poetry's own drawing group, not a building stage: name it by its work.
+    const waitWords = c.afterStage !== null ? `Starts after the ${drawingStage(c.afterStage).name.toLowerCase()} drawings` : "Not started";
     const dueWords = !pending
       ? ""
       : daysLeft === null
@@ -1438,7 +1435,6 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
     architectScore,
     architectScoreFor: (viewer, person) => (seesArchitectScores(personOf(viewer)) ? architectScore(person) : null),
     seesArchitectScores: (viewer) => seesArchitectScores(personOf(viewer)),
-    isSeniorArchitect: (person) => isSeniorArchitect(personOf(person)),
     siteDrawingsFor,
     siteDrawings,
     headArchitect: HEAD_ARCHITECT,
@@ -1447,7 +1443,6 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
     canReceiveDrawing,
     canFlagDrawing,
     canAnswerFlag,
-    canEditDrawingTemplates: (person) => personOf(person)?.role === "admin",
     nextFlagId: `fl-e${events.length + 1}`,
   };
 }

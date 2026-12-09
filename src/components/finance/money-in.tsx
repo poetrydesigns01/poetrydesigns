@@ -4,31 +4,36 @@
 "use client";
 
 import { useRef, useState, type ReactElement, type ReactNode } from "react";
-import { inrShort } from "@/components/admin/glass-kit";
 import { Chip, ChipGroup, field } from "@/components/register/chips";
 import { Field } from "@/components/register/field";
 import { useScope } from "@/components/register/project-switch";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
-import { CountPill, StatStrip } from "@/components/site/site-kit";
+import { EmptyCard } from "@/components/shared/empty-card";
+import { CountPill } from "@/components/site/site-kit";
 import { TODAY } from "@/lib/demo-data";
 import { getDemoSnapshot, useDemo, useFirm, useViewer } from "@/lib/demo-store";
+import { emptyPlace } from "@/lib/empty-words";
 import type { PersonId } from "@/lib/firm-data";
 import { addDays, formatShortDate, formatStampShort, inr } from "@/lib/format";
+import { inrShort, moneyAhead } from "@/lib/money";
 import type { PaymentStageView } from "@/lib/portal";
+import { postHolder } from "@/lib/posts";
+import { PRICE_WORDS } from "@/lib/words";
 import { FeeRows, feesToHandle } from "./fee-rows";
 import { focusReturn } from "./focus-return";
-import { isOverdue, weekLanes, weekShort } from "./instalment-weeks";
+import { isOverdue, unpaid } from "./instalment-weeks";
 import { ProjectLink, usePanel, type Panel } from "./rows";
-import { InstalmentTrack, WeekBoard } from "./week-board";
 import { hasFinance, inScope, rupeesFrom } from "./shared";
+import { stageUnlock } from "./stage-unlock";
 
-// Money in, the Accounts & Finance side of each project's tracker. Instalments of every
-// project by the week they fall due (overdue, this week, the weeks ahead), then the queues:
-// payments a client has marked made, to confirm against the bank; letters to raise for
-// instalments whose week has come; letters out; and what came in this month. Last, each
-// project's instalment track on the workbook's weeks.
+// Money in, the accounts side of each project's plan. The queues come first: payments a
+// client says she has made, to confirm against the bank, and letters to raise for instalments
+// whose work is done. Then one line for the weeks ahead, and the rest: letters out, architect
+// fees, what came in this month and hours bought. Each instalment says which site stage it
+// opens: recording it in full unlocks the stage by itself, so nobody has to tell the site.
+// Each project's eleven-dot instalment track is on its own Money tab.
 
 type Source = "bank" | "client";
 
@@ -36,26 +41,32 @@ type Source = "bank" | "client";
 // status and the row's one action on the second.
 const ROW = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-3 py-3";
 
+/** "week of 16 Nov", for the line under an instalment. */
+function weekWords(s: PaymentStageView): string {
+  return `${s.dueWeekLabel.charAt(0).toLowerCase()}${s.dueWeekLabel.slice(1)}`;
+}
+
 export function MoneyIn() {
   const firm = useFirm();
   const me = useViewer("finance");
   const scope = useScope("finance");
-  const demo = useDemo();
   const panel = usePanel();
   const finance = hasFinance(me);
-  const accountant = firm.people.find((p) => p.role === "finance" && hasFinance(p));
+  const accountant = postHolder(firm, "accountant");
 
   const stages = inScope(firm.paymentStages, scope);
-  const { overdue, lanes, later } = weekLanes(stages);
-  const thisWeek = lanes[0];
-  const ahead = lanes.slice(1);
-  const aheadTotal = ahead.reduce((t, l) => t + l.total, 0);
-  const aheadCount = ahead.reduce((t, l) => t + l.items.length, 0);
+  const overdue = unpaid(stages).filter(isOverdue);
+  // The next four weeks in one line, with GST (D6): this week and the three after, anything to act on now counted in.
+  const ahead = moneyAhead(stages);
+  const aheadWords =
+    ahead.count === 0
+      ? `Next ${ahead.weeks} weeks: nothing due`
+      : `Next ${ahead.weeks} weeks: ${inrShort(ahead.total)} ${PRICE_WORDS.withGst} from ${ahead.count} ${ahead.count === 1 ? "instalment" : "instalments"}`;
 
   const toConfirm = stages
     .filter((s) => s.state === "client-paid")
     .sort((a, b) => (a.clientPaidAt ?? "").localeCompare(b.clientPaidAt ?? ""));
-  // Its week has come: the letter goes out. Ones the client asked for first.
+  // Its work is done: the letter goes out. Ones the client asked for first.
   const toRaise = stages
     .filter((s) => s.state === "work-done")
     .sort(
@@ -78,192 +89,174 @@ export function MoneyIn() {
     .filter((r) => r.fee?.state === "paid" && (r.fee.receivedOn ?? r.fee.receivedAt ?? "").startsWith(month))
     .filter((r) => scope === "all" || r.projectId === scope)
     .sort((a, b) => (b.fee?.receivedAt ?? "").localeCompare(a.fee?.receivedAt ?? ""));
-  const trackProjects = firm.projects
-    .filter((p) => (scope === "all" ? p.phase !== "draft" : p.id === scope))
-    .map((p) => p.id);
+
+  const nameOf = (s: PaymentStageView) => firm.project(s.projectId)?.name ?? s.projectId;
+
+  // No payment schedule yet (no project signed up in this view): one card, no empty queues.
+  if (stages.length === 0 && fees.length === 0 && additions.length === 0) {
+    return (
+      <>
+        <StaffBoard place="Money in" headline="Nothing due yet" />
+        <EmptyCard className="mt-6" {...emptyPlace(firm, "/staff/finance/money")} />
+      </>
+    );
+  }
 
   const headline =
     toConfirm.length > 0
       ? `${toConfirm.length} to confirm`
       : toRaise.length > 0
         ? `${toRaise.length} ${toRaise.length === 1 ? "letter" : "letters"} to raise`
-        : thisWeek.items.length > 0
-          ? `${inr(thisWeek.total)} this week`
-          : "All received";
-  const state = overdue.items.length > 0 ? `${overdue.items.length} overdue` : undefined;
-
-  const nameOf = (s: PaymentStageView) => firm.project(s.projectId)?.name ?? s.projectId;
+        : "Nothing to confirm";
+  const state = overdue.length > 0 ? `${overdue.length} overdue` : undefined;
 
   return (
     <>
       <StaffBoard place="Money in" headline={headline} state={state} />
 
-      <div className="mt-6 grid gap-3">
-        <StatStrip
-          label="Totals"
-          items={[
-            {
-              icon: "alert",
-              label: `Overdue · ${overdue.items.length} due`,
-              value: inrShort(overdue.total),
-              alert: overdue.items.length > 0,
-            },
-            { icon: "calendar", label: `This week · ${thisWeek.items.length} due`, value: inrShort(thisWeek.total) },
-            { icon: "clock", label: `${ahead.length} weeks · ${aheadCount} due`, value: inrShort(aheadTotal) },
-            {
-              icon: "check",
-              label: `${toConfirm.length} to confirm`,
-              value: inrShort(toConfirm.reduce((t, s) => t + s.outstanding, 0)),
-              alert: toConfirm.length > 0,
-            },
-          ]}
-        />
-        {!finance && accountant && (accountant.id === "divya" || accountant.id === "prakash") && (
-          <div className="glass flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-            <StatusChip tone="locked">View only</StatusChip>
-            {/* Only the accountant confirms money in: switch the demo viewer to them. */}
-            <button
-              type="button"
-              className="btn btn-glass min-h-11 text-15"
-              onClick={() => demo.setViewer("finance", accountant.id as "divya" | "prakash")}
-            >
-              See as {accountant.first}
-            </button>
-          </div>
-        )}
-      </div>
+      {!finance && accountant && (
+        <div className="glass mt-6 flex flex-wrap items-center gap-2 px-3 py-2">
+          <StatusChip tone="locked">View only</StatusChip>
+          <span className="text-15 text-ink-soft">{accountant.first} records money in</span>
+        </div>
+      )}
 
       <div className="mt-6 grid gap-6">
-        <WeekBoard overdue={overdue} lanes={lanes} later={later} />
+        <Queues>
+          <Block id="confirm" title="Client says paid" count={toConfirm.length} empty="Nothing to confirm">
+            {toConfirm.map((s) => (
+              <StageRow
+                key={`${s.projectId}:${s.n}`}
+                stage={s}
+                name={nameOf(s)}
+                meta={
+                  <>
+                    <StatusChip tone="waiting">Payment made</StatusChip>
+                    <span className="text-13 text-ink-soft">
+                      {s.clientRef ? `Ref ${s.clientRef}` : "No ref"}
+                      {s.clientPaidAt ? ` · ${formatStampShort(s.clientPaidAt)}` : ""}
+                    </span>
+                  </>
+                }
+                action={finance ? <ConfirmToggle stage={s} name={nameOf(s)} panel={panel} label="Confirm receipt" /> : undefined}
+                panel={
+                  finance && panel.isOpen(rowId(s)) ? <ConfirmReceipt stage={s} name={nameOf(s)} person={me.id} onDone={panel.close} /> : null
+                }
+              />
+            ))}
+          </Block>
+
+          <Block id="raise" title="Letters to raise" count={toRaise.length} empty="None due">
+            {toRaise.map((s) => (
+              <StageRow
+                key={`${s.projectId}:${s.n}`}
+                stage={s}
+                name={nameOf(s)}
+                meta={
+                  <>
+                    <StatusChip tone={isOverdue(s) ? "late" : "waiting"}>{s.status}</StatusChip>
+                    <span className="text-13 text-ink-soft">
+                      {s.letterRequestedAt ? formatStampShort(s.letterRequestedAt) : s.dueWeekLabel}
+                    </span>
+                  </>
+                }
+                action={finance ? <RaiseLetter stage={s} name={nameOf(s)} person={me.id} /> : undefined}
+              />
+            ))}
+          </Block>
+        </Queues>
+
+        <p className="glass flex min-h-12 items-center px-4 py-3 text-15 font-semibold text-ink">{aheadWords}</p>
 
         <Queues>
-        <Block id="confirm" title="Client says paid" count={toConfirm.length} empty="Nothing to confirm">
-          {toConfirm.map((s) => (
-            <StageRow
-              key={`${s.projectId}:${s.n}`}
-              stage={s}
-              name={nameOf(s)}
-              meta={
-                <>
-                  <StatusChip tone="waiting">Payment made</StatusChip>
-                  <span className="text-13 text-ink-soft">
-                    {s.clientRef ? `Ref ${s.clientRef}` : "No ref"}
-                    {s.clientPaidAt ? ` · ${formatStampShort(s.clientPaidAt)}` : ""}
-                  </span>
-                </>
-              }
-              action={finance ? <ConfirmToggle stage={s} name={nameOf(s)} panel={panel} label="Confirm receipt" /> : undefined}
-              panel={
-                finance && panel.isOpen(rowId(s)) ? <ConfirmReceipt stage={s} name={nameOf(s)} person={me.id} onDone={panel.close} /> : null
-              }
-            />
-          ))}
-        </Block>
+          <Block id="awaited" title="Letters out" count={awaiting.length} empty="No letters open">
+            {awaiting.map((s) => (
+              <StageRow
+                key={`${s.projectId}:${s.n}`}
+                stage={s}
+                name={nameOf(s)}
+                meta={
+                  <>
+                    <StatusChip tone={s.overdueDays > 0 ? "late" : "done"}>{s.overdueDays > 0 ? s.status : "Letter raised"}</StatusChip>
+                    <span className="text-13 text-ink-soft">
+                      {s.letterNo?.split("/").pop()}
+                      {s.dueDate ? ` · due ${formatShortDate(s.dueDate)}` : ""}
+                      {s.received > 0 ? ` · ${inr(s.received)} in` : ""}
+                    </span>
+                  </>
+                }
+                action={finance ? <ConfirmToggle stage={s} name={nameOf(s)} panel={panel} label="Record receipt" /> : undefined}
+                panel={
+                  finance && panel.isOpen(rowId(s)) ? <ConfirmReceipt stage={s} name={nameOf(s)} person={me.id} onDone={panel.close} /> : null
+                }
+              />
+            ))}
+          </Block>
 
-        <Block id="raise" title="Letters to raise" count={toRaise.length} empty="None due">
-          {toRaise.map((s) => (
-            <StageRow
-              key={`${s.projectId}:${s.n}`}
-              stage={s}
-              name={nameOf(s)}
-              meta={
-                <>
-                  <StatusChip tone={isOverdue(s) ? "late" : "waiting"}>{s.status}</StatusChip>
-                  <span className="text-13 text-ink-soft">
-                    {s.letterRequestedAt ? formatStampShort(s.letterRequestedAt) : `Week of ${formatShortDate(s.expectedDueDate)}`}
-                  </span>
-                </>
-              }
-              action={finance ? <RaiseLetter stage={s} name={nameOf(s)} person={me.id} /> : undefined}
-            />
-          ))}
-        </Block>
+          <Block id="fees" title="Architect fees" count={fees.length} empty="None to bill">
+            <FeeRows rows={fees} finance={finance} person={me.id} />
+          </Block>
 
-        <Block id="awaited" title="Letters out" count={awaiting.length} empty="No letters open">
-          {awaiting.map((s) => (
-            <StageRow
-              key={`${s.projectId}:${s.n}`}
-              stage={s}
-              name={nameOf(s)}
-              meta={
-                <>
-                  <StatusChip tone={s.overdueDays > 0 ? "late" : "done"}>{s.overdueDays > 0 ? s.status : "Letter raised"}</StatusChip>
-                  <span className="text-13 text-ink-soft">
-                    {s.letterNo?.split("/").pop()}
-                    {s.dueDate ? ` · due ${formatShortDate(s.dueDate)}` : ""}
-                    {s.received > 0 ? ` · ${inr(s.received)} in` : ""}
-                  </span>
-                </>
-              }
-              action={finance ? <ConfirmToggle stage={s} name={nameOf(s)} panel={panel} label="Record receipt" /> : undefined}
-              panel={
-                finance && panel.isOpen(rowId(s)) ? <ConfirmReceipt stage={s} name={nameOf(s)} person={me.id} onDone={panel.close} /> : null
-              }
-            />
-          ))}
-        </Block>
-
-        <Block id="fees" title="Architect fees" count={fees.length} empty="None to bill">
-          <FeeRows rows={fees} finance={finance} person={me.id} />
-        </Block>
-
-        <Block id="received" title="Received this month" count={received.length + feesIn.length} empty="Nothing in yet">
-          {feesIn.map((r) => (
-            <li key={r.id} className={`glass-row ${ROW}`}>
-              <span className="grid min-w-0">
-                <ProjectLink id={r.projectId} name={firm.project(r.projectId)?.name ?? r.projectId} className="flex items-center justify-self-start text-15 font-semibold max-md:min-h-11" />
-                <span className="truncate text-13 text-ink-soft">
-                  {[`Architect fee, ${r.title.toLowerCase()}`, r.fee?.invoiceNo].filter(Boolean).join(" · ")}
-                </span>
-              </span>
-              <span className="figure min-w-24 text-right text-15">{inr(r.fee?.total ?? 0)}</span>
-              <span className="col-span-2 flex flex-wrap items-center gap-2">
-                <StatusChip tone="done">Received</StatusChip>
-                <span className="text-13 text-ink-soft">
-                  {[r.fee?.receivedOn ? formatShortDate(r.fee.receivedOn) : "", r.fee?.reference].filter(Boolean).join(" · ")}
-                </span>
-              </span>
-            </li>
-          ))}
-          {received.map((s) => (
-            <StageRow
-              key={`${s.projectId}:${s.n}`}
-              stage={s}
-              name={nameOf(s)}
-              amount={s.received}
-              meta={
-                <>
-                  <StatusChip tone="done">Received</StatusChip>
-                  {s.receivedAt && <span className="text-13 text-ink-soft">{formatShortDate(s.receivedAt)}</span>}
-                </>
-              }
-            />
-          ))}
-        </Block>
-
-        {additions.length > 0 && (
-          <Block id="hours" title="Hours bought" count={additions.length}>
-            {additions.map((a) => (
-              <li key={a.id} className={`glass-row ${ROW}`}>
+          <Block id="received" title="Received this month" count={received.length + feesIn.length} empty="Nothing in yet">
+            {feesIn.map((r) => (
+              <li key={r.id} className={`glass-row ${ROW}`}>
                 <span className="grid min-w-0">
-                  <ProjectLink id={a.projectId} name={firm.project(a.projectId)?.name ?? a.projectId} className="flex items-center justify-self-start text-15 font-semibold max-md:min-h-11" />
-                  <span className="text-13 text-ink-soft">{a.hours} hours</span>
+                  <ProjectLink id={r.projectId} name={firm.project(r.projectId)?.name ?? r.projectId} className="flex items-center justify-self-start text-15 font-semibold max-md:min-h-11" />
+                  <span className="truncate text-13 text-ink-soft">
+                    {[`Architect fee, ${r.title.toLowerCase()}`, r.fee?.invoiceNo].filter(Boolean).join(" · ")}
+                  </span>
                 </span>
-                <span className="figure min-w-24 text-right text-15">{inr(a.amount)}</span>
+                <span className="grid min-w-24 justify-items-end text-right">
+                  <span className="figure text-15">{inr(r.fee?.total ?? 0)}</span>
+                  <span className="text-13 text-ink-soft">{PRICE_WORDS.withGst}</span>
+                </span>
                 <span className="col-span-2 flex flex-wrap items-center gap-2">
                   <StatusChip tone="done">Received</StatusChip>
                   <span className="text-13 text-ink-soft">
-                    {formatShortDate(a.receivedOn)} · before GST
+                    {[r.fee?.receivedOn ? formatShortDate(r.fee.receivedOn) : "", r.fee?.reference].filter(Boolean).join(" · ")}
                   </span>
                 </span>
               </li>
             ))}
+            {received.map((s) => (
+              <StageRow
+                key={`${s.projectId}:${s.n}`}
+                stage={s}
+                name={nameOf(s)}
+                amount={s.received}
+                meta={
+                  <>
+                    <StatusChip tone="done">Received</StatusChip>
+                    {s.receivedAt && <span className="text-13 text-ink-soft">{formatShortDate(s.receivedAt)}</span>}
+                  </>
+                }
+              />
+            ))}
           </Block>
-        )}
 
+          {additions.length > 0 && (
+            <Block id="hours" title="Hours bought" count={additions.length}>
+              {additions.map((a) => (
+                <li key={a.id} className={`glass-row ${ROW}`}>
+                  <span className="grid min-w-0">
+                    <ProjectLink id={a.projectId} name={firm.project(a.projectId)?.name ?? a.projectId} className="flex items-center justify-self-start text-15 font-semibold max-md:min-h-11" />
+                    <span className="text-13 text-ink-soft">{a.hours} hours</span>
+                  </span>
+                  <span className="grid min-w-24 justify-items-end text-right">
+                    <span className="figure text-15">{inr(a.amount)}</span>
+                    <span className="text-13 text-ink-soft">{PRICE_WORDS.beforeGst}</span>
+                  </span>
+                  <span className="col-span-2 flex flex-wrap items-center gap-2">
+                    <StatusChip tone="done">Received</StatusChip>
+                    <span className="text-13 text-ink-soft">
+                      {formatShortDate(a.receivedOn)}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </Block>
+          )}
         </Queues>
-
-        <InstalmentTrack projects={trackProjects} />
       </div>
     </>
   );
@@ -273,8 +266,8 @@ function rowId(s: PaymentStageView): string {
   return `pay:${s.projectId}:${s.n}`;
 }
 
-/** The queues under the week board. Ones with rows stand two to a row from 1280 px; empty
- *  ones say so in a single quiet line under them, instead of a panel each. */
+/** A run of queues. Ones with rows stand two to a row from 1280 px; empty ones say so in a
+ *  single quiet line under them, instead of a panel each. */
 function Queues({ children }: { children: ReactNode }) {
   const blocks = (Array.isArray(children) ? children : [children]).filter(
     (c): c is ReactElement<BlockProps> => Boolean(c) && typeof c === "object" && "props" in c,
@@ -336,16 +329,28 @@ function StageRow({
   action?: ReactNode;
   panel?: ReactNode;
 }) {
+  const firm = useFirm();
+  const unlock = stageUnlock(firm, stage.projectId, stage.n);
   return (
     <li data-row-id={rowId(stage)} className={`glass-row ${ROW}`}>
       <span className="grid min-w-0">
         <ProjectLink id={stage.projectId} name={name} className="flex items-center justify-self-start text-15 font-semibold max-md:min-h-11" />
         <span className="truncate text-13 text-ink-soft">
-          {stage.instalmentLabel} · {weekShort(stage)}
+          {stage.instalmentLabel} · {weekWords(stage)}
         </span>
       </span>
-      <span className="figure min-w-24 text-right text-15 text-ink">{inr(amount ?? stage.outstanding)}</span>
-      <span className={`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 ${action ? "max-sm:col-span-2" : "col-span-2"}`}>{meta}</span>
+      <span className="grid min-w-24 justify-items-end text-right">
+        <span className="figure text-15 text-ink">{inr(amount ?? stage.outstanding)}</span>
+        <span className="text-13 text-ink-soft">{PRICE_WORDS.withGst}</span>
+      </span>
+      <span className={`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 ${action ? "max-sm:col-span-2" : "col-span-2"}`}>
+        {meta}
+        {unlock && (
+          <StatusChip tone={unlock.tone}>
+            <span title={unlock.work}>{unlock.chip}</span>
+          </StatusChip>
+        )}
+      </span>
       {action && <span className="reg-action flex max-sm:col-span-2 sm:justify-end">{action}</span>}
       {panel && <div className="col-span-2">{panel}</div>}
     </li>
@@ -411,6 +416,7 @@ function ConfirmReceipt({
   onDone: () => void;
 }) {
   const demo = useDemo();
+  const firm = useFirm();
   const pause = usePause();
   const submitRef = useRef<HTMLButtonElement>(null);
   const [amount, setAmount] = useState(String(stage.outstanding));
@@ -419,6 +425,10 @@ function ConfirmReceipt({
   const [reference, setReference] = useState(stage.clientRef ?? "");
   const [errors, setErrors] = useState<{ amount?: string; reference?: string; on?: string }>({});
   const value = rupeesFrom(amount);
+  // What this receipt does on site: in full it opens the stage; a part leaves it locked.
+  const unlock = stageUnlock(firm, stage.projectId, stage.n);
+  const inFull = Number.isFinite(value) && value >= stage.outstanding;
+  const unlockWords = unlock ? (inFull || !unlock.part ? unlock.full : unlock.part) : "";
 
   const submit = (origin: HTMLElement) => {
     if (pause.pending !== null) return;
@@ -432,7 +442,7 @@ function ConfirmReceipt({
 
     const { record } = demo;
     pause.start({
-      what: `${inr(value)} for ${name}, ${stage.instalmentLabel}`,
+      what: `${inr(value)} for ${name}, ${stage.instalmentLabel}${unlock?.opens && inFull ? `, opens stage ${unlock.n}` : ""}`,
       origin,
       commit: () => {
         const n = getDemoSnapshot().events.length + 1;
@@ -511,6 +521,28 @@ function ConfirmReceipt({
           Bank
         </Chip>
       </ChipGroup>
+      {unlockWords && (
+        <p className="glass-inner flex items-center gap-2.5 px-3 py-2.5 text-15 text-ink" aria-live="polite">
+          <svg
+            viewBox="0 0 20 20"
+            className="size-5 shrink-0 text-kota"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.6}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            focusable="false"
+          >
+            {unlock?.opens && inFull ? (
+              <path d="M5.5 9h9v7.5h-9z M7.3 9V6.6a2.7 2.7 0 0 1 5.2-1" />
+            ) : (
+              <path d="M5.5 9h9v7.5h-9z M7.3 9V6.6a2.7 2.7 0 0 1 5.4 0V9" />
+            )}
+          </svg>
+          {unlockWords}
+        </p>
+      )}
       <div>
         <button ref={submitRef} type="submit" className="btn btn-primary min-h-12 w-full sm:w-auto" aria-disabled={pause.pending !== null}>
           Confirm receipt

@@ -7,22 +7,35 @@ import { useId, useMemo, useState, type FormEvent } from "react";
 import { Chip, ChipGroup, field } from "@/components/register/chips";
 import { EmailPreview } from "@/components/register/email-preview";
 import { Field } from "@/components/register/field";
+import { viewerIdOf } from "@/components/register/project-switch";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
+import { useShowsScores, useShowsSiteScores } from "@/components/score/score-kit";
 import { useDemo, useFirm, type NewEvent } from "@/lib/demo-store";
-import type { Person, PersonId, ProjectId, StaffRole } from "@/lib/firm-data";
+import { PROJECT_MANAGER, SITE_ROLE_WORDS, type Person, type PersonId, type ProjectId, type StaffRole } from "@/lib/firm-data";
 import { listWords } from "@/lib/format";
+import { peopleGroupOf, postHolder, titleOf } from "@/lib/posts";
+import { FINANCE_AREA, PEOPLE_GROUPS, type PeopleGroup } from "@/lib/words";
 import { peopleOf, ROLE_GROUP, ROLE_TEAM, roleChangeWords, STAFF_ROLES, type PersonView } from "./admin-data";
 import { Count, Icon, Initials, Panel, ROW_ACTION, Segments } from "./glass-kit";
 
 // Everyone who uses the portal, filtered by role. Each staff row has one action, "Change":
 // role, senior or junior, finance access, a project or team, Project Head, deactivation.
 // Every change asks for a reason, waits five seconds, and is logged. Nobody is deleted.
+// The site team is the Project Manager and the site engineers under him: each row reads its
+// own title, a site engineer says who he reports to, and a new person on that team is a site
+// engineer. Staff are grouped as the firm works: business development, architects, site,
+// procurement, accounts (the accountant, not under procurement) and admin; then clients. A person with a score shows it as a chip: the drawing score of an architect, the
+// delay score of the site team (the admin's screen; never for a junior architect or a site
+// engineer signed in on it).
 
 type Action = "role" | "level" | "access" | "team" | "head" | "active";
 
-const ROLE_ORDER: Person["role"][] = [...STAFF_ROLES, "client"];
+/** The groups People lists, in order: the staff groups, then clients. */
+type Group = PeopleGroup | "Clients";
+const GROUP_ORDER: Group[] = [...PEOPLE_GROUPS, "Clients"];
+const groupOf = (p: Pick<Person, "role" | "access">): Group => (p.role === "client" ? "Clients" : peopleGroupOf(p));
 
 /** The title that goes with a role and seniority, until the person's own is set. */
 function titleFor(role: StaffRole, senior: boolean): string {
@@ -32,7 +45,8 @@ function titleFor(role: StaffRole, senior: boolean): string {
     case "architect":
       return senior ? "Senior architect" : "Junior architect";
     case "site":
-      return senior ? "Senior site engineer" : "Junior site engineer";
+      // The Project Manager is one person; anyone else on the site team is a site engineer.
+      return SITE_ROLE_WORDS.engineer;
     case "finance":
       return senior ? "Procurement lead" : "Procurement";
     case "admin":
@@ -43,32 +57,69 @@ function titleFor(role: StaffRole, senior: boolean): string {
 const ROLE_WORD: Record<StaffRole, string> = {
   bd: "Business development",
   architect: "Architect",
-  site: "Site engineer",
-  finance: "Procurement and finance",
+  site: SITE_ROLE_WORDS.engineer,
+  finance: FINANCE_AREA,
   admin: "Admin",
 };
 
-type RoleFilter = Person["role"] | "all";
+type GroupFilter = Group | "all";
 
-const ROLE_SHORT: Record<Person["role"], string> = {
-  bd: "BD",
-  architect: "Architects",
-  site: "Site",
-  finance: "Procurement",
-  admin: "Admin",
-  client: "Clients",
+/** A group's word on the filter. */
+const GROUP_SHORT: Record<Group, string> = {
+  "Business development": "BD",
+  Architects: "Architects",
+  Site: SITE_ROLE_WORDS.team,
+  Procurement: "Procurement",
+  Accounts: "Accounts",
+  Admin: "Admin",
+  Clients: "Clients",
 };
+
+/** Who is signed in as the admin: the viewer of every score and the sender of every invite. */
+function useAdmin(): PersonId {
+  const demo = useDemo();
+  return viewerIdOf("admin", demo.session);
+}
+
+/** A person's score as a chip, for those who have one and a viewer who may see it. */
+function ScoreChip({ person }: { person: PersonView }) {
+  const firm = useFirm();
+  const admin = useAdmin();
+  const drawings = useShowsScores(admin);
+  const delays = useShowsSiteScores(admin);
+  if (!person.active) return null;
+  if (person.role === "architect" && drawings) {
+    const s = firm.architectScore(person.id);
+    return (
+      <StatusChip tone={s.tone}>
+        Drawings <span className="figure">{s.score}</span>
+        <span className="sr-only"> of 100, {s.bandWords}</span>
+      </StatusChip>
+    );
+  }
+  if (person.role === "site" && delays) {
+    const s = firm.siteScoreFor(admin, person.id);
+    if (!s || s.sites === 0) return null;
+    return (
+      <StatusChip tone={s.tone}>
+        Delays <span className="figure">{s.score}</span>
+        <span className="sr-only"> of 100, {s.bandWords}</span>
+      </StatusChip>
+    );
+  }
+  return null;
+}
 
 export function PeoplePage() {
   const demo = useDemo();
   const firm = useFirm();
   const [adding, setAdding] = useState(false);
-  const [role, setRole] = useState<RoleFilter>("all");
+  const [group, setGroup] = useState<GroupFilter>("all");
   const people = useMemo(() => peopleOf(firm, demo.events), [firm, demo.events]);
-  const roles = ROLE_ORDER.filter((r) => people.some((p) => p.role === r));
+  const groups = GROUP_ORDER.filter((g) => people.some((p) => groupOf(p) === g));
   const shown = people
-    .filter((p) => role === "all" || p.role === role)
-    .sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || Number(b.active) - Number(a.active));
+    .filter((p) => group === "all" || groupOf(p) === group)
+    .sort((a, b) => GROUP_ORDER.indexOf(groupOf(a)) - GROUP_ORDER.indexOf(groupOf(b)) || Number(b.active) - Number(a.active));
   const active = people.filter((p) => p.active && p.role !== "client").length;
 
   return (
@@ -81,17 +132,17 @@ export function PeoplePage() {
       />
       <div className="mt-6 grid gap-5">
         {adding && <AddPerson onClose={() => setAdding(false)} />}
-        <Segments<RoleFilter>
-          label="Role"
-          value={role}
-          onChange={setRole}
+        <Segments<GroupFilter>
+          label="Group"
+          value={group}
+          onChange={setGroup}
           scroll
           options={[
             { id: "all", label: "All", count: people.length },
-            ...roles.map((r) => ({ id: r, label: ROLE_SHORT[r], count: people.filter((p) => p.role === r).length })),
+            ...groups.map((g) => ({ id: g, label: GROUP_SHORT[g], count: people.filter((p) => groupOf(p) === g).length })),
           ]}
         />
-        <Panel title={role === "all" ? "Everyone" : ROLE_GROUP[role]} aside={<Count n={shown.length} />} strong>
+        <Panel title={group === "all" ? "Everyone" : group} aside={<Count n={shown.length} />} strong>
           <ul className="grid gap-1">
             {shown.map((p) => (
               <PersonRow key={p.id} person={p} />
@@ -104,8 +155,11 @@ export function PeoplePage() {
 }
 
 function PersonRow({ person }: { person: PersonView }) {
+  const firm = useFirm();
   const [open, setOpen] = useState(false);
   const pause = usePause();
+  // A site engineer reports to the Project Manager.
+  const reportsTo = person.role === "site" && person.lead ? firm.person(person.lead) : undefined;
   const rowId = `person:${person.id}`;
   const staff = person.role !== "client";
   const heads = person.projects.filter((p) => p.head);
@@ -125,7 +179,7 @@ function PersonRow({ person }: { person: PersonView }) {
           <Initials name={person.name} />
           <span className="grid min-w-0">
             <span className="truncate text-15 font-semibold">{person.active ? person.name : <s>{person.name}</s>}</span>
-            <span className="truncate text-13 text-ink-soft">{person.title}</span>
+            <span className="truncate text-13 text-ink-soft">{titleOf(person) || ROLE_GROUP[person.role]}</span>
           </span>
         </div>
         {staff && (
@@ -143,6 +197,8 @@ function PersonRow({ person }: { person: PersonView }) {
         <div className="col-span-2 flex flex-wrap gap-1.5 empty:hidden md:col-span-1">
           {!person.active && <StatusChip tone="locked">Deactivated</StatusChip>}
           {staff && <span className="glass-chip">{person.senior ? "Senior" : "Junior"}</span>}
+          {reportsTo && <span className="glass-chip">Under {reportsTo.first}</span>}
+          <ScoreChip person={person} />
           {person.access.includes("finance") && <StatusChip tone="done">Finance access</StatusChip>}
           {/* One count per kind; the full list is in the Change panel and the tooltip. */}
           {heads.length > 0 && (
@@ -180,6 +236,7 @@ function PersonChanges({
   const demo = useDemo();
   const firm = useFirm();
   const ids = useId();
+  const admin = useAdmin();
   const role = person.role as StaffRole;
   const live = firm.projects.filter((p) => p.phase !== "draft");
   // A senior architect on a project's team who is not its head can be made its Project Head.
@@ -265,8 +322,14 @@ function PersonChanges({
           person: person.id,
           change: roleChangeWords(person.name, person.role, toRole),
           reason: why,
-          patch: { role: toRole, title: titleFor(toRole, person.senior), teams: [ROLE_TEAM[toRole]] },
-          by: "shalini",
+          // Moved onto the site team, he works under the Project Manager.
+          patch: {
+            role: toRole,
+            title: titleFor(toRole, person.senior),
+            teams: [ROLE_TEAM[toRole]],
+            ...(toRole === "site" ? { lead: PROJECT_MANAGER } : {}),
+          },
+          by: admin,
         };
       case "level":
         return {
@@ -275,18 +338,18 @@ function PersonChanges({
           change: `Marked ${person.name} ${person.senior ? "junior" : "senior"}.`,
           reason: why,
           patch: { senior: !person.senior },
-          by: "shalini",
+          by: admin,
         };
       case "access":
         if (scope !== "all" && scope.length === 0) return "Choose at least one project, or all projects.";
-        return { kind: "access.given", personId: person.id, access: "finance", scope, reason: why, by: "shalini" };
+        return { kind: "access.given", personId: person.id, access: "finance", scope, reason: why, by: admin };
       case "team":
         if (sites.length === 0) return "Choose at least one project.";
-        return { kind: "member.added", team, personId: person.id, sites, by: "shalini" };
+        return { kind: "member.added", team, personId: person.id, sites, by: admin };
       case "head": {
         const p = head ? firm.project(head) : undefined;
         if (!p) return "Choose the project.";
-        return { kind: "head.changed", projectId: p.id, from: p.team.head, to: person.id, reason: why, by: "shalini" };
+        return { kind: "head.changed", projectId: p.id, from: p.team.head, to: person.id, reason: why, by: admin };
       }
       case "active":
         return {
@@ -295,7 +358,7 @@ function PersonChanges({
           change: `${person.active ? "Deactivated" : "Reactivated"} ${person.name}.`,
           reason: why,
           patch: { active: !person.active },
-          by: "shalini",
+          by: admin,
         };
       default:
         return "Choose a change first.";
@@ -457,6 +520,9 @@ function AddPerson({ onClose }: { onClose: () => void }) {
   const firm = useFirm();
   const pause = usePause();
   const ids = useId();
+  const admin = useAdmin();
+  // The invite names whoever holds the admin post, never a fixed person.
+  const sender = firm.person(admin)?.name ?? postHolder(firm, "admin")?.name ?? "The Poetry Designs office";
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<StaffRole | null>(null);
@@ -494,6 +560,7 @@ function AddPerson({ onClose }: { onClose: () => void }) {
       role,
       title: titleFor(role, senior),
       senior,
+      ...(role === "site" ? { lead: PROJECT_MANAGER } : {}),
       phone: "",
       email: email.trim(),
       teams: [ROLE_TEAM[role]],
@@ -503,7 +570,7 @@ function AddPerson({ onClose }: { onClose: () => void }) {
     pause.start({
       what: `Add ${full}`,
       commit: () => {
-        demo.record({ kind: "person.added", person, change: `Added ${full}.`, reason: reason.trim(), by: "shalini" });
+        demo.record({ kind: "person.added", person, change: `Added ${full}.`, reason: reason.trim(), by: admin });
         onClose();
       },
     });
@@ -572,7 +639,7 @@ function AddPerson({ onClose }: { onClose: () => void }) {
           subject="Your Poetry Designs portal account"
           body={[
             `Hello ${name.trim().split(/\s+/)[0] || "there"},`,
-            `Shalini Murthy has added you to the Poetry Designs portal as ${role ? titleFor(role, senior ?? false).toLowerCase() : "a member of staff"}.`,
+            `${sender} has added you to the Poetry Designs portal as ${role ? titleFor(role, senior ?? false).toLowerCase() : "a member of staff"}.`,
             "Open the link in this email to set up your sign-in. The link works once and for a short time.",
           ]}
         />

@@ -91,7 +91,7 @@ export default function HoursPage() {
 
   return (
     <div className={CLIENT_PAGE}>
-      <PageHead title="Advisory hours">{left <= 0 && <StatusChip tone="late">All used</StatusChip>}</PageHead>
+      <PageHead title="Hours">{left <= 0 && <StatusChip tone="late">All used</StatusChip>}</PageHead>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <section aria-labelledby="hours-during" className="glass-dark grid content-start gap-4 p-5 sm:p-6">

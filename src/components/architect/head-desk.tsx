@@ -12,12 +12,16 @@ import type { AttentionItem } from "@/lib/desk";
 import { DRAWING_HREF, dayWords } from "@/lib/drawing-schedule";
 import type { DrawingWaitRow } from "@/lib/drawings";
 import { useFirm } from "@/lib/demo-store";
-import type { PersonId } from "@/lib/firm-data";
+import type { PersonId, ProjectId } from "@/lib/firm-data";
+import type { HeadColumns } from "@/lib/today-count";
+import { LIST_WORDS, urgentWords } from "@/lib/words";
 import { day, Empty, IconArrow, Panel } from "./glass-ui";
 
-// The Head Architect's Today, in three parts: what waits on him in three columns (client
-// requests, engineer requests, team tasks); the drawings each live project is missing or
-// late with; and the team, each architect green or flagged with the reason.
+// The Head Architect's Today, in three parts (2 Dec board): what waits on him in three columns
+// (client requests, engineer requests, team tasks), a split of his own Today rows so the
+// columns add up to the headline; the drawings each live project is missing or late with; and
+// the team, each architect green or flagged with the reason, with the team's late drawings and
+// the engineers' unreceived revisions under it, watched but not counted as his.
 
 function first(name: string): string {
   return name.split(" ")[0] ?? name;
@@ -38,13 +42,14 @@ function WaitRow({ href, what, sub, chip }: { href: string; what: string; sub: s
   );
 }
 
+/** A row of the person's own Today, named by project (codes are for business development). */
 function attentionRow(item: AttentionItem) {
   return (
     <WaitRow
       key={item.id}
       href={item.href}
       what={item.what}
-      sub={[item.projectCode || item.projectName, item.detail].filter(Boolean).join(" · ")}
+      sub={[item.projectName, item.detail].filter(Boolean).join(" · ")}
       chip={<WaitChip waitedDays={item.waitedDays} tier={item.tier} />}
     />
   );
@@ -56,13 +61,13 @@ function drawingChip(r: DrawingWaitRow): ReactNode {
   return <StatusChip tone={r.tone}>{r.days === 0 ? "Today" : dayWords(r.days)}</StatusChip>;
 }
 
-function drawingRow(r: DrawingWaitRow, showWho: boolean) {
+function drawingRow(r: DrawingWaitRow) {
   return (
     <WaitRow
       key={r.id}
       href={r.href}
       what={r.what}
-      sub={[showWho ? first(r.whoName) : null, r.projectName, r.kind === "flag" ? r.detail : null].filter(Boolean).join(" · ")}
+      sub={[first(r.whoName), r.projectName, r.kind === "flag" ? r.detail : null].filter(Boolean).join(" · ")}
       chip={drawingChip(r)}
     />
   );
@@ -91,86 +96,58 @@ function Capped({ rows, limit = COLUMN_ROWS }: { rows: ReactNode[]; limit?: numb
   );
 }
 
-function Column({ title, count, late, children }: { title: string; count: number; late: number; children: ReactNode }) {
+/** A column's chip: how many rows it lists, and how many of them are urgent. */
+function Column({ title, rows, urgent }: { title: string; rows: AttentionItem[]; urgent: number }) {
+  const count = rows.length;
   return (
     <Panel
       title={title}
       className="h-full"
       aside={
         count > 0 ? (
-          <StatusChip tone={late > 0 ? "late" : "waiting"}>{late > 0 ? `${late} urgent` : String(count)}</StatusChip>
+          <StatusChip tone={urgent > 0 ? "late" : "waiting"}>{urgent > 0 ? `${count} · ${urgentWords(urgent)}` : String(count)}</StatusChip>
         ) : undefined
       }
     >
-      {children}
+      {count === 0 ? <Empty>Nothing waiting</Empty> : <Capped rows={rows.map(attentionRow)} />}
     </Panel>
   );
 }
 
 /**
- * "Waiting on you" in three columns, stacked on a phone. Client requests are the person's
- * request rows; engineer requests are flags and drawings not received; team tasks are
- * corrections and uploads due, then the person's own other rows under "Yours".
+ * "Waiting on you" in three columns, stacked on a phone: the person's own Today rows split
+ * three ways (lib/today-count.ts headColumns), so the three counts add up to the headline and
+ * the urgent chips to its urgent count. With one project chosen every column lists that
+ * project's rows only, as its card counted.
  */
-export function HeadWaiting({ person, attention }: { person: PersonId; attention: AttentionItem[] }) {
-  const firm = useFirm();
-  const { client, engineer, team } = firm.headWaiting(person);
-  // Flags to answer show as engineer requests; requests show as client requests.
-  const own = attention.filter((x) => x.kind !== "request" && !x.id.startsWith("drawing-flag:"));
-  const urgentClient = client.filter((x) => x.tier === "urgent").length;
-  const lateEngineer = engineer.filter((r) => r.tone === "late").length;
-  const lateTeam = team.filter((r) => r.tone === "late").length + own.filter((x) => x.tier === "urgent").length;
-
+export function HeadWaiting({ columns }: { columns: HeadColumns }) {
   return (
     <section aria-labelledby="head-waiting" className="grid gap-2">
       <h2 id="head-waiting" className="px-1 text-17 font-semibold text-ink">
-        Waiting on you
+        {LIST_WORDS.staff}
       </h2>
       <div className="grid items-stretch gap-4 lg:grid-cols-3">
-        <Column title="Client requests" count={client.length} late={urgentClient}>
-          {client.length === 0 ? <Empty>None open</Empty> : <Capped rows={client.map(attentionRow)} />}
-        </Column>
-        <Column title="Engineer requests" count={engineer.length} late={lateEngineer}>
-          {engineer.length === 0 ? (
-            <Empty>None open</Empty>
-          ) : (
-            <Capped rows={engineer.map((r) => drawingRow(r, true))} />
-          )}
-        </Column>
-        <Column title="Team tasks" count={team.length + own.length} late={lateTeam}>
-          {team.length + own.length === 0 ? (
-            <Empty>Nothing due</Empty>
-          ) : (
-            <div className="grid gap-3">
-              {team.length > 0 && (
-                <div className="grid gap-1">
-                  <Capped rows={team.map((r) => drawingRow(r, true))} limit={4} />
-                </div>
-              )}
-              {own.length > 0 && (
-                <div className="grid gap-1">
-                  <h3 className="lettering px-1 text-ink-soft">Yours</h3>
-                  <Capped rows={own.map(attentionRow)} limit={3} />
-                </div>
-              )}
-            </div>
-          )}
-        </Column>
+        <Column title="Client requests" rows={columns.client} urgent={columns.urgent.client} />
+        <Column title="Engineer requests" rows={columns.engineer} urgent={columns.urgent.engineer} />
+        <Column title="Team tasks" rows={columns.team} urgent={columns.urgent.team} />
       </div>
     </section>
   );
 }
 
-/** Each live project's drawings: overdue, flagged, site work on hold, due this week, with the engineer, and how many are still to upload. */
-export function DrawingsByProject() {
+/**
+ * Each live project's drawings: overdue, flagged, site work on hold, due this week, with the
+ * engineer, and how many are still to upload. `only` keeps the person's own projects.
+ */
+export function DrawingsByProject({ scope = "all", only }: { scope?: ProjectId | "all"; only?: ProjectId[] }) {
   const firm = useFirm();
-  const rows = firm.drawingSummary.filter(
-    (s) => s.missing.length + s.toReceive.length + s.flagged.length + s.gatedTasks > 0,
-  );
+  const mine = firm.drawingSummary.filter((s) => (scope === "all" || s.projectId === scope) && (!only || only.includes(s.projectId)));
+  const rows = mine.filter((s) => s.missing.length + s.toReceive.length + s.flagged.length + s.gatedTasks > 0);
+  const any = mine.some((s) => s.counts.total > 0);
   return (
-    <Panel title="Drawings">
+    <Panel title="Drawings by project">
       {rows.length === 0 ? (
-        <Empty>All issued</Empty>
+        <Empty>{any ? "All issued" : "No drawings yet"}</Empty>
       ) : (
         <ul className="grid grid-cols-1 gap-1">
           {rows.map((s) => (
@@ -207,8 +184,12 @@ export function DrawingsByProject() {
   );
 }
 
-/** The team, one tile each: a green status or a flag with its reason, and the score (only for whoever sees scores). */
-export function TeamStatus({ viewer }: { viewer: PersonId }) {
+/**
+ * The team, one tile each: a green status or a flag with its reason, and the score (only for
+ * whoever sees scores). Under the tiles, what the Head Architect watches without it being his
+ * to do: the team's drawings late or due, and engineers' revisions not yet received.
+ */
+export function TeamStatus({ viewer, watch = [] }: { viewer: PersonId; watch?: DrawingWaitRow[] }) {
   const firm = useFirm();
   const sees = useShowsScores(viewer);
   const team = firm.architectStatus;
@@ -261,6 +242,12 @@ export function TeamStatus({ viewer }: { viewer: PersonId }) {
           );
         })}
       </ul>
+      {watch.length > 0 && (
+        <div className="grid gap-1">
+          <h3 className="lettering px-1 pt-1 text-ink-soft">Watching</h3>
+          <Capped rows={watch.map(drawingRow)} limit={3} />
+        </div>
+      )}
     </section>
   );
 }

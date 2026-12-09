@@ -4,26 +4,32 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useId, useState, type MouseEvent } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useId, useState, type MouseEvent } from "react";
 import { Chip, ChipGroup, field } from "@/components/register/chips";
 import { useScope } from "@/components/register/project-switch";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
 import { TODAY } from "@/lib/demo-data";
-import { getDemoSnapshot, useDemo, useFirm, useViewer } from "@/lib/demo-store";
+import { useDemo, useFirm, useViewer } from "@/lib/demo-store";
+import { TODAY_HREF, TODAY_LABEL } from "@/lib/staff-routes";
 import type { ProjectId, RequestLine } from "@/lib/firm-data";
 import { addDays, formatShortDate, shortWeekdayDate } from "@/lib/format";
 import { checkLeadTime } from "@/lib/portal";
 import { REQUEST_LEAD_DAYS } from "@/lib/portal-data";
-import { Icon, PanelHead, materialChip, requestHref, requestStatus, siteTasksOf } from "./site-kit";
-import { PRESETS, STEP, howManyWords, nextRequestNo, underWay } from "./site-words";
+import { STAGE_ORDER_PROBLEM_WORDS, type StageOrderProblem } from "@/lib/site-stages";
+import { Icon, PanelHead, materialChip, requestHref, requestStatus } from "./site-kit";
+import { PRESETS, STEP, howManyWords } from "./site-words";
+import { ORDER_ANCHOR } from "./stage-board";
 import "./site.css";
 
-// A material request from site, with the thumb: the task, the material, the grade, how
-// many, and the day it is needed, at least seven days out. Sending waits five seconds
-// like every other write. A task card's Request button opens it filled in.
+// "Other material": the full request from site, for anything the open stage's own list does
+// not have: the task, the material, the grade, how many, and the day it is needed, at least
+// seven days out. It is for the open stage only, like the stage's own Order materials: a
+// stage still locked takes no request, and with no stage open there is nothing to ask for.
+// Sending waits five seconds like every other write and goes through the same guarded writer.
+// A task card's Request button opens it filled in; a link may name the site (?project=bhat).
 
 type Line = Omit<RequestLine, "id">;
 type Prefill = { task: string | null; m: string | null; sub: string | null; qty: number | null; need: string | null };
@@ -34,9 +40,29 @@ const DUE_SHOWN = 5;
 
 /** Reads the task card's link and starts a fresh form for each one. */
 export function RequestFormFromParams() {
+  const demo = useDemo();
+  const firm = useFirm();
+  const router = useRouter();
+  const pathname = usePathname();
   const params = useSearchParams();
+  const me = useViewer("site");
+  const scope = useScope("site");
   const qty = Number(params.get("qty"));
   const need = params.get("need");
+  const asked = params.get("project");
+  const askedSite = firm.sitesFor(me.id).find((p) => p.id === asked);
+
+  // A link may name the site: make it the board's project, then drop it from the address,
+  // so the board's project pill decides from here on.
+  useEffect(() => {
+    if (!asked) return;
+    if (askedSite && scope !== askedSite.id) demo.setScope("site", askedSite.id);
+    const rest = new URLSearchParams(params.toString());
+    rest.delete("project");
+    const query = rest.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  }, [asked, askedSite, scope, demo, router, pathname, params]);
+
   return (
     <RequestForm
       key={params.toString()}
@@ -55,7 +81,7 @@ function unitLabel(unit: string, n: number): string {
   return unit === "nos" ? n.toLocaleString("en-IN") : `${n.toLocaleString("en-IN")} ${unit}`;
 }
 
-export function RequestForm({ prefill }: { prefill: Prefill }) {
+function RequestForm({ prefill }: { prefill: Prefill }) {
   const demo = useDemo();
   const firm = useFirm();
   const pause = usePause();
@@ -65,12 +91,10 @@ export function RequestForm({ prefill }: { prefill: Prefill }) {
   const projectId: ProjectId = scope === "all" ? "iyer" : scope;
   const project = firm.project(projectId);
   const stage = firm.siteStage(projectId);
-  // The milestone in hand's tasks, then the next one's: its material is asked for ahead.
-  const tasks = siteTasksOf(stage).filter((t) => t.state !== "done" && t.track !== "design");
-  const groups = [stage, stage?.next]
-    .filter((m) => m != null)
-    .map((m) => ({ m, tasks: tasks.filter((t) => t.n === m.n) }))
-    .filter((g) => g.tasks.length > 0);
+  // The one stage that is open (its instalment in, the stage before complete): only its tasks
+  // take a request. Nothing is asked ahead for a stage still locked.
+  const open = firm.stageBoard(projectId)?.open ?? null;
+  const tasks = open && stage && stage.n === open.n ? stage.tasks.filter((t) => t.n === open.n && t.state !== "done" && t.track !== "design") : [];
 
   const preItem = firm.catalogue.find((c) => c.id === prefill.m);
   const [taskId, setTaskId] = useState(tasks.some((t) => t.id === prefill.task) ? (prefill.task as string) : "");
@@ -84,6 +108,7 @@ export function RequestForm({ prefill }: { prefill: Prefill }) {
   const [neededBy, setNeededBy] = useState(prefill.need ?? addDays(TODAY, REQUEST_LEAD_DAYS));
   const [other, setOther] = useState(false);
   const [error, setError] = useState<"task" | "qty" | null>(null);
+  const [refused, setRefused] = useState<StageOrderProblem | null>(null);
   const [sent, setSent] = useState<string | null>(null);
   const [allDue, setAllDue] = useState(false);
 
@@ -95,9 +120,10 @@ export function RequestForm({ prefill }: { prefill: Prefill }) {
   const choices = LEAD_CHOICES.map((d) => addDays(TODAY, d));
   const isOther = other || !choices.includes(neededBy);
   const task = tasks.find((t) => t.id === taskId);
-  const n = task?.n ?? stage?.n ?? (project ? (underWay(project)?.n ?? 1) : 1);
   const busy = pause.pending !== null;
-  const canSend = items.length > 0 && lead.ok && Boolean(taskId);
+  // The Project Manager on any site being built, a site engineer on his own.
+  const may = project ? demo.mayActOnSite(project.id, me.id) : false;
+  const canSend = may && items.length > 0 && lead.ok && Boolean(taskId);
   // Planned materials not yet asked for, soonest request-by first: the 7-day rule at a glance.
   const due = tasks
     .flatMap((t) => t.materials.filter((x) => x.status === "to-request" && !x.requestNo).map((x) => ({ task: t, m: x })))
@@ -117,34 +143,28 @@ export function RequestForm({ prefill }: { prefill: Prefill }) {
   };
 
   const send = (event: MouseEvent<HTMLButtonElement>) => {
-    if (busy || !project) return;
+    if (busy || !project || !may) return;
     if (!taskId) {
       setError("task");
       return;
     }
     if (items.length === 0 || !lead.ok) return;
     const sending = items;
-    const target = { projectId: project.id, n, neededBy, taskId };
-    const { record } = demo;
+    const target = { projectId: project.id, neededBy, taskId };
+    const { requestOtherMaterial } = demo;
     setError(null);
+    setRefused(null);
     pause.start({
       verb: "Sending",
       what: `Material request for ${task?.title ?? project.name}`,
       origin: event.currentTarget,
       commit: () => {
-        const now = getDemoSnapshot();
-        const no = nextRequestNo(now.events);
-        record({
-          kind: "request.raised",
-          no,
-          ...target,
-          lines: sending.map((l, i) => ({ ...l, id: `${no.slice(-4)}-${i + 1}` })),
-          queued: now.offline ? true : undefined,
-          by: me.id,
-        });
+        // Checked again as it is recorded: the site may have changed hands, or the stage closed, during the pause.
+        const result = requestOtherMaterial(target.projectId, sending, target.neededBy, me.id, target.taskId);
+        if (!result.ok) return setRefused(result.reason);
         setLines([]);
         clearDraft();
-        setSent(no);
+        setSent(result.no);
       },
     });
   };
@@ -152,9 +172,31 @@ export function RequestForm({ prefill }: { prefill: Prefill }) {
   const sentRequest = sent ? firm.requests.find((r) => r.no === sent) : undefined;
   const sentStatus = sentRequest ? requestStatus(sentRequest) : null;
 
+  // The way back: the open stage's own Order materials, on Today.
+  const back = { label: TODAY_LABEL, href: `${TODAY_HREF.site}#${ORDER_ANCHOR}` };
+
+  // Nothing to ask for: no stage open (a house still in design, a stage waiting for its
+  // payment, a site all built), or not his site.
+  if (!sentRequest && (!may || tasks.length === 0)) {
+    return (
+      <div className="site-screen">
+        <StaffBoard place="Other material" headline="Other material" back={back} />
+        <div className="glass-strong flex flex-wrap items-center gap-3 px-4 py-3" role="status">
+          <span className="stage-badge" data-colour="grey">
+            <Icon name="lock" className="size-4" />
+          </span>
+          <p className="min-w-0 flex-1 basis-40 text-17 font-semibold text-ink">{may && open ? "No task to request for" : "No stage open"}</p>
+          <Link href={TODAY_HREF.site} className="btn btn-glass">
+            {TODAY_LABEL}
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="site-screen">
-      <StaffBoard place="Request" headline="Request material" />
+      <StaffBoard place="Other material" headline="Other material" state={open ? `${open.name} · ${open.work}` : undefined} back={back} />
 
       {sentRequest && (
         <div className="glass-strong flex flex-wrap items-center gap-3 px-4 py-3" role="status">
@@ -190,14 +232,10 @@ export function RequestForm({ prefill }: { prefill: Prefill }) {
               aria-describedby={error === "task" ? `${ids}-task-error` : undefined}
             >
               <option value="">Choose a task</option>
-              {groups.map((g) => (
-                <optgroup key={g.m.n} label={`${g.m.name}${g.m.locked ? " · Locked" : ""}`}>
-                  {g.tasks.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.title}
-                    </option>
-                  ))}
-                </optgroup>
+              {tasks.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title}
+                </option>
               ))}
             </select>
             {error === "task" && (
@@ -401,6 +439,12 @@ export function RequestForm({ prefill }: { prefill: Prefill }) {
               </div>
             )}
           </div>
+
+          {refused && (
+            <p className="late-text text-15" role="alert">
+              {STAGE_ORDER_PROBLEM_WORDS[refused]}
+            </p>
+          )}
 
           <div className="site-send-bar">
             <button

@@ -3,18 +3,12 @@
  */
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { sortAttention, type AttentionItem, type WaitTier } from "@/lib/desk";
+import { sortAttention, type AttentionItem } from "@/lib/desk";
 import { WaitChip } from "./wait-chip";
 
-// What is waiting on someone, as glass rows: urgent first (a brick bar down the left edge and
-// the "Urgent" chip), then the oldest. Each row links to where it is answered; a board may
+// What is waiting on someone, as glass rows: urgent first (bold, with the "Urgent" chip), then
+// the oldest. Each row links to where it is answered; a board may
 // put one action at the end of a row (hand in, review, resend), answered in place.
-
-const MARKER: Record<WaitTier, string> = {
-  urgent: "bg-brick",
-  waiting: "bg-brass",
-  normal: "bg-transparent",
-};
 
 /**
  * A row's action, or null for none. It sits after the link in a two-column grid, so a panel it
@@ -28,6 +22,7 @@ export function AttentionList({
   empty = "Nothing waiting",
   limit,
   showProject = true,
+  projectWords = "name",
   action,
   className = "",
 }: {
@@ -38,6 +33,8 @@ export function AttentionList({
   /** Show at most this many rows. */
   limit?: number;
   showProject?: boolean;
+  /** How a row names its project: by name (everyone), or by code (business development reads codes). */
+  projectWords?: "name" | "code";
   action?: AttentionAction;
   className?: string;
 }) {
@@ -53,13 +50,15 @@ export function AttentionList({
     <section className={`glass p-2 sm:p-3 ${className}`} aria-label={label}>
       <ul className="grid gap-0.5">
         {rows.map((item) => {
-          const sub = [showProject ? (item.projectCode ?? item.projectName) : undefined, item.detail].filter(Boolean).join(" · ");
+          const project = projectWords === "code" ? (item.projectCode ?? item.projectName) : item.projectName;
+          // A row already named by its project (a draft, an invite) does not say it twice.
+          const sub = [showProject && project !== item.what ? project : undefined, item.detail].filter(Boolean).join(" · ");
           const extra = action?.(item) ?? null;
           const body = (
             <>
-              <span aria-hidden className={`w-1 self-stretch rounded-full ${MARKER[item.tier]}`} />
               <span className="grid min-w-0 gap-0.5">
-                <span className={`truncate text-15 ${item.tier === "urgent" ? "font-semibold text-ink" : "text-ink"}`}>
+                {/* Two lines on a phone rather than cut mid-sentence. */}
+                <span className={`line-clamp-2 text-15 sm:line-clamp-1 ${item.tier === "urgent" ? "font-semibold text-ink" : "text-ink"}`}>
                   {item.what}
                 </span>
                 {sub && <span className="truncate text-13 text-ink-soft">{sub}</span>}
@@ -70,7 +69,7 @@ export function AttentionList({
               </span>
             </>
           );
-          const link = "grid grid-cols-[4px_minmax(0,1fr)_auto] items-center gap-3 py-2.5 pl-1.5 outline-none focus-visible:ring-2 focus-visible:ring-laterite";
+          const link = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-2.5 pl-3 outline-none focus-visible:ring-2 focus-visible:ring-laterite";
           if (extra === null || extra === false)
             return (
               <li key={item.id}>

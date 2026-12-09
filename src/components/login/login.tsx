@@ -112,7 +112,7 @@ function LoginScreen({ onLeft }: { onLeft: () => void }) {
     const misses = (live.current.misses.get(account.id) ?? 0) + 1;
     live.current.misses.set(account.id, misses);
     const stuck =
-      account.role === "admin" ? "Still wrong. Check Caps Lock." : "Still wrong. Ask Shalini Murthy to reset it.";
+      account.role === "admin" ? "Still wrong. Check Caps Lock." : "Still wrong. Ask the admin to reset it.";
     announce(setPasswordError, misses >= 3 ? stuck : `Wrong password. It is case-sensitive.${caps ? " Caps Lock is on." : ""}`);
     passwordRef.current?.focus();
     passwordRef.current?.select();
@@ -292,10 +292,6 @@ function LoginScreen({ onLeft }: { onLeft: () => void }) {
         </section>
 
         <p className="lg-foot text-13">
-          <Link href="/follow" className="lg-foot-link">
-            Follow one payment from site to bank
-          </Link>
-          <span aria-hidden="true">·</span>
           <Link href="/privacy" className="lg-foot-link">
             Privacy
           </Link>

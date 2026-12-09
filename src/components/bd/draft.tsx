@@ -15,6 +15,7 @@ import { useDemo, useFirm, useViewer } from "@/lib/demo-store";
 import { DRAWING_HREF, drawingAssignee } from "@/lib/drawing-schedule";
 import type { DraftView } from "@/lib/firm";
 import { templateOf, type DraftId, type PersonId } from "@/lib/firm-data";
+import { postFirst } from "@/lib/posts";
 import { projectCode } from "@/lib/workflow-plan";
 import { draftName, firstNames } from "./bd-words";
 import { PlanPanel } from "./plan-panel";
@@ -185,7 +186,7 @@ function OpenWorkspace({ draft, ready: stepsReady }: { draft: DraftView; ready: 
         </div>
       )}
       {!draft.opened && draft.rateApproval?.blocked && (
-        <p className="px-1 pb-2 text-15 text-ink-soft">Opens once {firm.person(firm.businessHead)?.first ?? "Rohan"} approves the rate.</p>
+        <p className="px-1 pb-2 text-15 text-ink-soft">Opens once {postFirst(firm, "businessHead")} approves the rate.</p>
       )}
       {!draft.opened && openable && (
         <div className="grid gap-2 px-1 pb-1">
@@ -219,7 +220,7 @@ function OpenWorkspace({ draft, ready: stepsReady }: { draft: DraftView; ready: 
               `${name} is ready for you on the Poetry Designs portal.`,
               "Use the link in this email to set your password. It works for 7 days.",
               ...(poc ? [`${poc} is your point of contact.`] : []),
-              `${firm.person(meId)?.name ?? "Rohan Menon"}, Poetry Designs`,
+              firm.person(meId)?.name ? `${firm.person(meId)?.name}, Poetry Designs` : "Poetry Designs",
             ]}
           />
         </div>

@@ -5,7 +5,7 @@
 // The invitations the demo can open, by the token in their link. The page draws the one it
 // is given and its layout names it; any other token is a missing page.
 
-export type Invite = { by: string; project: string; clients: string; opens: string };
+type Invite = { by: string; project: string; clients: string; opens: string };
 
 export const INVITES: Readonly<Record<string, Invite>> = {
   "iyer-residence": {

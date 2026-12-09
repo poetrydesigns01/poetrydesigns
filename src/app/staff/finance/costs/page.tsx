@@ -3,7 +3,7 @@
  */
 import { MoneyOut } from "@/components/finance/money-out";
 
-// Money out: vendors' bills per project and milestone, before GST.
+// Money out: vendors' bills per project and stage, before GST.
 export default function FinanceCostsPage() {
   return <MoneyOut />;
 }

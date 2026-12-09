@@ -6,12 +6,13 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { StatusChip } from "@/components/register/status-chip";
-import { useFirm, useSeesArchitectScores, useStoreReady } from "@/lib/demo-store";
+import { useFirm, useSeesArchitectScores, useSeesSiteScores, useStoreReady } from "@/lib/demo-store";
 import { DRAWING_HREF, dayWords } from "@/lib/drawing-schedule";
 import type { ArchitectScore, DrawingFlagView, DrawingView } from "@/lib/drawings";
 import type { PersonId } from "@/lib/firm-data";
 import { datePart, daysBetween, formatShortDate } from "@/lib/format";
 import type { Tone } from "@/lib/portal";
+import type { SiteScore } from "@/lib/site-stages";
 
 // An architect's drawing score and what it is made of: speed (drawings uploaded within their
 // timeline, and how late the late ones were) and accuracy (flags from site, errors the Head
@@ -20,6 +21,10 @@ import type { Tone } from "@/lib/portal";
 // page, the architect's own page and the admin's appraisal. Only senior architects and the
 // admin see a score (useSeesArchitectScores); a junior architect sees due dates and delays
 // instead (TimingCard, DrawingTimes), which never read the score.
+//
+// The site team's delay score (firm.siteScoreFor: stage timelines 70, Saturday photos 30)
+// draws with the same ring: SiteScoreFigures and SiteScoreFormula are its parts. Only the
+// Project Manager and the admin see one (useShowsSiteScores); a site engineer never does.
 
 /** The architect's own page: their score, its parts and the drawings behind it (due dates and delays for a junior). */
 export function scoreHref(person: PersonId): string {
@@ -34,6 +39,17 @@ export function scoreHref(person: PersonId): string {
 export function useShowsScores(viewer: PersonId): boolean {
   const ready = useStoreReady();
   const sees = useSeesArchitectScores(viewer);
+  return ready && sees;
+}
+
+/**
+ * Whether this tab shows site delay scores, viewed as `viewer`: the Project Manager and the
+ * admin, never a site engineer signed in. Never in the server's copy either, which is drawn
+ * before the tab's session is known.
+ */
+export function useShowsSiteScores(viewer: PersonId): boolean {
+  const ready = useStoreReady();
+  const sees = useSeesSiteScores(viewer);
   return ready && sees;
 }
 
@@ -53,14 +69,17 @@ const BAR: Record<Tone, string> = {
   progress: "bg-laterite",
 };
 
-/** The score in a ring out of 100. */
-export function ScoreRing({ score, size = "lg" }: { score: ArchitectScore; size?: "lg" | "sm" }) {
+/** A score as the ring reads it: an architect's drawing score or a site delay score. */
+export type RingScore = Pick<ArchitectScore, "score" | "bandWords" | "tone">;
+
+/** The score in a ring out of 100. `label` names it for a screen reader: "Delay score". */
+export function ScoreRing({ score, size = "lg", label = "Score" }: { score: RingScore; size?: "lg" | "sm"; label?: string }) {
   const r = 26;
   const length = 2 * Math.PI * r;
   const share = Math.max(0, Math.min(1, score.score / 100));
   const box = size === "lg" ? "size-24 sm:size-28" : "size-14";
   return (
-    <span className={`relative inline-grid shrink-0 place-items-center ${box}`} role="img" aria-label={`Score ${score.score} of 100, ${score.bandWords}`}>
+    <span className={`relative inline-grid shrink-0 place-items-center ${box}`} role="img" aria-label={`${label} ${score.score} of 100, ${score.bandWords}`}>
       <svg viewBox="0 0 64 64" className="absolute inset-0 size-full -rotate-90" aria-hidden="true" focusable="false">
         <circle cx="32" cy="32" r={r} fill="none" stroke="currentColor" strokeWidth={size === "lg" ? 5 : 6} className="text-ink/10" />
         <circle
@@ -123,13 +142,13 @@ function partTone(value: number, max: number): Tone {
 }
 
 /** "2.5 d", "–": an average, where the label already says days. */
-export function shortDays(days: number | null): string {
+function shortDays(days: number | null): string {
   if (days === null) return "–";
   return `${Number.isInteger(days) ? days : days.toFixed(1)} d`;
 }
 
 /** The two parts of a score, each with its facts. */
-export function ScoreParts({ score }: { score: ArchitectScore }) {
+function ScoreParts({ score }: { score: ArchitectScore }) {
   return (
     <div className="grid gap-2 sm:grid-cols-2">
       <Part label="Speed" value={score.speed} max={60} tone={partTone(score.speed, 60)}>
@@ -192,7 +211,7 @@ export function ScoreCard({ person, title = "Drawing score", aside }: { person: 
 // ---- The drawings behind it ----
 
 /** Days late against its timeline: the first upload after its due date, or still not uploaded past it. 0 when on time. */
-export function lateOf(d: DrawingView): number {
+function lateOf(d: DrawingView): number {
   if (d.firstUploadedAt) return Math.max(0, d.uploadDaysLate ?? 0);
   return d.overdue ? d.daysLate : 0;
 }
@@ -203,7 +222,7 @@ function countedOn(d: DrawingView): string {
 }
 
 /** The drawings that count (uploaded, or not uploaded past their due date), newest first. */
-export function countedDrawings(drawings: DrawingView[]): DrawingView[] {
+function countedDrawings(drawings: DrawingView[]): DrawingView[] {
   return drawings
     .filter((d) => d.firstUploadedAt || d.overdue)
     .sort((a, b) => countedOn(b).localeCompare(countedOn(a)) || a.sheet.localeCompare(b.sheet));
@@ -364,9 +383,55 @@ export function ScoreFigures({ person }: { person: PersonId }) {
   );
 }
 
+// ---- The site team's delay score ----
+
+/** A site delay score's figures as tiles: the score, its two parts and the days late. */
+export function SiteScoreFigures({ score }: { score: SiteScore }) {
+  const tile = (label: string, value: ReactNode, sub?: string, late = false) => (
+    <div className="glass-inner grid min-w-0 content-start gap-0.5 px-3 py-2.5">
+      <dt className="lettering text-ink-soft">{label}</dt>
+      <dd className={`figure text-22 ${late ? "late-text" : "text-ink"}`}>{value}</dd>
+      {sub && <dd className="truncate text-13 text-ink-soft">{sub}</dd>}
+    </div>
+  );
+  return (
+    <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">
+      {tile("Score", score.score, score.bandWords, score.band === "low")}
+      {tile(
+        "Timelines",
+        `${score.timeline} / 70`,
+        score.counted === 0 ? "No stage counted yet" : `${score.onTime} of ${score.counted} stages on time`,
+        score.timeline < 42,
+      )}
+      {tile(
+        "Photos",
+        `${score.photos} / 30`,
+        score.weeks === 0 ? "No Saturday due yet" : `${score.weeksOnTime} of ${score.weeks} Saturdays`,
+        score.photos < 18,
+      )}
+      {tile(
+        "Days late",
+        score.late === 0 ? "–" : score.daysLate,
+        score.late === 0 ? "Every stage on time" : `${score.late} ${score.late === 1 ? "stage" : "stages"} · ${shortDays(score.avgDaysLate)} avg`,
+        score.late > 0,
+      )}
+    </dl>
+  );
+}
+
+/** How a site delay score is worked out, folded away. */
+export function SiteScoreFormula({ score }: { score: SiteScore }) {
+  return (
+    <details className="group px-1">
+      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center text-15 text-ink-soft hover:text-ink">How it is scored</summary>
+      <p className="max-w-[70ch] pb-2 text-13 text-ink-soft">{score.formula}</p>
+    </details>
+  );
+}
+
 // ---- Due dates and delays, with no score (junior architects) ----
 
-export type DrawingTiming = {
+type DrawingTiming = {
   /** Not uploaded, or being corrected. */
   open: number;
   /** Not uploaded past the due date. */

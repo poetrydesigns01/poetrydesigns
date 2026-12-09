@@ -15,6 +15,7 @@ import { inr } from "@/lib/format";
 import type { RateApprovalStep, RateApprovalView } from "@/lib/rate-approval";
 import type { SpecId } from "@/lib/spec-sheets";
 import { draftName } from "./bd-words";
+import { postFirst } from "@/lib/posts";
 
 // A rate below the spec sheet in onboarding step 2 (Poetry, 3 Dec): it needs the Business
 // Head's yes before the agreement is saved or the workspace opened. A business executive asks
@@ -30,7 +31,7 @@ function useRateView(draft: DraftView): RateApprovalView | null {
 }
 
 /** The words a held step shows: one line. */
-export function heldWords(v: RateApprovalView, head: string): string {
+function heldWords(v: RateApprovalView, head: string): string {
   return v.state === "declined" ? `Held: ${head} declined the ${inr(v.rate)} rate.` : `Held until ${head} approves the ${inr(v.rate)} rate.`;
 }
 
@@ -39,7 +40,7 @@ export function RateHeld({ draft, onOpen }: { draft: DraftView; onOpen?: () => v
   const firm = useFirm();
   const v = draft.rateApproval;
   if (draft.opened || !v?.blocked) return null;
-  const head = firm.person(firm.businessHead)?.first ?? "Rohan";
+  const head = postFirst(firm, "businessHead");
   return (
     <div role="status" className="glass-inner flex min-h-12 items-center gap-2 py-1.5 pr-1.5 pl-3">
       <Icon name="lock" className="size-4 shrink-0 text-ink-soft" />
@@ -117,7 +118,7 @@ export function RateGate({
   if (!specId || sheetRate === null || !(rate > 0) || rate >= sheetRate) return null;
 
   const headId = firm.businessHead;
-  const head = firm.person(headId)?.first ?? "Rohan";
+  const head = firm.person(headId)?.first ?? postFirst(firm, "businessHead");
   const isHead = firm.isBusinessHead(me.id);
   const isExec = me.role === "bd" && !isHead;
   const saved = draft.step2;

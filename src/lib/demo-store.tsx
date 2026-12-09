@@ -4,9 +4,8 @@
 "use client";
 
 import { useMemo } from "react";
-import type { ClientRequestType, Enquiry, FeeQuote, ProspectLevel } from "./bd-data";
+import type { ClientRequestType, Enquiry, FeeQuote, LeadContactHow, ProspectLevel } from "./bd-data";
 import {
-  bdViewerOf,
   getDemoSnapshot,
   projectionOf,
   useDemo as useCoreDemo,
@@ -19,12 +18,11 @@ import { accountForId } from "./demo-accounts";
 import { TODAY } from "./demo-data";
 import type { DuplicateView } from "./desk";
 import { addOnAmount } from "./estimate";
-import { deriveFirm, projectOfDraft, type Firm } from "./firm";
+import { DEFAULT_VIEWER, deriveFirm, projectOfDraft, type Firm } from "./firm";
 import {
   BLANK_DRAFT_IDS,
   BUSINESS_HEAD,
   isBusinessExecutive,
-  isJuniorArchitect,
   people,
   type CategoryId,
   type ChatImage,
@@ -34,8 +32,11 @@ import {
   type PhotoKind,
   type Post,
   type ProjectId,
+  type RequestLine,
   type StaffRole,
 } from "./firm-data";
+import { delegationWords, type DelegateProblem, type Line } from "./hierarchy";
+import { projectTitle } from "./project-label";
 import { emailKey, phoneKey } from "./prospects";
 import { pricingIdOf, rackRateFields, type RackRateField, type RackRateId, type RevisedAddOnInput } from "./pricing-data";
 import { findLine, type SpecId, type SpecLineStatus } from "./spec-sheets";
@@ -55,13 +56,15 @@ import { nextDrawingNumber } from "./drawings";
 import { stampNow } from "./clock";
 import { CHAT_IMAGES_PER_POST, chatImagesFit, chatRecordFits, validChatImage } from "./chat-images";
 import { isStageKey, type StageKey } from "./stage-requests";
+import { progressFits, validProgressImage, validProgressVideo } from "./progress-media";
+import type { ProgressInput } from "./site-data";
+import type { ProgressProblem, StageOrderLine, StageOrderProblem } from "./site-stages";
 
 // The tab's demo state, its writers and the projection live in demo-core.tsx, which the
 // sign-in page imports on its own. This module adds the firm's registers, which only the
 // portal's screens need, the BD and architect writers that check them first, and passes
 // everything else on unchanged.
 export {
-  bdViewerOf,
   DEMO_STORAGE_KEY,
   getDemoSnapshot,
   resetDemo,
@@ -90,59 +93,26 @@ export function useFirm(): Firm {
   return useMemo(() => firmOf(state), [state]);
 }
 
-/** The person this tab signed in as (the session's account), or null. Viewing as someone else never changes it. */
+/** The person this tab signed in as (the session's account), or null. */
 export function sessionPersonOf(session: DemoSession | null): PersonId | null {
   return session ? (accountForId(session.id)?.person ?? null) : null;
 }
 
 /**
- * Whether this tab may view business development as `person`. A business executive signed in
- * never views it as anyone else, so she cannot answer as the Business Head; anyone else may
- * (the demo's switch, "See it as" and the guide).
+ * The person a staff role's screens are seen as: whoever signed in, when the account is that
+ * role's. Admin is always Shalini. Anyone else (no session, or another role's account on a
+ * shared link) sees the role as its head (DEFAULT_VIEWER).
  */
-export function mayViewBdAs(session: DemoSession | null, person: PersonId): boolean {
-  const me = sessionPersonOf(session);
-  return !me || me === person || !isBusinessExecutive(people.find((p) => p.id === me));
+export function staffViewerOf(role: StaffRole, session: DemoSession | null): PersonId {
+  const account = session ? accountForId(session.id) : undefined;
+  return account && account.role === role ? account.person : DEFAULT_VIEWER[role];
 }
 
-/**
- * Whether this tab may view the architect area as `person`. A junior architect signed in never
- * views it as anyone else, so she never sees a senior's screens or architect scores; anyone
- * else may (the demo's switch, "See it as" and the guide). `list` is the live people (the
- * admin may change who is senior); the seed's when not given.
- */
-export function mayViewArchitectAs(session: DemoSession | null, person: PersonId, list: Person[] = people): boolean {
-  const me = sessionPersonOf(session);
-  return !me || me === person || !isJuniorArchitect(list.find((p) => p.id === me));
-}
-
-/** Whether this tab may view a staff role as `person`: the business executive and junior architect guards above. */
-export function mayViewAs(session: DemoSession | null, role: StaffRole, person: PersonId, list: Person[] = people): boolean {
-  if (role === "bd") return mayViewBdAs(session, person);
-  if (role === "architect") return mayViewArchitectAs(session, person, list);
-  return true;
-}
-
-/**
- * The person a staff role is viewed as in this tab: whoever was chosen for the role, unless the
- * person signed in may not view it as them (a business executive or a junior architect is then
- * always herself). Admin is always Shalini.
- */
-export function staffViewerOf(role: StaffRole, viewers: DemoState["viewers"], session: DemoSession | null, list: Person[] = people): PersonId {
-  if (role === "admin") return "shalini";
-  const chosen: PersonId = role === "bd" ? bdViewerOf(viewers) : viewers[role];
-  return mayViewAs(session, role, chosen, list) ? chosen : (sessionPersonOf(session) ?? chosen);
-}
-
-/**
- * The person a staff role is being viewed as. BD is Rohan (the Business Head) or Kavya (a
- * business executive), whoever signed in or was chosen; architects Vikram or Ananya, and
- * always Ananya when she is the one signed in; admin is always Shalini.
- */
+/** The person signed in, as the staff role's screens see them (staffViewerOf). */
 export function useViewer(role: StaffRole): Person {
   const state = useDemoState();
   const firm = useFirm();
-  const id = staffViewerOf(role, state.viewers, state.session, firm.people);
+  const id = staffViewerOf(role, state.session);
   return firm.person(id) ?? people.find((p) => p.id === id) ?? people[0];
 }
 
@@ -151,7 +121,7 @@ export function useViewer(role: StaffRole): Person {
  * the viewer must be a senior architect or the admin, and so must whoever signed in. A junior
  * architect signed in sees none, even on a page viewed as the admin.
  */
-export function tabSeesArchitectScores(firm: Firm, session: DemoSession | null, viewer: PersonId): boolean {
+function tabSeesArchitectScores(firm: Firm, session: DemoSession | null, viewer: PersonId): boolean {
   const me = sessionPersonOf(session);
   return firm.seesArchitectScores(viewer) && (!me || firm.seesArchitectScores(me));
 }
@@ -163,17 +133,34 @@ export function useSeesArchitectScores(viewer: PersonId): boolean {
   return tabSeesArchitectScores(firm, state.session, viewer);
 }
 
+/**
+ * Whether this tab may see site delay scores as `viewer` (the person the screen is viewed as):
+ * the viewer must be the Project Manager or the admin, and so must whoever signed in. A site
+ * engineer signed in sees none, even on a page viewed as the Project Manager.
+ */
+function tabSeesSiteScores(firm: Firm, session: DemoSession | null, viewer: PersonId): boolean {
+  const me = sessionPersonOf(session);
+  return firm.seesSiteScores(viewer) && (!me || firm.seesSiteScores(me));
+}
+
+/** tabSeesSiteScores for this tab: pass the person the screen is viewed as. */
+export function useSeesSiteScores(viewer: PersonId): boolean {
+  const state = useDemoState();
+  const firm = useFirm();
+  return tabSeesSiteScores(firm, state.session, viewer);
+}
+
 // ---- BD and architect writers (bd-data.ts events) ----
 
 /** What the enquiry form hands over; `capture` defaults to "office", `enquiredOn` to TODAY. */
 export type EnquiryInput = Omit<Enquiry, "capture" | "enquiredOn"> & Partial<Pick<Enquiry, "capture" | "enquiredOn">>;
 
-export type RegisterResult =
+type RegisterResult =
   | { ok: true; id: string }
   | { ok: false; reason: "duplicate"; duplicate: DuplicateView }
   | { ok: false; reason: "missing" };
 
-export type ConvertResult = { ok: true; draftId: DraftId } | { ok: false; reason: "not-active" | "draft-busy" };
+type ConvertResult = { ok: true; draftId: DraftId } | { ok: false; reason: "not-active" | "draft-busy" };
 
 /**
  * A business executive's tab answering as the Business Head: refused by every writer that only
@@ -185,7 +172,7 @@ function headFromExecutiveTab(f: Firm, by: PersonId): boolean {
 }
 
 /**
- * The admin, from a tab signed in as the admin (or the guide, with no session). Any staff login
+ * The admin, from a tab signed in as the admin (or with no session). Any staff login
  * can open Setup, but only the admin's may change what it holds: the sheet and rack rates that
  * the Business Head's below-sheet and off-rack checks are measured against, and the drawing lists.
  */
@@ -195,7 +182,7 @@ function adminTab(f: Firm, by: PersonId): boolean {
 }
 
 /**
- * The project's client, from a client's tab (or the guide, with no session): only clients raise
+ * The project's client, from a client's tab (or with no session): only clients raise
  * requests. A staff login is refused even when it names the client, so no staff screen can
  * raise one for her.
  */
@@ -208,7 +195,7 @@ function clientTab(f: Firm, projectId: ProjectId, by: PersonId): boolean {
 }
 
 /** What a client asks for inside a stage: more advisory hours, or a change (the default). */
-export type StageRequestInput = {
+type StageRequestInput = {
   type?: ClientRequestType;
   /** Hours asked for (type hours), in halves; at least half an hour. */
   hours?: number;
@@ -240,18 +227,6 @@ function deskWriters(record: (event: NewEvent) => void) {
         by,
       });
       return { ok: true, id };
-    },
-    /** Changes enquiry fields; a new phone or email is checked against everyone else. */
-    editProspect: (prospectId: string, patch: Partial<Enquiry>, by: PersonId = "rohan"): RegisterResult => {
-      const f = firm();
-      const p = f.prospect(prospectId);
-      if (!p) return { ok: false, reason: "missing" };
-      if (patch.phone !== undefined || patch.email !== undefined) {
-        const duplicate = f.findDuplicate(patch.phone ?? p.phone, patch.email ?? p.email, TODAY, prospectId);
-        if (duplicate) return { ok: false, reason: "duplicate", duplicate };
-      }
-      record({ kind: "prospect.edited", prospectId, patch, by });
-      return { ok: true, id: prospectId };
     },
     setProspectLevel: (prospectId: string, level: ProspectLevel, by: PersonId = "rohan", note?: string): boolean => {
       const p = firm().prospect(prospectId);
@@ -555,12 +530,10 @@ function deskWriters(record: (event: NewEvent) => void) {
   };
 }
 
-export type DeskWriters = ReturnType<typeof deskWriters>;
-
 // ---- Spec sheet and revised pricing writers (pricing-data.ts events) ----
 
 /** What a revised pricing save holds: the final built-up area, the add-ons and a line for the client. */
-export type RevisedPricingInput = {
+type RevisedPricingInput = {
   area: number;
   addOns: (Omit<RevisedAddOnInput, "id"> & { id?: string })[];
   note?: string;
@@ -715,18 +688,11 @@ function pricingWriters(record: (event: NewEvent) => void) {
       record({ kind: "revised-pricing.saved", projectId, pricingId, area, addOns, note: input.note?.trim() || undefined, by });
       return pricingId;
     },
-    /** A business executive sends the saved draft to the Business Head; `note` goes to the client with it once approved. */
-    submitRevisedPricing: (projectId: ProjectId, by: PersonId, note?: string): boolean => {
-      const f = firm();
-      const r = f.revisedPricingFor(projectId);
-      if (!r || !f.pricingActions(projectId, by).submit || unpriced(r)) return false;
-      record({ kind: "revised-pricing.submitted", projectId, pricingId: r.id, value: r.next.amount, note: note?.trim() || undefined, by });
-      return true;
-    },
     /**
      * Moves the saved draft on (again, after a question, with an answer in `note`): the Business
      * Head sends his own straight to the client (recorded as approved by him); an executive's goes
-     * to the Business Head for approval (submitRevisedPricing).
+     * to the Business Head for approval (recorded as submitted), and `note` goes to the client with
+     * it once approved.
      */
     sendRevisedPricing: (projectId: ProjectId, by: PersonId, note?: string): boolean => {
       const f = firm();
@@ -805,12 +771,10 @@ function pricingWriters(record: (event: NewEvent) => void) {
   };
 }
 
-export type PricingWriters = ReturnType<typeof pricingWriters>;
-
 // ---- Portal writers: the project's chat (firm-data.ts post.added) ----
 
 /** What a chat post holds: words, drawn site photos, and photos from the device (made small with prepareChatImage). */
-export type ChatPostInput = {
+type ChatPostInput = {
   text?: string;
   /** The drawn site photos (the site's sample kinds). */
   photos?: PhotoKind[];
@@ -821,7 +785,7 @@ export type ChatPostInput = {
   storey?: Post["storey"];
 };
 
-export type ChatPostResult =
+type ChatPostResult =
   | { ok: true; id: string }
   | { ok: false; reason: "empty" | "not-on-project" | "too-many" | "bad-image" | "full" };
 
@@ -886,12 +850,10 @@ function portalWriters(record: (event: NewEvent) => void) {
   };
 }
 
-export type PortalWriters = ReturnType<typeof portalWriters>;
-
 // ---- Drawing writers (drawing-data.ts events) ----
 
 /** A drawing the admin adds to a project type's list. `before` defaults to its stage's site work. */
-export type TemplateDrawingInput = {
+type TemplateDrawingInput = {
   title: string;
   stage: number;
   discipline: DrawingDiscipline;
@@ -930,29 +892,12 @@ function drawingWriters(record: (event: NewEvent) => void) {
       else record({ kind: "drawing.uploaded", projectId: d.projectId, drawingId: d.id, rev, file, note, by });
       return rev;
     },
-    /** The correction for an accepted flag; refused when nothing is being corrected. Returns the revision. */
-    rectifyDrawing: (drawingId: string, input: { file?: string; note?: string } = {}, by: PersonId): number | null => {
-      const f = firm();
-      const d = f.drawing(drawingId);
-      if (!d?.correcting || !d.openFlag || !f.canUploadDrawing(d.id, by)) return null;
-      const rev = d.rev + 1;
-      record({
-        kind: "drawing.rectified",
-        projectId: d.projectId,
-        drawingId: d.id,
-        flagId: d.openFlag.id,
-        rev,
-        file: input.file?.trim() || `${d.sheet} rev ${rev}.pdf`,
-        note: input.note?.trim() || undefined,
-        by,
-      });
-      return rev;
-    },
     /** The project's site engineer received the latest revision in the app. Only this opens the work it is needed for. */
     receiveDrawing: (drawingId: string, by: PersonId): boolean => {
       const f = firm();
       const d = f.drawing(drawingId);
-      if (!d || !f.canReceiveDrawing(d.id, by)) return false;
+      // From his own tab, the Project Manager's or the admin's: nobody else receives for the site.
+      if (!d || !f.canReceiveDrawing(d.id, by) || !siteActorTab(f, by)) return false;
       record({ kind: "drawing.received", projectId: d.projectId, drawingId: d.id, rev: d.rev, by });
       return true;
     },
@@ -963,7 +908,7 @@ function drawingWriters(record: (event: NewEvent) => void) {
     flagDrawing: (drawingId: string, flag: DrawingFlagKind, note: string, by: PersonId): string | null => {
       const f = firm();
       const d = f.drawing(drawingId);
-      if (!d || !note.trim() || !f.canFlagDrawing(d.id, by)) return null;
+      if (!d || !note.trim() || !f.canFlagDrawing(d.id, by) || !siteActorTab(f, by)) return null;
       if (flag === "late" ? d.state !== "pending" : d.rev === 0) return null;
       const flagId = f.nextFlagId;
       record({ kind: "drawing.flagged", projectId: d.projectId, drawingId: d.id, flagId, flag, note: note.trim(), rev: d.rev || undefined, by });
@@ -1041,15 +986,6 @@ function drawingWriters(record: (event: NewEvent) => void) {
       record({ kind: "drawing-template.removed", category, itemId, title: item.title, reason: reason.trim(), by });
       return true;
     },
-    /** Admin, in Setup: moves a drawing to place `to` (from 0) on its list. */
-    moveTemplateDrawing: (category: CategoryId, itemId: string, to: number, by: PersonId = "shalini"): boolean => {
-      const items = firm().drawingTemplate(category).items;
-      const from = items.findIndex((i) => i.id === itemId);
-      const target = Math.max(0, Math.min(items.length - 1, Math.round(to)));
-      if (!isAdmin(by) || from < 0 || target === from) return false;
-      record({ kind: "drawing-template.moved", category, itemId, title: items[from].title, from, to: target, by });
-      return true;
-    },
     /**
      * Admin, in Setup: a drawing's timeline days for one or more plot-size bands
      * (`{ "2001-3000": 6 }`). Whole days, 1 to 120. Records only the bands that change; false
@@ -1101,22 +1037,276 @@ function drawingWriters(record: (event: NewEvent) => void) {
       const task = project?.plan?.tasks.find((t) => t.id === taskId);
       const value = Math.round(percent);
       if (!project || !task || !(value >= 0 && value <= 100)) return false;
-      // Site work only, open (its instalment in), by the site team or the person it is given to.
+      // Site work only, in the site's open stage (its instalment in and the stage before complete),
+      // by whoever may act on the site (its engineers, the Project Manager) or the person it is given to.
       if (task.track !== "engineering" || task.state === "locked") return false;
-      if (!project.team.engineers.includes(by) && task.assignee !== by && project.team.head !== by) return false;
+      const stage = task.milestone !== null ? f.stageOf(project.id, task.milestone) : null;
+      if (stage && stage.state !== "open") return false;
+      if (!f.mayActOnSite(project.id, by) && task.assignee !== by && project.team.head !== by) return false;
+      // And only from a tab that may act for him: his own, the Project Manager's or the admin's.
+      if (!siteActorTab(f, by)) return false;
       if (f.drawingGate(project.id, task.templateId).gated) return false;
       record({ kind: "site-task.progress", projectId: project.id, taskId, percent: value, stepsDone: opts.stepsDone, note: opts.note?.trim() || undefined, by });
       return true;
     },
-    /** Whether a site task may start now: false while it waits on drawings. */
-    canStartSiteTask: (projectId: ProjectId, templateId: string): boolean => !firm().drawingGate(projectId, templateId).gated,
   };
 }
 
-export type DrawingWriters = ReturnType<typeof drawingWriters>;
+// ---- The Project Manager's writers: completing a stage, ordering its materials, the week's photos ----
 
-/** The tab's state and every writer: the client's, the staff `record`, the BD and architect ones, specs and pricing, the chat, and drawings. */
+type CompleteStageResult = { ok: true } | { ok: false; reason: "not-allowed" | "not-open" };
+type StageOrderResult = { ok: true; no: string } | { ok: false; reason: StageOrderProblem };
+type ProgressResult = { ok: true; id: string } | { ok: false; reason: ProgressProblem };
+
+/**
+ * Whether this tab may act for `by` on a site: signed in as him, as the Project Manager or the
+ * admin, or not signed in at all. Any other
+ * login, a site engineer's, an architect's, procurement's, accounts', business development's or
+ * a client's, never acts on a site as someone else, whatever screen asked.
+ */
+function siteActorTab(f: Firm, by: PersonId): boolean {
+  const me = sessionPersonOf(getDemoSnapshot().session);
+  if (!me || me === by) return true;
+  return f.isProjectManager(me) || f.person(me)?.role === "admin";
+}
+
+/**
+ * Whether `by` may act on the site from this tab: the Project Manager on any site, a site
+ * engineer on the sites he is on, and only from a tab that may act for him (siteActorTab).
+ */
+function siteTab(f: Firm, projectId: ProjectId, by: PersonId): boolean {
+  return f.mayActOnSite(projectId, by) && siteActorTab(f, by);
+}
+
+/** The site writers: each checks the stage board as it stands, records one event and says what happened. Handlers only. */
+function siteWriters(record: (event: NewEvent) => void) {
+  const firm = () => firmOf(getDemoSnapshot());
+  return {
+    /** Whether `by` may act on this site from this tab (complete its stage, order for it, post its week). */
+    mayActOnSite: (projectId: ProjectId, by: PersonId): boolean => siteTab(firm(), projectId, by),
+    /**
+     * Marks the site's open stage complete (stage.done): it turns orange, the next instalment
+     * falls due, and the next stage opens by itself once that instalment is recorded. Refused
+     * for anyone who may not act on the site, and for any stage but the open one. The photos of
+     * the finished work are the stage's newest week in Progress: with none named here, the
+     * record keeps that week's drawn tiles, and the thread shows its pictures.
+     */
+    completeStage: (projectId: ProjectId, n: number, input: { note?: string; photos?: PhotoKind[] }, by: PersonId): CompleteStageResult => {
+      const f = firm();
+      if (!siteTab(f, projectId, by)) return { ok: false, reason: "not-allowed" };
+      const stage = f.stageOf(projectId, n);
+      if (!stage || stage.state !== "open") return { ok: false, reason: "not-open" };
+      const week = f.weeklyProgress(projectId).entries.find((e) => e.stage === n);
+      const photos = input.photos ?? week?.photos.slice(0, 3) ?? [];
+      record({ kind: "stage.done", projectId, n, note: input.note?.trim() ?? "", photos: photos.slice(0, 6), by });
+      return { ok: true };
+    },
+    /**
+     * Orders from the open stage's own material list: each line a material and size on that list,
+     * with a quantity, needed by a day at least the lead days away. It is raised as a material
+     * request (the next MR number), tagged with the stage and the engineer, and reaches
+     * procurement and accounts. With no signal it is saved and sent when the signal is back.
+     */
+    orderStageMaterials: (projectId: ProjectId, lines: StageOrderLine[], neededBy: string, by: PersonId): StageOrderResult => {
+      const f = firm();
+      if (!siteTab(f, projectId, by)) return { ok: false, reason: "not-allowed" };
+      const problem = f.checkStageOrder(projectId, lines, neededBy, by);
+      const list = f.stageMaterials(projectId);
+      if (problem || !list) return { ok: false, reason: problem ?? "no-open-stage" };
+      // The number is worked out at the moment of recording, so two requests never share one.
+      const no = f.nextRequestNo;
+      // The stage's first site task not finished takes the material, so the task shows it too.
+      const task = f.plan(projectId)?.tasks.find((t) => t.milestone === list.stage && t.track === "engineering" && t.state !== "done");
+      record({
+        kind: "request.raised",
+        no,
+        projectId,
+        n: list.stage,
+        neededBy,
+        lines: lines.map((line, i) => ({
+          id: `${no.slice(-4)}-${i + 1}`,
+          material: line.material,
+          sub: line.sub,
+          qty: line.qty,
+          unit: list.lines.find((x) => x.material === line.material)?.unit ?? "",
+        })),
+        queued: getDemoSnapshot().offline ? true : undefined,
+        taskId: task?.id,
+        fromStage: true,
+        by,
+      });
+      return { ok: true, no };
+    },
+    /**
+     * Asks for material the open stage's own list does not have (the full form, "Other
+     * material"): any material and size in the catalogue, for the open stage and, when a task is
+     * named, one of its tasks. The same guards as an order from the list: whoever may act on the
+     * site, from a tab that may act for him; never for a stage still locked; a quantity on every
+     * line; the lead days. Raised as a material request tagged with the stage, like the others.
+     */
+    requestOtherMaterial: (projectId: ProjectId, lines: Omit<RequestLine, "id">[], neededBy: string, by: PersonId, taskId?: string | null): StageOrderResult => {
+      const f = firm();
+      if (!siteTab(f, projectId, by)) return { ok: false, reason: "not-allowed" };
+      const problem = f.checkOtherOrder(projectId, lines, neededBy, by, taskId);
+      const open = f.stageBoard(projectId)?.open;
+      if (problem || !open) return { ok: false, reason: problem ?? "no-open-stage" };
+      const no = f.nextRequestNo;
+      record({
+        kind: "request.raised",
+        no,
+        projectId,
+        n: open.n,
+        neededBy,
+        lines: lines.map((line, i) => ({ ...line, id: `${no.slice(-4)}-${i + 1}`, unit: f.catalogue.find((c) => c.id === line.material)?.unit ?? line.unit })),
+        queued: getDemoSnapshot().offline ? true : undefined,
+        taskId: taskId || undefined,
+        by,
+      });
+      return { ok: true, no };
+    },
+    /**
+     * Posts the week's photos for a site (progress.posted): the stage, how far it has got, a line
+     * of remarks for the client and at least five photos (drawn tiles and device photos
+     * together), with videos by name, length and one frame. The percent becomes the stage's
+     * figure on every progress bar. Refused for anyone who may not act on the site, when
+     * anything is missing, for a photo that is not a small image, or when the tab has no room
+     * left for photos (sessionStorage). Returns the entry's id.
+     */
+    postWeeklyProgress: (projectId: ProjectId, input: ProgressInput, by: PersonId): ProgressResult => {
+      const f = firm();
+      if (!siteTab(f, projectId, by)) return { ok: false, reason: "not-allowed" };
+      const problem = f.checkProgress(projectId, input, by);
+      if (problem) return { ok: false, reason: problem };
+      const images = input.images ?? [];
+      const videos = input.videos ?? [];
+      if (!images.every(validProgressImage) || !videos.every(validProgressVideo)) return { ok: false, reason: "bad-image" };
+      const snapshot = getDemoSnapshot();
+      // Photos are the record's one big item: refuse them before the tab's storage fills.
+      if (!progressFits(snapshot.events, JSON.stringify(snapshot).length, images, videos)) return { ok: false, reason: "full" };
+      record({
+        kind: "progress.posted",
+        projectId,
+        stage: input.stage,
+        percent: Math.round(input.percent),
+        remarks: input.remarks.trim(),
+        photos: input.photos ?? [],
+        ...(images.length > 0 ? { images: images.map(({ name, src, width, height }) => ({ name, src, width, height })) } : {}),
+        ...(videos.length > 0
+          ? {
+              videos: videos.map((v) => ({
+                name: v.name.trim(),
+                seconds: Math.round(v.seconds),
+                ...(v.poster ? { poster: { name: v.poster.name, src: v.poster.src, width: v.poster.width, height: v.poster.height } } : {}),
+              })),
+            }
+          : {}),
+        by,
+      });
+      const posted = getDemoSnapshot().events.findLast((e) => e.kind === "progress.posted" && e.projectId === projectId);
+      return { ok: true, id: `wk-${posted?.id ?? ""}` };
+    },
+  };
+}
+
+// ---- The Projects page: a project handed down its line, and the Business Head's new leads ----
+
+/** What the Assign control gets back: the record's words to show, or why not (DELEGATE_PROBLEM_WORDS). */
+type DelegateResult = { ok: true; words: string } | { ok: false; reason: DelegateProblem };
+type LeadProblem = "not-allowed" | "not-new" | "not-active" | "same";
+type LeadResult = { ok: true } | { ok: false; reason: LeadProblem };
+
+/**
+ * Whether this tab may act as `by` where only the head of a line (or the admin) may: signed in
+ * as him, as the admin, or not signed in at all. Nobody else's tab
+ * acts as a head, whatever screen asked: not a member's, not a client's, and not the head of
+ * another line's (the procurement lead never hands out the Business Head's leads).
+ */
+function headTab(f: Firm, by: PersonId): boolean {
+  const me = sessionPersonOf(getDemoSnapshot().session);
+  if (!me || me === by) return true;
+  return f.person(me)?.role === "admin";
+}
+
+/** The Projects page's writers: each checks the firm as it stands, records one event and says what happened. Handlers only. */
+function homeWriters(record: (event: NewEvent) => void) {
+  const firm = () => firmOf(getDemoSnapshot());
+  return {
+    /**
+     * Whether `by` may hand this project down from this tab: the head of the line (his own line)
+     * or the admin (name the line), and never a draft. Show the Assign control only when true.
+     */
+    mayDelegate: (projectId: ProjectId, by: PersonId, line?: Line): boolean => {
+      const f = firm();
+      return f.canDelegate(by, projectId, line) && headTab(f, by);
+    },
+    /**
+     * Hands a project down a line (project.delegated): `people` is everyone of the line who
+     * should be on it afterwards, as the Assign control ticked them. Business development names
+     * its one client contact; architects one Project Head (a senior) and any juniors; the site
+     * its engineers; procurement its staff. Refused for anyone but the head of that line or the
+     * admin (who names the line), for a draft, for a person outside the line, and when nothing
+     * would change. The member's projects, Today and the project's team change at once.
+     */
+    delegateProject: (projectId: ProjectId, people: PersonId[], by: PersonId, line?: Line): DelegateResult => {
+      const f = firm();
+      if (!headTab(f, by)) return { ok: false, reason: "not-allowed" };
+      const plan = f.planDelegation(projectId, people, by, line);
+      if (!plan.ok) return plan;
+      record({ kind: "project.delegated", ...plan.delegation, by });
+      // What was done, as the record says it; business development reads the project's code.
+      const p = f.project(projectId);
+      const role = f.person(by)?.role;
+      const title = p ? projectTitle(p, role) : "the project";
+      return { ok: true, words: delegationWords(plan.delegation, title, (id) => f.person(id)?.name ?? id) };
+    },
+    /** Whether `by` may give this new lead to `to` from this tab: the Business Head, a lead nobody has called, another BD person. */
+    mayAssignLead: (prospectId: string, to: PersonId, by: PersonId): boolean => {
+      const f = firm();
+      return f.canAssignLead(prospectId, to, by) && headTab(f, by);
+    },
+    /**
+     * The Business Head gives a new lead to an executive (prospect.reassigned): it stays new, in
+     * her inbox, until she first contacts it or moves its level. Refused for anyone else, for a
+     * lead that is no longer new (the admin alone reassigns a held lead) and for its own holder.
+     */
+    assignLead: (prospectId: string, to: PersonId, by: PersonId): LeadResult => {
+      const f = firm();
+      const p = f.prospect(prospectId);
+      if (!p || !f.isBusinessHead(by) || !headTab(f, by)) return { ok: false, reason: "not-allowed" };
+      if (!p.isNew) return { ok: false, reason: "not-new" };
+      if (p.advisor === to) return { ok: false, reason: "same" };
+      if (!f.canAssignLead(prospectId, to, by)) return { ok: false, reason: "not-allowed" };
+      record({ kind: "prospect.reassigned", prospectId, from: p.advisor, to, reason: "New lead", by });
+      return { ok: true };
+    },
+    /**
+     * The first (or a later) contact with a lead, by whoever holds it or the Business Head
+     * (prospect.contacted): a new lead stops being new, and its follow-up clock starts again.
+     */
+    logLeadContact: (prospectId: string, by: PersonId, how: LeadContactHow = "call", note?: string): LeadResult => {
+      const f = firm();
+      const p = f.prospect(prospectId);
+      if (!p || p.status !== "active") return { ok: false, reason: "not-active" };
+      // From his own tab, the admin's, or (for an executive's lead) the Business Head's: nobody else's.
+      const me = sessionPersonOf(getDemoSnapshot().session);
+      const tab = f.isBusinessHead(by) ? headTab(f, by) : !me || me === by || f.person(me)?.role === "admin" || f.isBusinessHead(me);
+      if (!f.canContactLead(prospectId, by) || !tab) return { ok: false, reason: "not-allowed" };
+      record({ kind: "prospect.contacted", prospectId, how, note: note?.trim() || undefined, by });
+      return { ok: true };
+    },
+  };
+}
+
+/** The tab's state and every writer: the client's, the staff `record`, the BD and architect ones, specs and pricing, the chat, drawings, the site's, and the Projects page's. */
 export function useDemo() {
   const core = useCoreDemo();
-  return { ...core, ...deskWriters(core.record), ...pricingWriters(core.record), ...portalWriters(core.record), ...drawingWriters(core.record) };
+  return {
+    ...core,
+    ...deskWriters(core.record),
+    ...pricingWriters(core.record),
+    ...portalWriters(core.record),
+    ...drawingWriters(core.record),
+    ...siteWriters(core.record),
+    ...homeWriters(core.record),
+  };
 }

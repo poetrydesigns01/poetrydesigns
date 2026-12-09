@@ -173,7 +173,7 @@ function MaterialRow({ task, m }: { task: SiteTaskView; m: TaskMaterialView }) {
       <li>
         <Link
           href={`/staff/site/requests/${m.requestNo}`}
-          className="glass-inner flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2 transition-colors hover:bg-white/70"
+          className="glass-inner flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2 hover:bg-white/70"
         >
           {words}
           <StatusChip tone={chip.tone}>{chip.words}</StatusChip>
@@ -185,10 +185,14 @@ function MaterialRow({ task, m }: { task: SiteTaskView; m: TaskMaterialView }) {
     <li className="glass-inner flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2">
       {words}
       {toRequest ? (
-        <Link href={requestHref(task, m)} className="btn btn-glass gap-1.5 btn-sm">
-          <Icon name="plus" className="size-4.5" />
-          Request
-        </Link>
+        task.locked ? (
+          <StatusChip tone="locked">Locked</StatusChip>
+        ) : (
+          <Link href={requestHref(task, m)} className="btn btn-glass gap-1.5 btn-sm">
+            <Icon name="plus" className="size-4.5" />
+            Request
+          </Link>
+        )
       ) : (
         <StatusChip tone={chip.tone}>{chip.words}</StatusChip>
       )}
@@ -295,7 +299,7 @@ export function TaskDetail({
       {task.locked && (
         <p className="flex items-center gap-2 text-15 text-ink">
           <Icon name="lock" className="size-4.5 text-brass-deep" />
-          {lockWords(task.n)}
+          {task.lockWords ?? lockWords(task.n)}
         </p>
       )}
       {/* Not started while a drawing it needs is not uploaded and received here: no progress until then. */}
@@ -309,9 +313,12 @@ export function TaskDetail({
           icon="box"
           title="Materials"
           action={
-            <Link href={requestHref(task)} className="link inline-flex min-h-11 items-center text-15 text-ink">
-              Request
-            </Link>
+            // Only the open stage's work takes a request.
+            task.locked ? undefined : (
+              <Link href={requestHref(task)} className="link inline-flex min-h-11 items-center text-15 text-ink">
+                Request
+              </Link>
+            )
           }
         >
           {task.materials.length === 0 ? (
@@ -457,7 +464,7 @@ export function TaskCard({
           {mat && <ResourceBadge icon="box" name="Materials" summary={mat} />}
           {lab && <ResourceBadge icon="crew" name="Labour" summary={lab} />}
           {drw && <ResourceBadge icon="sheet" name="Drawings" summary={drw} />}
-          {next && (
+          {next && !task.locked && (
             <Link href={requestHref(task, next)} className="btn btn-glass btn-sm ml-auto gap-1.5" aria-label={`Request ${next.label}`}>
               <Icon name="plus" className="size-4.5" />
               Request

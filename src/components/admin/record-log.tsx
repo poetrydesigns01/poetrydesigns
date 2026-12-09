@@ -7,7 +7,9 @@ import { useId, useState } from "react";
 import { LogRows } from "@/components/project/log-rows";
 import { field } from "@/components/register/chips";
 import { StaffBoard } from "@/components/register/staff-board";
+import { EmptyCard } from "@/components/shared/empty-card";
 import { useFirm } from "@/lib/demo-store";
+import { emptyPlace } from "@/lib/empty-words";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { inRange, logKinds, type LogFilter } from "./admin-data";
 import { Count, Panel, Segments } from "./glass-kit";
@@ -50,7 +52,10 @@ export function RecordLog() {
 
   return (
     <>
-      <StaffBoard place="Log" headline="The record" state="Read only, for everyone." chip={false} />
+      <StaffBoard place="Log" headline="The log" state="Read only, for everyone." chip={false} />
+      {firm.log.length === 0 ? (
+        <EmptyCard {...emptyPlace(firm, "/staff/admin/log")} className="mt-6" />
+      ) : (
       <div className="mt-6 grid gap-5">
         {/* On a phone the filters are kept to three short lines: the two lists side by side,
             then each switch on one line that scrolls sideways, so the entries start high. */}
@@ -101,6 +106,7 @@ export function RecordLog() {
           <LogPage key={`${project}-${person}-${kind}-${range}`} entries={shown} />
         </Panel>
       </div>
+      )}
     </>
   );
 }

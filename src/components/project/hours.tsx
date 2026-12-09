@@ -74,7 +74,7 @@ export function ProjectHours({ projectId }: { projectId: ProjectId }) {
 
   return (
     <div ref={box} id={HOURS_ANCHOR} className="scroll-mt-28">
-      <Panel title="Advisory hours" aside={nothingBought ? <span className="glass-chip">No hours bought</span> : undefined}>
+      <Panel title="Hours" aside={nothingBought ? <span className="glass-chip">No hours bought</span> : undefined}>
         <div className="grid gap-3">
           <div className="grid gap-2 sm:grid-cols-2">
             {(["before", "during"] as const).map((pool) => (

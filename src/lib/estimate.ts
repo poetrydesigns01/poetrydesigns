@@ -96,7 +96,7 @@ export function wallAmount(perimeter: number, rate: number = WALL_RATE, fixed: n
   return perimeter > 0 ? Math.round(perimeter * rate + fixed) : 0;
 }
 
-export function wallFormula(perimeter: number, rate: number = WALL_RATE, fixed: number = WALL_FIXED): string {
+function wallFormula(perimeter: number, rate: number = WALL_RATE, fixed: number = WALL_FIXED): string {
   return `${perimeter.toLocaleString("en-IN")} ft × ${inr(rate)} + ${inr(fixed)}`;
 }
 
@@ -138,9 +138,6 @@ export function contractValue(
   const extra = addOns.reduce((sum, a) => sum + a.amount, 0);
   return { base, addOns: extra, ...priced(base + extra) };
 }
-
-/** Revised pricing's final figure, the Net cost: final built-up area × the signed rate + add-ons (contractValue's sum). */
-export const netCostOf = contractValue;
 
 /** Works out an estimate. Pure: the same input always gives the same figures. */
 export function estimate(input: EstimateInput): EstimateResult {
@@ -221,7 +218,7 @@ export type RespreadRow = SpreadRow & {
   gapIn: number;
 };
 
-export type Respread = {
+type Respread = {
   rows: RespreadRow[];
   /** The new value's share the fixed rows did not take, which went into `into`. Negative when they took more. */
   gap: number;
@@ -312,7 +309,7 @@ const SIGNED_PART_B: EstimateInput["partB"] = [
  * The estimate of a revised pricing: the final area at the signed rate, its add-ons, and the
  * new schedule. `signedPartB` is Part B as signed (Kulkarni's from onboarding), else the default.
  */
-export function revisedEstimateInput(
+function revisedEstimateInput(
   pricing: RevisedPricingView,
   project: { name: string; clients: string[]; category: CategoryId; plotPerimeter: number },
   signedPartB: EstimateInput["partB"] = SIGNED_PART_B,
@@ -346,11 +343,16 @@ export function revisedEstimateInput(
  * still with staff or the Business Head too, with `draft: true`), Kulkarni's onboarding draft,
  * or as signed.
  */
-export function estimateInputFor(projectId: ProjectId, firm: Firm, options: { draft?: boolean } = {}): EstimateInput | null {
+export function estimateInputFor(
+  projectId: ProjectId,
+  firm: Firm,
+  options: { draft?: boolean; /** Only revised pricing the client has approved counts; else as signed. */ agreed?: boolean } = {},
+): EstimateInput | null {
   const project = firm.project(projectId);
   const revised = firm.revisedPricingFor(projectId);
   const draft = projectId === "kulkarni" ? firm.drafts.find((d) => d.id === "kulkarni") : undefined;
-  if (project && revised && (revised.forClient || options.draft))
+  const counts = options.agreed ? revised?.state === "approved" : revised?.forClient || options.draft;
+  if (project && revised && counts)
     return revisedEstimateInput(revised, project, draft?.step2?.partB ?? SIGNED_PART_B);
   if (projectId === "kulkarni") {
     const s1 = draft?.step1;

@@ -5,6 +5,7 @@ import type { CategoryId, PersonId, ProjectId } from "./firm-data";
 import { addDays } from "./format";
 import { TASK_START_WEEKS, weekStart, type PlanAnchors } from "./workflow-plan";
 import { WORKFLOW_TASKS, workflowStage, workflowTask } from "./workflow-template";
+import { drawingGroupName } from "./words";
 
 // Poetry's stage-wise drawing schedule: the drawings the architects issue to the project team
 // at site, at a macro level, from their "Stage-wise drawing schedule" sheet. Each project type
@@ -36,10 +37,6 @@ import { WORKFLOW_TASKS, workflowStage, workflowTask } from "./workflow-template
 // is due its days after its start. Lead days now only warn that the site work is near
 // ("Needed on site in 5 days"); they no longer set a due date.
 
-/** Poetry's sheet note, kept with the list. */
-export const SCHEDULE_NOTE =
-  "This is a recommended coordination sequence. Issue each drawing early enough for review and approval before the related site activity begins.";
-
 /**
  * Days before its site work that a drawing not yet received shows as needed on site, when
  * neither the drawing nor its list sets one. A warning only: the timeline sets the due date.
@@ -50,7 +47,7 @@ export const DEFAULT_LEAD_DAYS = 7;
 
 export type PlotBandId = "up-to-2000" | "2001-3000" | "3001-5000" | "above-5000";
 
-export type PlotBand = {
+type PlotBand = {
   id: PlotBandId;
   /** "Up to 2,000 sq ft". */
   label: string;
@@ -205,7 +202,7 @@ export const DISCIPLINES: DrawingDiscipline[] = [
 ];
 
 /** The sheet letter of each discipline: "S-04". */
-export const DISCIPLINE_PREFIX: Record<DrawingDiscipline, string> = {
+const DISCIPLINE_PREFIX: Record<DrawingDiscipline, string> = {
   Architectural: "A",
   Structural: "S",
   "Structural / Architectural": "S",
@@ -217,13 +214,13 @@ export const DISCIPLINE_PREFIX: Record<DrawingDiscipline, string> = {
 };
 
 /** Structural sheets are drawn by the Project Head; the rest by the team architect. */
-export function drawnByHead(discipline: DrawingDiscipline): boolean {
+function drawnByHead(discipline: DrawingDiscipline): boolean {
   return discipline === "Structural" || discipline === "Structural / Architectural";
 }
 
 // ---- Stages ----
 
-export type DrawingStage = {
+type DrawingStage = {
   /** Poetry's stage number. There is no Stage 6 in the sheet. */
   no: number;
   /** "Footing". */
@@ -233,7 +230,7 @@ export type DrawingStage = {
 };
 
 export const DRAWING_STAGES: DrawingStage[] = [
-  { no: 1, name: "Pre-start", before: "m1-earthwork" },
+  { no: 1, name: "Setting out", before: "m1-earthwork" },
   { no: 2, name: "Footing", before: "m1-footing" },
   { no: 3, name: "Plinth beam", before: "m1-plinth" },
   { no: 4, name: "Block work", before: "m2-gf-blocks" },
@@ -246,23 +243,39 @@ export function drawingStage(no: number): DrawingStage {
   return DRAWING_STAGES.find((s) => s.no === no) ?? DRAWING_STAGES[0];
 }
 
-/** "Stage 2, Footing". */
+/**
+ * The construction stage (1 to 10) a drawing group is needed before: the stage of the site
+ * work it comes before. Poetry's sheet numbers its groups 1 to 8 on its own; people read
+ * "Stage" only for the ten building stages, so groups are named by when they are needed.
+ */
+export function neededBeforeStage(no: number): number {
+  const before = drawingStage(no).before;
+  const t = workflowTask(before);
+  return (t ? workflowStage(t.stage).milestone : null) ?? 1;
+}
+
+/**
+ * A drawing group's name, by when it is needed (step 1, D5): "Before stage 1 · Footing",
+ * "Before stage 6 · TF block work". Never "Stage 5 TF block work" or "Stage 1, Pre-start".
+ */
 export function stageLabel(no: number): string {
-  return `Stage ${no}, ${drawingStage(no).name}`;
+  const name = drawingStage(no).name;
+  // The work's name as written ("TF block work", never "tF block work").
+  return `${drawingGroupName(neededBeforeStage(no))} · ${name}`;
 }
 
 /** Construction weeks the milestone 1 work starts in (the plan's own); other tasks start with their milestone. */
-export const WORK_WEEKS: Record<string, number> = TASK_START_WEEKS;
+const WORK_WEEKS: Record<string, number> = TASK_START_WEEKS;
 
 /** The construction week a site task is planned to start. */
-export function workWeek(templateId: string): number {
+function workWeek(templateId: string): number {
   if (WORK_WEEKS[templateId]) return WORK_WEEKS[templateId];
   const t = workflowTask(templateId);
   return t ? workflowStage(t.stage).from : 1;
 }
 
 /** Site work a drawing can be needed before: the template's engineering tasks of the construction milestones, in order. */
-export const GATED_WORK: { id: string; name: string; milestone: number }[] = WORKFLOW_TASKS.filter(
+const GATED_WORK: { id: string; name: string; milestone: number }[] = WORKFLOW_TASKS.filter(
   (t) => t.track === "engineering" && workflowStage(t.stage).milestone !== null,
 ).map((t) => ({ id: t.id, name: t.name, milestone: workflowStage(t.stage).milestone ?? 0 }));
 
@@ -289,7 +302,7 @@ export const REGISTER_PLAN_TASKS: ReadonlySet<string> = new Set(["pi-floor-plans
 // ---- Poetry's sheet ----
 
 /** One row of Poetry's sheet as printed. S.No 12 and 14 are not in the sheet. */
-export type ScheduleRow = { sno: number; stage: number; drawing: string; when: string; discipline: DrawingDiscipline };
+type ScheduleRow = { sno: number; stage: number; drawing: string; when: string; discipline: DrawingDiscipline };
 
 export const POETRY_DRAWING_SCHEDULE: ScheduleRow[] = [
   { sno: 1, stage: 1, drawing: "Architectural Floor Plans", when: "Before starting the project", discipline: "Architectural" },
@@ -412,15 +425,9 @@ export function sheetOf(item: Pick<DrawingTemplateItem, "discipline" | "number">
 
 /**
  * Who draws a drawing on a project: structural sheets the Project Head, the rest the first
- * architect on the team (the Project Head when there is none). `override` is a seed's or a
- * drawing's own choice.
+ * architect on the team (the Project Head when there is none).
  */
-export function drawingAssignee(
-  team: { head: PersonId; architects: PersonId[] },
-  discipline: DrawingDiscipline,
-  override?: PersonId,
-): PersonId {
-  if (override) return override;
+export function drawingAssignee(team: { head: PersonId; architects: PersonId[] }, discipline: DrawingDiscipline): PersonId {
   if (drawnByHead(discipline)) return team.head;
   return team.architects[0] ?? team.head;
 }
@@ -458,8 +465,6 @@ export const DRAWING_HREF = {
   siteProject: (id: ProjectId) => `/staff/site/drawings?project=${id}`,
   /** The admin's lists, in Setup. */
   setup: "/staff/admin/setup",
-  /** An architect's score with its parts. */
-  performance: (person: PersonId) => `/staff/admin/performance/${person}`,
 };
 
 /** Said wherever the gate stops site work. */

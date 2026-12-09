@@ -38,10 +38,13 @@ import {
   type Receipt,
 } from "./firm-data";
 import { seedDesignItems, siteTaskTitle as planSiteTaskTitle } from "./portal-data";
-import { fallsInMilestone, instalmentOf, workflowTask } from "./workflow-template";
+import { fallsInMilestone, instalmentOf, milestoneStage, workflowTask } from "./workflow-template";
 import { deskLogWords } from "./desk-log";
 import { pricingLogWords, pricingSentToClient } from "./pricing-log";
 import { drawingLogWords } from "./drawing-log";
+import { siteLogWords } from "./site-log";
+import { progressEntries, weekPostedWords } from "./site-stages";
+import { seedProgress, type ProgressEntry } from "./site-data";
 import { drawingWords } from "./drawings";
 import { hoursBoughtInTab } from "./fees";
 import {
@@ -60,11 +63,11 @@ import {
 // shows: totals, dates, counts and sentences. No component works these out itself,
 // and nothing here reads a clock or touches storage.
 
-export type MoneyState = "paid" | "approved" | "due" | "under-way" | "to-come";
+type MoneyState = "paid" | "approved" | "due" | "under-way" | "to-come";
 export type StoreyGroup = "ground" | "first" | "second";
 
 /** One half of a milestone split in two, once she has approved the split. */
-export type ProjectedPart = {
+type ProjectedPart = {
   /** "5a", "5b". */
   label: string;
   percent: number;
@@ -75,7 +78,7 @@ export type ProjectedPart = {
   money: MoneyState;
 };
 
-export type ProjectedMilestone = Milestone & {
+type ProjectedMilestone = Milestone & {
   /** "approved" is a raised milestone she has approved and the bank has not yet paid in full. */
   money: MoneyState;
   /** Before GST, including changes approved in this tab. */
@@ -98,7 +101,7 @@ export type ProjectedChange = Change & { trying: boolean; addendum?: string };
 
 export type ProjectedDesign = { design: Design; latest: DesignVersion; status: DesignStatus; date: string };
 
-export type WaitingItem = {
+type WaitingItem = {
   key: string;
   kind: "stage" | "payment" | "schedule" | "drawing" | "specification" | "change";
   title: string;
@@ -112,7 +115,7 @@ export type WaitingItem = {
   blockedBy?: string;
 };
 
-export type AgreedItem = {
+type AgreedItem = {
   key: string;
   title: string;
   detail: string;
@@ -123,7 +126,7 @@ export type AgreedItem = {
   group: StoreyGroup;
 };
 
-export type Session = {
+type Session = {
   id: string;
   date: string;
   phase: string;
@@ -218,7 +221,7 @@ type DesignDecision = {
 };
 
 /** The part of the demo state that derive() reads. */
-export type DeriveInput = {
+type DeriveInput = {
   designDecisions: Record<string, DesignDecision>;
   changeDecisions: Record<string, { status: ChangeStatus; comment?: string; note?: string; decidedOn: string; at?: string }>;
   paymentApproved: boolean;
@@ -327,7 +330,7 @@ function designTitle(projectId: ProjectId, designId: string): string {
 }
 
 /** One event as a line in the audit trail, or null for events that are not recorded there. */
-export function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
+function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
   const name = (id: PersonId) => personName(id, events);
   const base = {
     id: `log-${event.id}`,
@@ -343,7 +346,11 @@ export function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | nu
       return {
         ...base,
         projectId: event.projectId,
-        action: event.queued ? `Raised ${event.no} with no signal; it waits to be sent.` : `Raised ${event.no}.`,
+        action: event.queued
+          ? `Raised ${event.no} with no signal; it waits to be sent.`
+          : event.fromStage
+            ? `Raised ${event.no} for stage ${event.n}, to procurement and accounts.`
+            : `Raised ${event.no}.`,
       };
     case "request.sent":
       return { ...base, action: `Sent ${event.no} once the signal came back.` };
@@ -361,8 +368,8 @@ export function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | nu
       return {
         ...base,
         projectId: event.projectId,
-        action: `Marked ${projectName(event.projectId)} Milestone ${event.n} done, with ${
-          event.photos.length === 1 ? "1 photo" : `${event.photos.length} photos`
+        action: `Marked ${projectName(event.projectId)} stage ${event.n} complete${
+          event.photos.length === 0 ? "" : event.photos.length === 1 ? ", with 1 photo" : `, with ${event.photos.length} photos`
         }.`,
         detail: event.note || undefined,
       };
@@ -625,7 +632,10 @@ export function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | nu
     default: {
       // Prospects, client requests and fees, feedback, architects on a project, pictures; specs and revised pricing.
       const words =
-        deskLogWords(event, events, projectName, name) ?? pricingLogWords(event, projectName) ?? drawingLogWords(event, events, projectName, name);
+        deskLogWords(event, events, projectName, name) ??
+        pricingLogWords(event, projectName) ??
+        drawingLogWords(event, events, projectName, name) ??
+        siteLogWords(event, projectName);
       return words ? { ...base, ...words } : null;
     }
   }
@@ -649,10 +659,32 @@ export function newestFirst<T extends { at: string }>(list: T[]): T[] {
     .map(({ item }) => item);
 }
 
+/** One short line in the thread for a week posted; the photos and remarks are in Progress. Its first three pictures ride along. */
+function weekPost(id: string, entry: Omit<ProgressEntry, "id">): Post {
+  const images = entry.images.slice(0, 3);
+  return {
+    id,
+    projectId: entry.projectId,
+    by: entry.by,
+    at: entry.at,
+    text: weekPostedWords(entry.stage, milestoneStage(entry.stage)?.short ?? "", entry.percent, entry.photos.length + entry.images.length, entry.at),
+    photos: entry.photos.slice(0, 3 - images.length),
+    ...(images.length > 0 ? { images } : {}),
+    storey: null,
+    kind: "post",
+  };
+}
+
 /** Every thread post on every project, newest first: the seed, posts made here and posts that events write. */
 export function threadPosts(events: FirmEvent[]): Post[] {
   const live: Post[] = [];
   const toClient = pricingSentToClient(events);
+  // The weeks posted, oldest first, read once and only if a stage is marked complete here.
+  let weeks: ProgressEntry[] | null = null;
+  const weekOf = (projectId: ProjectId, stage: number, at: string) => {
+    weeks ??= progressEntries(events);
+    return weeks.findLast((e) => e.projectId === projectId && e.stage === stage && e.at <= at);
+  };
   for (const event of events) {
     const id = `p-${event.id}`;
     const by = event.by;
@@ -661,17 +693,37 @@ export function threadPosts(events: FirmEvent[]): Post[] {
       case "post.added":
         live.push(event.post);
         break;
-      case "stage.done":
+      case "stage.done": {
+        // The photos of the finished work are the stage's newest week in Progress: its device
+        // photos are shown from that record, never kept a second time.
+        const images = (weekOf(event.projectId, event.n, at)?.images ?? []).slice(0, 3);
         live.push({
           id,
           projectId: event.projectId,
           by,
           at,
-          text: event.note || `${milestoneOf(event.projectId, event.n)?.name ?? `Milestone ${event.n}`} is finished.`,
-          photos: event.photos,
+          text: event.note || `${milestoneOf(event.projectId, event.n)?.name ?? `Stage ${event.n}`} is finished.`,
+          photos: event.photos.slice(0, Math.max(0, 3 - images.length)),
+          ...(images.length > 0 ? { images } : {}),
           storey: event.projectId === "iyer" ? storeyOfMilestone(event.n) : null,
           kind: "post",
         });
+        break;
+      }
+      case "progress.posted":
+        live.push(
+          weekPost(id, {
+            projectId: event.projectId,
+            stage: event.stage,
+            percent: event.percent,
+            remarks: event.remarks,
+            photos: event.photos,
+            images: event.images ?? [],
+            videos: event.videos ?? [],
+            by,
+            at,
+          }),
+        );
         break;
       case "design.uploaded":
         live.push({
@@ -769,7 +821,8 @@ export function threadPosts(events: FirmEvent[]): Post[] {
         break;
     }
   }
-  return newestFirst([...seedPosts, ...live]);
+  // The weeks posted before the record begins each have their line too.
+  return newestFirst([...seedPosts, ...seedProgress.map((entry) => weekPost(`p-${entry.id}`, entry)), ...live]);
 }
 
 /** Every receipt on every project: the seed, one "Earlier payment" per other paid milestone, and this tab's. */
@@ -1055,7 +1108,7 @@ export function derive(state: DeriveInput): Projection {
     waiting.push({
       key: `schedule:${scheduleChange.n}`,
       kind: "schedule",
-      title: `A change to your schedule: milestone ${scheduleChange.n} in two parts`,
+      title: `A change to your schedule: instalment ${scheduleChange.n} in two parts`,
       detail: scheduleChange.reason,
       href: "/client/payments#schedule-change",
       cta: "Review change",

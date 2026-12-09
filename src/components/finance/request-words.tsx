@@ -5,25 +5,25 @@ import { StatusChip } from "@/components/register/status-chip";
 import { ageWords, daysSince, type RequestView } from "@/lib/firm";
 import { datePart, daysBetween } from "@/lib/format";
 import type { Tone } from "@/lib/portal";
+import { REQUEST_STATUS_WORDS } from "@/lib/words";
 
-// A request's status as a chip, in the words the site sees: "In procurement" until a PO
-// is linked, then "PO sent", then "Delivered". "New" is procurement's own word for a
-// request nobody has opened yet.
+// A request's status as a chip, in the one set of words every screen uses (step 1, D5): New,
+// Seen, PO sent, Delivered, and PO in part only where a PO covers part of it.
 
-const WORDS: Record<RequestView["status"], { words: string; tone: Tone }> = {
-  New: { words: "New", tone: "waiting" },
-  Seen: { words: "In procurement", tone: "progress" },
-  "PO in part": { words: "PO in part", tone: "progress" },
-  "PO uploaded": { words: "PO sent", tone: "done" },
-  Delivered: { words: "Delivered", tone: "done" },
+const TONE: Record<RequestView["status"], Tone> = {
+  New: "waiting",
+  Seen: "progress",
+  "PO in part": "progress",
+  "PO uploaded": "done",
+  Delivered: "done",
 };
 
-export function requestWords(r: RequestView): { words: string; tone: Tone } {
-  return WORDS[r.status];
-}
+const WORDS = Object.fromEntries(
+  (Object.keys(TONE) as RequestView["status"][]).map((status) => [status, { words: REQUEST_STATUS_WORDS[status], tone: TONE[status] }]),
+) as Record<RequestView["status"], { words: string; tone: Tone }>;
 
 /** Late for the site: the date it is needed has come and it is not yet ordered in full. */
-export function lateForSite(r: RequestView): boolean {
+function lateForSite(r: RequestView): boolean {
   return r.late && r.status !== "Delivered" && r.status !== "PO uploaded";
 }
 
@@ -55,16 +55,6 @@ export function WaitingChip({ r }: { r: RequestView }) {
       {late ? " · late" : ""}
     </span>
   );
-}
-
-/** The four steps a request passes, and how far this one has come (0 to 3). */
-export const REQUEST_STEPS = ["Raised", "Seen", "PO sent", "Delivered"];
-
-export function reachedOf(r: RequestView): number {
-  if (r.status === "Delivered") return 3;
-  if (r.status === "PO uploaded") return 2;
-  if (r.status === "Seen" || r.status === "PO in part") return 1;
-  return 0;
 }
 
 /** Days from the request reaching procurement to its first PO, or null without one. */

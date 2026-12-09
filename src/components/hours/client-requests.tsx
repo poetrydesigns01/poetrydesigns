@@ -80,7 +80,7 @@ function FeeDecision({ request }: { request: ClientRequestView }) {
           <dd className="figure text-15">{inr(fee.gst)}</dd>
         </div>
         <div className="grid gap-0.5">
-          <dt className="lettering text-ink-soft">Total</dt>
+          <dt className="lettering text-ink-soft">Total with GST</dt>
           <dd className="figure text-22">{inr(fee.total)}</dd>
         </div>
       </dl>

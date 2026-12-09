@@ -103,28 +103,6 @@ export function Sheet({
   );
 }
 
-/** A sheet for the pages that still draw their own rule under the title. */
-export function Section({ title, intro, children }: { title: string; intro?: string; children: ReactNode }) {
-  return (
-    <SheetFrame title={title} intro={intro} rule={false}>
-      {children}
-    </SheetFrame>
-  );
-}
-
-/** The brown band that opens a page without a table. */
-export function PageBand({ title, lede, children }: { title: string; lede?: string; children?: ReactNode }) {
-  return (
-    <section className="on-dark bg-rosewood text-lime">
-      <div className="mx-auto max-w-6xl px-4 pb-10 pt-8 sm:px-8 sm:pb-14 sm:pt-12">
-        <h1 className="display display-lg max-w-3xl">{title}</h1>
-        {lede && <p className="mt-4 max-w-2xl text-17 text-lime/80">{lede}</p>}
-        {children}
-      </div>
-    </section>
-  );
-}
-
 const statusStyles = {
   due: "text-brass",
   done: "text-kota",

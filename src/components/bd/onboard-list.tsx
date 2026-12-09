@@ -7,8 +7,10 @@ import Link from "next/link";
 import { dated, Empty, IconArrow, Panel, StepDots } from "@/components/architect/glass-ui";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
+import { EmptyCard } from "@/components/shared/empty-card";
 import { useFirm } from "@/lib/demo-store";
 import { DESK_HREF } from "@/lib/desk";
+import { emptyPlace } from "@/lib/empty-words";
 import { ONBOARDING, UNDER_DISCUSSION } from "@/lib/prospects";
 import { draftName } from "./bd-words";
 import { useMe } from "./prospect-bits";
@@ -38,6 +40,11 @@ export function OnboardList() {
         primary={working.length === 0 ? { label: UNDER_DISCUSSION, href: DESK_HREF.prospects } : undefined}
         chip={false}
       />
+      {working.length === 0 && team.length === 0 && opened.length === 0 ? (
+        <div className="mt-6 grid gap-4 lg:mt-8">
+          <EmptyCard {...emptyPlace(firm, "/staff/bd/onboard")} />
+        </div>
+      ) : (
       <div className="mt-6 grid items-start gap-4 lg:mt-8 min-[1200px]:grid-cols-2">
         <Panel title="Setting up">
           {working.length === 0 ? (
@@ -94,6 +101,7 @@ export function OnboardList() {
           )}
         </Panel>
       </div>
+      )}
     </>
   );
 }

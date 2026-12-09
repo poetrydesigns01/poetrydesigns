@@ -2,10 +2,9 @@
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
 import type { Firm, ProjectView } from "@/lib/firm";
-import type { Tone } from "@/lib/portal";
 
-// The admin's sums over a set of projects, and each project's health as a chip. Money is
-// before GST except what clients still owe on raised stages, which is with GST.
+// The admin's sums over a set of projects. Money is before GST except what clients still owe
+// on raised stages, which is with GST. A project's health is lib/health.ts projectHealth.
 
 export type Portfolio = {
   contract: number;
@@ -61,14 +60,4 @@ export function portfolio(projects: ProjectView[], firm: Firm): Portfolio {
     openRequests: open.length,
     lateRequests: open.filter((r) => r.late).length,
   };
-}
-
-/** A project's health in two words and a tone: a loss is brick. */
-export function healthOf(p: Pick<ProjectView, "phase" | "margin" | "cash">): { words: string; tone: Tone } {
-  if (p.phase === "draft") return { words: "Draft", tone: "locked" };
-  if (p.phase === "handed-over") return { words: "Handed over", tone: "done" };
-  if (p.margin === null) return { words: "In design", tone: "progress" };
-  if (p.margin < 0) return { words: "Losing money", tone: "late" };
-  if (p.cash < 0) return { words: "Short of cash", tone: "late" };
-  return { words: "Healthy", tone: "done" };
 }

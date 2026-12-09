@@ -1,29 +1,11 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { TODAY } from "@/lib/demo-data";
 import type { DraftView, ProjectView } from "@/lib/firm";
-import type { PersonId } from "@/lib/firm-data";
 import { formatDate } from "@/lib/format";
-import type { Tone } from "@/lib/portal";
 
 // Small sayings shared by the business development screens. Pure, so pages and drafts
 // say the same thing the same way.
-
-const monthFormat = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "UTC" });
-
-/** "2026-11-11" to "November". A date with an argument, so no clock is read. */
-export function monthName(iso: string): string {
-  return monthFormat.format(new Date(`${iso.slice(0, 10)}T12:00:00Z`));
-}
-
-/** "2026-11" for the demo's day. */
-export const THIS_MONTH = TODAY.slice(0, 7);
-
-/** "1 client onboarded in November." */
-export function onboardedWords(n: number): string {
-  return `${n} ${n === 1 ? "client" : "clients"} onboarded in ${monthName(TODAY)}.`;
-}
 
 /**
  * Reads the pin out of a Google Maps link: `?q=13.139,77.487`, `query=` or `ll=`, or the
@@ -47,13 +29,6 @@ export function coordinateWords(lat: number, lng: number): string {
   return `Coordinates ${lat.toFixed(4)}, ${lng.toFixed(4)}`;
 }
 
-/** The pipeline word split for a turn margin: "Building" over "Stage 4". */
-export function phaseMargin(p: ProjectView): { margin: string; sub?: string } {
-  const [head, ...rest] = p.stageWords.split(", ");
-  const tail = rest.join(", ");
-  return { margin: head, sub: tail ? tail.charAt(0).toUpperCase() + tail.slice(1) : undefined };
-}
-
 /** "Signed in 13 Jan 2026." or "Not signed in yet." */
 export function signInWords(p: ProjectView): string {
   return p.clientSignedInOn ? `Signed in ${formatDate(p.clientSignedInOn)}.` : "Not signed in yet.";
@@ -74,26 +49,9 @@ export function firstNames(clients: string[]): string {
   return `${firsts.slice(0, -1).join(", ")} and ${firsts[firsts.length - 1]}`;
 }
 
-/** Every project this BD person onboarded (Rohan unless named) that is past drafting, newest first. */
-export function pipeline(projects: ProjectView[], by: PersonId = "rohan"): ProjectView[] {
-  return projects
-    .filter((p) => p.phase !== "draft" && p.onboardedBy === by)
-    .sort((a, b) => (b.onboardedOn ?? "").localeCompare(a.onboardedOn ?? ""));
-}
-
-/** Where a project stands, as one chip. */
-export function phaseChip(p: ProjectView): { tone: Tone; words: string } {
-  if (p.phase === "handed-over") return { tone: "done", words: "Handed over" };
-  if (p.phase === "building")
-    return { tone: "progress", words: p.currentMilestone ? `Milestone ${p.currentMilestone}` : p.stageWords.replace(/^Building, /, "") };
-  if (p.phase === "in-design") return { tone: "waiting", words: "In design" };
-  if (p.phase === "invited") return { tone: "waiting", words: "Invited" };
-  return { tone: "locked", words: "Draft" };
-}
-
 /** A budget as BD says it: "₹75 L", "₹1.2 Cr". */
 export function budgetWords(amount: number): string {
-  if (!(amount > 0)) return "—";
+  if (!(amount > 0)) return "Not given";
   if (amount >= 1e7) return `₹${trimZero(amount / 1e7)} Cr`;
   if (amount >= 1e5) return `₹${trimZero(amount / 1e5)} L`;
   return `₹${Math.round(amount).toLocaleString("en-IN")}`;

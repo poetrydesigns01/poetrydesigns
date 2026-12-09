@@ -4,7 +4,8 @@
 import type { MetadataRoute } from "next";
 import { DESCRIPTION, SITE_NAME } from "./shared-metadata";
 
-// For the people who add the portal to a phone's home screen, site engineers above all: it
+// For the people who add the portal to a phone's home screen, the Project Manager and his site
+// engineers above all (the week's photos are taken on site, on a Saturday): it
 // opens like an app, on the sand of the glass backdrop, with the firm's orange house mark on
 // a cream tile as its icon (the maskable one keeps the mark inside the central safe circle).
 

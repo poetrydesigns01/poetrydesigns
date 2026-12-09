@@ -17,6 +17,7 @@ import { datePart, shortWeekdayDate } from "@/lib/format";
 import type { Tone } from "@/lib/portal";
 import { defaultConstructionStart, mondayOf, stageDates, type PlanTaskView, type PlanView } from "@/lib/workflow-plan";
 import { WORKFLOW_TEMPLATE } from "@/lib/workflow-template";
+import { stageName } from "@/lib/words";
 
 // The end of onboarding: the project code and the plan generated from Poetry's workflow
 // template, every stage on its planned weeks. Also every task the workbook gives the business
@@ -34,7 +35,7 @@ const BD_WORDS: Record<string, string> = {
   "ho-noc": "NOC",
 };
 
-export type BdTask = {
+type BdTask = {
   /** The task, or for a folded group one task spanning the group's weeks and state. */
   t: PlanTaskView;
   plan: PlanView;
@@ -115,10 +116,10 @@ export function bdTasksOf(firm: Firm, id: ProjectId): BdTask[] {
 }
 
 /** The stages as strip rows, coloured by where each stands. */
-export function stripRows(plan: PlanView): StripRow[] {
+function stripRows(plan: PlanView): StripRow[] {
   return plan.stages.map((s) => ({
     id: s.id,
-    label: s.milestone ? `M${s.milestone} ${s.short}` : s.name,
+    label: s.milestone ? `${stageName(s.milestone)} ${s.short}` : s.name,
     clock: s.clock,
     from: s.fromWeek,
     to: s.toWeek,
@@ -129,7 +130,7 @@ export function stripRows(plan: PlanView): StripRow[] {
 }
 
 /** The plan's week on the strip: construction once it has begun, else pre-construction. */
-export function todayOf(plan: PlanView) {
+function todayOf(plan: PlanView) {
   return plan.todayWeek >= 1
     ? { clock: "construction" as const, week: plan.todayWeek }
     : { clock: "pre" as const, week: plan.todayPreWeek };
@@ -181,7 +182,7 @@ function Generate({ draft, id }: { draft: DraftView; id: ProjectId }) {
     const dates = stageDates(anchors, s.id);
     return {
       id: s.id,
-      label: s.milestone ? `M${s.milestone} ${s.short}` : s.name,
+      label: s.milestone ? `${stageName(s.milestone)} ${s.short}` : s.name,
       clock: s.clock,
       from: s.from,
       to: s.to,
@@ -252,7 +253,7 @@ function Generated({ id, plan }: { id: ProjectId; plan: PlanView }) {
         <Figure label="Project code" value={p?.code ?? plan.code} />
         <Figure label="Sign-up week" value={dated(plan.preStart)} />
         <div className="col-span-2 sm:col-span-1">
-          <Figure label="Handover" value={handover ? dated(handover) : "—"} />
+          <Figure label="Handover" value={handover ? dated(handover) : "Not set"} />
         </div>
       </div>
       <PlanStrip rows={stripRows(plan)} today={todayOf(plan)} label="Planned weeks" />

@@ -5,12 +5,14 @@ import { Fragment } from "react";
 import { TODAY } from "@/lib/demo-data";
 import { addDays, daysBetween, formatDate, formatShortDate } from "@/lib/format";
 import type { TimelineInstalment, TimelineStage, TimelineView } from "@/lib/portal";
+import { dateRangeWords, instalmentName, stageFigure, stageName as stageWord } from "@/lib/words";
 import { CheckIcon, LockIcon } from "./icons";
 
 // The weekly plan, read like Poetry's schedule sheet: pre-construction weeks then
-// construction weeks across, every workflow stage down, each with its planned run (dashed)
+// construction weeks across (each week named by its Monday's date, never a week code), every
+// workflow stage down, each with its planned run (dashed)
 // over its expected run (solid), the days her changes added in brick, and a line for today.
-// Each instalment has its own slim row just above the milestone it opens, as on the sheet:
+// Each instalment has its own slim row just above the stage it opens, as on the sheet:
 // a red bar from construction week 1 to its due week while that week is still ahead, then
 // drawn plainly ("free") once reached, with a diamond in its due week toned by where the
 // money stands. From 768 px; phones get the stacked list in timeline-list.tsx.
@@ -18,17 +20,17 @@ import { CheckIcon, LockIcon } from "./icons";
 /** An instalment's diamond sits mid-week in its (expected) due week. */
 const MID_WEEK = 3;
 
-export function stageTitle(stage: TimelineStage): string {
+function stageTitle(stage: TimelineStage): string {
   return stage.short;
 }
 
+/** A stage's run as dates, never week codes: "16 Nov – 13 Dec" (finished, or as now expected). */
 export function weekSpan(stage: TimelineStage): string {
-  const prefix = stage.clock === "pre" ? "P" : "W";
-  return stage.fromWeek === stage.toWeek ? `${prefix}${stage.fromWeek}` : `${prefix}${stage.fromWeek}–${stage.toWeek}`;
+  return dateRangeWords(stage.expectedStart, stage.doneOn ?? stage.expectedEnd);
 }
 
 /** Shown state: a stage due to start but held for its instalment reads "held". */
-export function stageState(stage: TimelineStage): "done" | "current" | "held" | "upcoming" {
+function stageState(stage: TimelineStage): "done" | "current" | "held" | "upcoming" {
   return stage.state;
 }
 
@@ -38,16 +40,19 @@ export function instalmentOpens(i: TimelineInstalment): string {
   return `m${i.unlocks ?? i.n}`;
 }
 
-/** "W20", or "P1" before construction: the expected due week, after any client changes. */
+/**
+ * "16 Nov": the Monday of the expected due week, after any client changes (never a week code);
+ * "by 16 Nov" once its letter is raised, the same date Payments and the letter say.
+ */
 export function dueWeekLabel(i: TimelineInstalment): string {
-  return `${i.clock === "pre" ? "P" : "W"}${i.expectedWeek}`;
+  return i.dueDate ? `by ${formatShortDate(i.dueDate)}` : formatShortDate(i.dueStart);
 }
 
-/** For a screen reader: "Instalment 6, due week 20, 23 Nov, not reached yet". */
+/** For a screen reader: "Instalment 6, 10%, due the week of 23 Nov 2026, not reached yet"; "due by 16 Nov 2026" once its letter is raised. */
 export function instalmentWords(i: TimelineInstalment): string {
-  const week = i.clock === "pre" ? `pre-construction week ${i.expectedWeek}` : `week ${i.expectedWeek}`;
   const ahead = instalmentAhead(i);
-  return `${i.label}, ${i.percent}%, due ${week}, ${formatDate(i.expectedDate)}, ${ahead ? "not reached yet" : i.status}`;
+  const due = i.dueDate ? `due by ${formatDate(i.dueDate)}` : `due the week of ${formatDate(i.dueStart)}`;
+  return `${instalmentName(i.n)}, ${i.percent}%, ${due}, ${ahead ? "not reached yet" : i.status}`;
 }
 
 /**
@@ -127,7 +132,7 @@ export function WeekGantt({ timeline }: { timeline: TimelineView }) {
   const find = (clock: "pre" | "construction", week: number) => weeks.find((w) => w.clock === clock && w.week === week);
   const lastBuild = find("construction", 48) ?? weeks[weeks.length - 1];
   const phases = [
-    { id: "pre-construction", label: "Pre-construction", from: origin, to: addDays(timeline.constructionStart, -1) },
+    { id: "pre-construction", label: "Design", from: origin, to: addDays(timeline.constructionStart, -1) },
     { id: "construction", label: "Construction", from: timeline.constructionStart, to: lastBuild.end },
     { id: "close-out", label: "Handover", from: addDays(lastBuild.end, 1), to: weeks[weeks.length - 1].end },
   ];
@@ -232,6 +237,8 @@ export function WeekGantt({ timeline }: { timeline: TimelineView }) {
           {stages.map((stage, index) => {
             const state = stageState(stage);
             const lockedFirst = stage.id === firstLocked;
+            // A construction stage is "Stage 4", the site's own word for it.
+            const stageName = stage.milestone !== null ? stageWord(stage.milestone) : stage.name;
             const added = stage.extraDays > 0 && stage.expectedEnd > stage.plannedEnd;
             const label = addedLabel(stages, index);
             const newPhase = index > 0 && stages[index - 1].phase !== stage.phase;
@@ -240,13 +247,13 @@ export function WeekGantt({ timeline }: { timeline: TimelineView }) {
               state === "done"
                 ? `done ${formatDate(stage.doneOn ?? stage.expectedEnd)}`
                 : state === "current"
-                  ? `under way, ${stage.percent}% done, expected ${formatDate(stage.expectedEnd)}`
+                  ? `under way, ${stage.milestone !== null ? stageFigure(stage.milestone, stage.percent) : `${stage.percent}%`}, expected ${formatDate(stage.expectedEnd)}`
                   : state === "held"
                     ? "waiting on its instalment"
                     : `expected ${formatDate(stage.expectedStart)} to ${formatDate(stage.expectedEnd)}`;
             return (
               <Fragment key={stage.id}>
-                {/* Accounts & Finance's rows on the sheet: the instalment that opens this stage. */}
+                {/* The accounts rows on the sheet: the instalment that opens this stage. */}
                 {opening.map((i, k) => {
                   const ahead = instalmentAhead(i);
                   return (
@@ -254,7 +261,7 @@ export function WeekGantt({ timeline }: { timeline: TimelineView }) {
                       <span className="flex min-w-0 items-center gap-2.5" title={`${i.label} · ${i.percent}%`}>
                         <span className="w-[22px] flex-none" aria-hidden="true" />
                         <span className={`truncate text-13 ${ahead ? "text-ink" : "text-ink-soft"}`} aria-hidden="true">
-                          {i.n === 0 ? "Sign-up" : i.label}
+                          {instalmentName(i.n)}
                           <span className="figure text-ink-soft"> · {i.percent}%</span>
                         </span>
                         <span className="sr-only">{instalmentWords(i)}</span>
@@ -285,7 +292,7 @@ export function WeekGantt({ timeline }: { timeline: TimelineView }) {
                     newPhase && opening.length === 0 ? "mt-1.5" : ""
                   }`}
                 >
-                  <span className="flex min-w-0 items-center gap-2.5" title={stage.name}>
+                  <span className="flex min-w-0 items-center gap-2.5" title={stageName}>
                     <StageMark stage={stage} lockedFirst={lockedFirst} />
                     <span
                       className={`line-clamp-2 min-w-0 text-15 leading-snug ${state === "upcoming" || state === "held" ? "text-ink-soft" : "text-ink"} ${
@@ -300,7 +307,7 @@ export function WeekGantt({ timeline }: { timeline: TimelineView }) {
                       </span>
                     )}
                     <span className="sr-only">
-                      , {stage.name}, {weekSpan(stage)}, {lockedFirst ? "opens when its instalment is received, " : ""}
+                      , {stageName}, {weekSpan(stage)}, {lockedFirst ? "opens when its instalment is received, " : ""}
                       {words}
                     </span>
                   </span>

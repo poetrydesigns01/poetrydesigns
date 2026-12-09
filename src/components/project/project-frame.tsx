@@ -10,10 +10,12 @@ import { stageChip } from "@/components/admin/admin-data";
 import { Icon, Meter } from "@/components/admin/glass-kit";
 import { Brand } from "@/components/brand";
 import { PersonMenu } from "@/components/register/person-menu";
-import { PLACES, useStaffRole } from "@/components/register/staff-shell";
+import { todayPlace, useStaffRole } from "@/components/register/staff-shell";
 import { StatusChip } from "@/components/register/status-chip";
 import { ProjectPicture } from "@/components/shared/project-tile";
+import { projectOfDraft } from "@/lib/firm";
 import { useFirm, useStoreReady } from "@/lib/demo-store";
+import { instalmentsPaid } from "@/lib/money";
 import { templateOf, type ProjectId, type StaffRole } from "@/lib/firm-data";
 import { projectTitle } from "@/lib/project-label";
 import { PROJECT_HREF, PROJECT_TAB_PATHS } from "@/lib/project-routes";
@@ -21,7 +23,7 @@ import { ProjectChatButton, ProjectChatPanel, rememberProjectTab } from "./chat-
 
 // The project record's frame: a glass header with the project's picture (the uploaded 3D
 // elevation, else the house drawn), its name (business development reads its code), category,
-// its stage and how far the payment stages have come, then the row of tabs as glass pills. A
+// its stage and how many instalments are paid ("Sign-up + 4 of 10 paid"), then the row of tabs as glass pills. A
 // tab a role may not open is not drawn. A draft shows how far its setting up has gone.
 //
 // The shared chat with the client sits beside every tab from 1280 px; below that the Chat
@@ -99,17 +101,20 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
   const tabs = TABS.filter((t) => !t.roles || t.roles.includes(role));
   // Matched against every tab, so a tab this role may not open is never shown as another.
   const active = TABS.find((t) => t.path !== "" && pathname.startsWith(`${base}${t.path}`)) ?? TABS[0];
-  const home = PLACES[role][0];
+  // The way back is the role's Today, where the project's rows are.
+  const home = todayPlace(role);
   const draft = p.phase === "draft";
   const title = projectTitle(p, role);
 
   // The chat screen: only the chat, which brings its own way back.
   if (onChat && !draft) return <>{children}</>;
 
-  const draftView = firm.drafts.find((d) => d.id === "kulkarni");
+  // The draft this project is being set up from (its own, not a fixed one).
+  const draftView = firm.drafts.find((d) => projectOfDraft(d.id) === p.id);
   const category = templateOf(p.category).name;
   const stages = draft ? [] : firm.payments(p.id);
-  const paid = stages.filter((s) => s.state === "paid").length;
+  // The sign-up said apart from the ten instalments: "Sign-up + 4 of 10 paid".
+  const paid = instalmentsPaid(stages);
 
   return (
     // From 1280 px: the record on the left, the chat on the right, held in view.
@@ -151,7 +156,7 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
                 target="_blank"
                 rel="noreferrer"
                 aria-label={`${title} on the map`}
-                className="glass-inner grid size-11 shrink-0 place-items-center rounded-full text-ink transition-colors duration-150 hover:bg-white/70 sm:hidden"
+                className="glass-inner grid size-11 shrink-0 place-items-center rounded-full text-ink hover:bg-white/70 sm:hidden"
               >
                 <Icon name="pin" className="size-5" />
               </a>
@@ -177,12 +182,10 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
           {!draft && stages.length > 0 && (
             <div className="glass-inner hidden gap-2 p-3 sm:grid">
               <p className="flex items-baseline justify-between gap-3">
-                <span className="lettering text-ink-soft">Instalments paid</span>
-                <span className="figure text-17">
-                  {paid} / {stages.length}
-                </span>
+                <span className="lettering text-ink-soft">Instalments</span>
+                <span className="figure text-15">{paid.words}</span>
               </p>
-              <Meter value={paid / stages.length} tone="done" label="Instalments received" />
+              <Meter value={(paid.paid + (paid.signUp ? 1 : 0)) / (paid.of + 1)} tone="done" label={`Instalments: ${paid.words}`} />
             </div>
           )}
         </header>
@@ -196,7 +199,7 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
               </div>
               {draftView && <Meter value={draftView.stepsDone / 4} tone="progress" label="Set-up steps done" />}
               <p>
-                <Link href="/staff/bd/onboard/kulkarni" className="btn btn-glass min-h-11 px-4 text-15">
+                <Link href={draftView ? `/staff/bd/onboard/${draftView.id}` : "/staff/bd/onboard"} className="btn btn-glass min-h-11 px-4 text-15">
                   Open the draft
                 </Link>
               </p>
@@ -220,7 +223,7 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
                       ref={t === active ? activeRef : undefined}
                       href={`${base}${t.path}`}
                       aria-current={t === active ? "page" : undefined}
-                      className="inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-4 text-15 text-ink transition-colors duration-150 xl:px-2 min-[1440px]:px-3 hover:bg-white/60 aria-[current=page]:bg-rosewood aria-[current=page]:font-semibold aria-[current=page]:text-lime"
+                      className="inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-4 text-15 text-ink xl:px-2 min-[1440px]:px-3 hover:bg-white/60 aria-[current=page]:bg-rosewood aria-[current=page]:font-semibold aria-[current=page]:text-lime"
                     >
                       {t.label}
                     </Link>

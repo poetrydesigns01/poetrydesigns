@@ -4,87 +4,102 @@
 "use client";
 
 import Link from "next/link";
-import { GlassTable, Icon, inrShort, Panel } from "@/components/admin/glass-kit";
-import { ProjectsAttention, WaitingPanel } from "@/components/admin/today-desk";
+import { useId } from "react";
+import { Count, GlassTable, Icon, Panel } from "@/components/admin/glass-kit";
+import { WaitingPanel } from "@/components/admin/today-desk";
 import { useScope } from "@/components/register/project-switch";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
+import { AttentionList } from "@/components/shared/attention-list";
+import { EmptyCard } from "@/components/shared/empty-card";
 import { taskActionFor } from "@/components/shared/task-action";
-import { StatStrip, requestTitle, type StatItem } from "@/components/site/site-kit";
+import { requestTitle } from "@/components/site/site-kit";
 import { useFirm, useViewer } from "@/lib/demo-store";
-import type { PoView, RequestView } from "@/lib/firm";
+import type { AttentionItem } from "@/lib/desk";
+import { emptyProjects } from "@/lib/empty-words";
+import type { Firm, RequestView } from "@/lib/firm";
+import { financeQueues, type AccountsQueues, type ProcurementQueues } from "@/lib/finance-today";
+import type { PersonId } from "@/lib/firm-data";
 import { formatShortDate, inr } from "@/lib/format";
 import type { PaymentStageView } from "@/lib/portal";
-import { todayItems } from "@/lib/today-count";
-import { instShort, weekLanes, weekShort } from "./instalment-weeks";
-import { MarkSeen } from "./mark-seen";
-import { requestTask, taskWords } from "./request-task";
-import { WaitingChip, requestChip } from "./request-words";
-import { hasFinance, inScope, procuresAny, procuresFor } from "./shared";
+import { instalmentTitle, LIST_WORDS, PRICE_WORDS } from "@/lib/words";
+import { WorkOrders } from "./work-orders";
 
-// Procurement and finance, Today: the queues at a glance. Prakash's day is requests,
-// which are new and which are ageing without a PO, and crews to book. Divya's is money:
-// the instalments whose week is this one (the Accounts & Finance weeks of each project's
-// tracker), payments the clients say they have made, letters to raise, and bills to enter.
+// Procurement and accounts, Today: one screen per side of the work (step 1, D6). The
+// procurement lead and procurement staff see the requests waiting on them, crews to book and
+// deliveries running late; the accountant sees what clients say they have paid, the bills to
+// enter and anything else on her list, then letters to raise. Each list covers only the
+// projects the person holds. The headline counts the "Waiting on you" rows and nothing else,
+// so it agrees with the rail's Today badge; the panels under it carry no count of their own.
 
 export function FinanceToday() {
   const firm = useFirm();
   const me = useViewer("finance");
   const scope = useScope("finance");
-  const finance = hasFinance(me);
-  const buyer = procuresAny(me.id, firm);
+  const queues = financeQueues(firm, me.id, scope);
+  const held = firm.assignedProjects("finance", me.id).length > 0;
 
-  const turns = firm.turns(me.id, scope);
-  const open = inScope(
-    firm.requests.filter((r) => !r.queued && (r.status === "New" || r.status === "Seen" || r.status === "PO in part")),
-    scope,
-  ).sort((a, b) => b.days - a.days);
-  const fresh = open.filter((r) => r.status === "New");
-  const late = open.filter((r) => r.late);
-  const crews = inScope(firm.workOrders, scope).filter((w) => w.status === "requested");
-  const stages = inScope(firm.paymentStages, scope);
-  // The client says it is paid: finance confirms once it shows in the bank.
-  const toConfirm = stages.filter((s) => s.state === "client-paid");
-  const toRaise = stages.filter((s) => s.state === "work-done");
-  // The instalments whose week is this one (or already gone): the Accounts & Finance week.
-  const { overdue, lanes } = weekLanes(stages);
-  const thisWeek = lanes[0];
-  const weekRows = [...overdue.items, ...thisWeek.items, ...toConfirm, ...toRaise].filter(
-    (s, i, list) => list.findIndex((x) => x.projectId === s.projectId && x.n === s.n) === i,
+  if (!queues) return <StaffBoard place="Today" headline={`All clear, ${me.first}`} />;
+
+  const { board } = queues;
+  if (!held) {
+    return (
+      <>
+        <StaffBoard place="Today" headline={board.headline} />
+        <EmptyCard className="mt-6" {...emptyProjects(firm, "finance", me.id)} />
+      </>
+    );
+  }
+
+  return queues.side === "procurement" ? (
+    <ProcurementToday queues={queues} person={me.id} />
+  ) : (
+    <AccountsToday queues={queues} person={me.id} />
   );
-  const bills = firm.pos.filter((po) => turns.some((t) => t.id === `bill:${po.no}`));
-  const accountant = firm.people.find((p) => p.role === "finance" && hasFinance(p));
-  const billsWaiting = finance
-    ? bills
-    : accountant
-      ? firm.pos.filter((po) => firm.turns(accountant.id, scope).some((t) => t.id === `bill:${po.no}`))
-      : [];
+}
 
-  // What waits on this person, urgent first, each with how long it has waited: the rows the
-  // rail's Today figure counts.
-  const waiting = todayItems(firm, "finance", me.id, scope);
-  const urgent = waiting.filter((x) => x.tier === "urgent").length;
-  const n = waiting.length;
-  const headline = n === 0 ? `All clear, ${me.first}` : `${n} ${n === 1 ? "thing needs" : "need"} you, ${me.first}`;
-  const oldest = fresh[0] ?? open[0];
+// ---- Procurement ----
 
-  const requestsPanel = (
-    <Panel
-      title="Requests"
-      aside={
-        <Link href="/staff/finance/requests" className="link inline-flex min-h-11 items-center gap-1 text-15">
-          All <Icon name="arrow" />
-        </Link>
-      }
-      strong
-    >
+function ProcurementToday({ queues, person }: { queues: ProcurementQueues; person: PersonId }) {
+  const firm = useFirm();
+  const { board, requests, crews } = queues;
+  // Ordered but not yet on site past the date it was needed: requests still waiting on a PO are
+  // already rows in "Waiting on you".
+  const waitingIds = new Set(board.items.map((x) => x.id));
+  const late = queues.late.filter((r) => !waitingIds.has(`mr:${r.no}`));
+  const oldest = requests.find((r) => r.status === "New") ?? requests[0];
+  const crewIds = new Set(crews.map((w) => w.id));
+
+  return (
+    <>
+      <StaffBoard
+        place="Today"
+        headline={board.headline}
+        state={board.state || undefined}
+        primary={oldest ? { label: `Open ${oldest.no}`, href: `/staff/finance/requests/${oldest.no}` } : undefined}
+      />
+      <div className="mt-6 grid gap-5">
+        <WaitingPanel items={board.items} action={(item) => taskActionFor(firm, item.id, person)} />
+        {crews.length > 0 && (
+          <WorkOrders scope="all" person={person} title="Crews to book" only={(w) => crewIds.has(w.id)} quiet />
+        )}
+        {late.length > 0 && <LateDeliveries rows={late} />}
+      </div>
+    </>
+  );
+}
+
+/** Ordered, past the date the site needed it, not yet delivered. */
+function LateDeliveries({ rows }: { rows: RequestView[] }) {
+  const firm = useFirm();
+  return (
+    <Panel title="Late deliveries">
       <GlassTable<RequestView>
-        caption="Open requests"
-        rows={open.slice(0, 6)}
+        caption="Late deliveries"
+        rows={rows}
         rowKey={(r) => r.no}
         wide="md"
-        empty="Every request has its PO."
-        chip={(r) => requestChip(r, { late: false })}
+        chip={() => <StatusChip tone="late">Late</StatusChip>}
         columns={[
           {
             label: "Request",
@@ -93,170 +108,136 @@ export function FinanceToday() {
                 <Link href={`/staff/finance/requests/${r.no}`} className="link -my-3 flex min-h-11 min-w-0 items-center">
                   <span className="truncate">{requestTitle(r, firm)}</span>
                 </Link>
-                <span className="max-w-80 truncate text-13 font-normal text-ink-soft" title={r.lineWords[0]}>
-                  {r.no} · {r.projectName} · {taskWords(requestTask(r, firm))}
+                <span className="truncate text-13 font-normal text-ink-soft">
+                  {r.no} · {r.projectName}
                 </span>
               </span>
             ),
           },
-          { label: "Waiting", width: "w-36", cell: (r) => <WaitingChip r={r} /> },
-          { label: "Status", width: "w-40", phone: false, cell: (r) => requestChip(r, { late: false }) },
           {
-            label: "Action",
-            align: "right",
-            width: "w-40",
-            phone: false,
-            cell: (r) =>
-              r.status === "New" && procuresFor(me.id, firm.project(r.projectId)) ? (
-                <MarkSeen no={r.no} person={me.id} className="min-h-11 min-w-32 justify-center whitespace-nowrap px-4 text-15" />
-              ) : (
-                <Link
-                  href={`/staff/finance/requests/${r.no}`}
-                  className="btn btn-glass min-h-11 min-w-32 justify-center whitespace-nowrap px-4 text-15"
-                >
-                  Open
-                </Link>
-              ),
+            label: "Needed by",
+            width: "w-36",
+            cell: (r) => <span className="late-text whitespace-nowrap font-normal">{formatShortDate(r.neededBy)}</span>,
           },
+          { label: "Status", width: "w-32", phone: false, cell: () => <StatusChip tone="late">Late</StatusChip> },
         ]}
       />
     </Panel>
   );
+}
 
-  const moneyPanel = (
+// ---- Accounts ----
+
+/** The accountant's "Waiting on you" rows, by the queue each belongs to. */
+const GROUPS: { title: string; test: (item: AttentionItem) => boolean }[] = [
+  { title: "Client says paid", test: (x) => x.id.startsWith("confirm:") },
+  { title: "Bills to enter", test: (x) => x.id.startsWith("bill:") },
+];
+
+function AccountsToday({ queues, person }: { queues: AccountsQueues; person: PersonId }) {
+  const firm = useFirm();
+  const { board, toConfirm, toRaise } = queues;
+  return (
+    <>
+      <StaffBoard
+        place="Today"
+        headline={board.headline}
+        state={board.state || undefined}
+        primary={
+          toConfirm.length > 0
+            ? { label: "Confirm payments", href: "/staff/finance/money" }
+            : toRaise.length > 0
+              ? { label: "Raise letters", href: "/staff/finance/money" }
+              : undefined
+        }
+      />
+      <div className="mt-6 grid gap-5">
+        <GroupedWaiting items={board.items} urgent={board.urgent} firm={firm} person={person} />
+        {toRaise.length > 0 && <LettersToRaise rows={toRaise} />}
+      </div>
+    </>
+  );
+}
+
+/**
+ * "Waiting on you" in the accountant's queues: what clients say they have paid, the bills to
+ * enter, then anything else. One heading and one count over all of them, the same rows as the
+ * headline; each group is a part of that list, never counted twice.
+ */
+function GroupedWaiting({ items, urgent, firm, person }: { items: AttentionItem[]; urgent: number; firm: Firm; person: PersonId }) {
+  const id = useId();
+  const groups = GROUPS.map((g) => ({ title: g.title, rows: items.filter(g.test) }));
+  const rest = items.filter((x) => !GROUPS.some((g) => g.test(x)));
+  const shown = [...groups, { title: "Also waiting", rows: rest }].filter((g) => g.rows.length > 0);
+  const action = (item: AttentionItem) => taskActionFor(firm, item.id, person);
+  return (
+    <section aria-labelledby={id} className="grid content-start gap-2">
+      <header className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <h2 id={id} className="flex items-center gap-2 text-17 font-semibold text-ink">
+          {LIST_WORDS.staff}
+          <Count n={items.length} tone={urgent > 0 ? "late" : items.length > 0 ? "waiting" : "done"} />
+        </h2>
+        {urgent > 0 && <span className="glass-chip chip-late">{urgent} urgent</span>}
+      </header>
+      {shown.length === 0 ? (
+        <AttentionList items={[]} label={LIST_WORDS.staff} />
+      ) : (
+        shown.map((g) => (
+          <div key={g.title} className="grid gap-1.5">
+            <h3 className="px-1 pt-1 text-15 font-semibold text-ink-soft">{g.title}</h3>
+            <AttentionList items={g.rows} label={g.title} action={action} />
+          </div>
+        ))
+      )}
+    </section>
+  );
+}
+
+/** Instalments whose work is done: the demand letter goes out from Money in. Not counted as waiting. */
+function LettersToRaise({ rows }: { rows: PaymentStageView[] }) {
+  const firm = useFirm();
+  return (
     <Panel
-      title="This week"
+      title="Letters to raise"
       aside={
         <Link href="/staff/finance/money" className="link inline-flex min-h-11 items-center gap-1 text-15">
           Money in <Icon name="arrow" />
         </Link>
       }
-      strong
     >
       <GlassTable<PaymentStageView>
-        caption="Instalments this week"
-        rows={weekRows.slice(0, 6)}
+        caption="Letters to raise"
+        rows={rows}
         rowKey={(s) => `${s.projectId}:${s.n}`}
         wide="md"
-        empty="Nothing due this week."
-        chip={(s) => <StatusChip tone={s.tone}>{s.status}</StatusChip>}
+        chip={(s) => (
+          <span className="grid justify-items-end">
+            <span className="figure text-15">{inr(s.outstanding)}</span>
+            <span className="text-13 text-ink-soft">{PRICE_WORDS.withGst}</span>
+          </span>
+        )}
         columns={[
           {
             label: "Instalment",
             cell: (s) => (
               <span className="grid min-w-0">
-                <span>{firm.project(s.projectId)?.name}</span>
+                <span>{firm.project(s.projectId)?.name ?? s.projectId}</span>
                 <span className="text-13 font-normal text-ink-soft">
-                  {instShort(s)} · {weekShort(s)}
-                  {s.clientPaidAt ? ` · paid ${formatShortDate(s.clientPaidAt)}` : s.dueDate ? ` · due ${formatShortDate(s.dueDate)}` : ""}
+                  {instalmentTitle(s.n)} · {s.dueWeekLabel.charAt(0).toLowerCase()}
+                  {s.dueWeekLabel.slice(1)}
                 </span>
               </span>
             ),
           },
           {
-            // The status sits under the amount in the table, so the stage keeps its room in a
-            // half-width panel; on a phone card it is the chip at the top right.
-            label: "Amount",
+            label: `Amount, ${PRICE_WORDS.withGst}`,
             align: "right",
-            // As narrow as its figure and chip, so the stage takes the rest.
-            width: "w-1",
-            cell: (s) => (
-              <span className="grid gap-1 md:justify-items-end">
-                <span className="figure whitespace-nowrap">{inr(s.outstanding)}</span>
-                <span className="hidden whitespace-nowrap md:inline-flex">
-                  <StatusChip tone={s.tone}>{s.status}</StatusChip>
-                </span>
-              </span>
-            ),
+            width: "w-40",
+            phone: false,
+            cell: (s) => <span className="figure whitespace-nowrap">{inr(s.outstanding)}</span>,
           },
         ]}
       />
     </Panel>
-  );
-
-  const billsPanel = (
-    <Panel
-      title="Bills to enter"
-      aside={
-        <Link href="/staff/finance/costs" className="link inline-flex min-h-11 items-center gap-1 text-15">
-          Money out <Icon name="arrow" />
-        </Link>
-      }
-    >
-      <GlassTable<PoView>
-        caption="Bills to enter"
-        rows={billsWaiting.slice(0, 5)}
-        rowKey={(po) => po.no}
-        empty="Every bill is entered."
-        chip={(po) => <span className="figure text-15">{inr(po.amount)}</span>}
-        columns={[
-          {
-            label: "PO",
-            cell: (po) => (
-              <span className="grid min-w-0">
-                <span>
-                  {po.no} · {po.vendor}
-                </span>
-                <span className="text-13 font-normal text-ink-soft">{firm.project(po.projectId)?.name}</span>
-              </span>
-            ),
-          },
-          { label: "Before GST", align: "right", width: "w-32", phone: false, cell: (po) => <span className="figure">{inr(po.amount)}</span> },
-        ]}
-      />
-    </Panel>
-  );
-
-  const stats: StatItem[] = buyer
-    ? [
-        { icon: "box", label: "New requests", value: fresh.length, alert: fresh.length > 0, href: "/staff/finance/requests" },
-        { icon: "clock", label: "Waiting on PO", value: open.length, href: "/staff/finance/requests" },
-        { icon: "alert", label: "Late for site", value: late.length, alert: late.length > 0 },
-        { icon: "crew", label: "Crews to book", value: crews.length, href: "/staff/finance/requests" },
-      ]
-    : [
-        { icon: "check", label: "To confirm", value: toConfirm.length, alert: toConfirm.length > 0, href: "/staff/finance/money" },
-        { icon: "sheet", label: "Letters to raise", value: toRaise.length, alert: toRaise.length > 0, href: "/staff/finance/money" },
-        {
-          icon: "rupee",
-          label: `This week · ${thisWeek.items.length} due`,
-          value: inrShort(thisWeek.total),
-          href: "/staff/finance/money",
-        },
-        { icon: "sheet", label: "Bills to enter", value: billsWaiting.length, href: "/staff/finance/costs" },
-        // The accountant does not buy: the requests queue is one number that opens the list.
-        { icon: "box", label: "Waiting on PO", value: open.length, href: "/staff/finance/requests" },
-      ];
-
-  return (
-    <>
-      <StaffBoard
-        place="Today"
-        headline={headline}
-        state={urgent > 0 ? `${urgent} urgent` : overdue.items.length > 0 ? `${overdue.items.length} overdue` : undefined}
-        primary={
-          buyer && oldest
-            ? { label: `Open ${oldest.no}`, href: `/staff/finance/requests/${oldest.no}` }
-            : !buyer && toConfirm.length > 0
-              ? { label: "Confirm payments", href: "/staff/finance/money" }
-              : !buyer && toRaise.length > 0
-                ? { label: "Raise letters", href: "/staff/finance/money" }
-                : undefined
-        }
-      />
-      <div className="mt-6 grid gap-5">
-        <WaitingPanel
-          items={waiting}
-          action={(item) => taskActionFor(firm, item.id, me.id)}
-        />
-        <StatStrip label="Today at a glance" items={stats} />
-        {buyer && requestsPanel}
-        <div className="grid items-start gap-5 xl:grid-cols-2">
-          {moneyPanel}
-          {billsPanel}
-        </div>
-        <ProjectsAttention person={me.id} scope={scope} />
-      </div>
-    </>
   );
 }

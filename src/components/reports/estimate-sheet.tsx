@@ -12,6 +12,7 @@ import { estimate, estimateInputFor, type EstimateInput } from "@/lib/estimate";
 import { templateOf, type ProjectId } from "@/lib/firm-data";
 import { formatDate, inr } from "@/lib/format";
 import { tierLabel } from "@/lib/spec-sheets";
+import { instalmentTitle } from "@/lib/words";
 
 // An estimate as Poetry issues it, on an A4 sheet. Part A is the house: built-up area at
 // the category's rate, plus add-ons, with GST. Part B is the work around it, each item
@@ -206,14 +207,14 @@ export function EstimateSheet({
 
         <section className="mt-10" aria-label="Payment schedule">
           <h3 className={`pb-1 text-17 font-semibold ${quiet ? "" : `border-b ${rule}`}`}>
-            Payment schedule <SampleTag>Sample milestones</SampleTag>
+            Payment schedule <SampleTag>Sample instalments</SampleTag>
           </h3>
           {/* On a phone each payment is a stacked row; from 640 px it is a table. */}
           <ul className={`${rows} sm:hidden`}>
             {result.schedule.map((row) => (
               <li key={row.n} className="grid gap-0.5 py-2.5 text-15">
                 <span className="flex items-baseline justify-between gap-3">
-                  <span className="font-semibold">{row.n === 0 ? "Sign-up" : `${row.n}. ${row.name}`}</span>
+                  <span className="font-semibold">{instalmentTitle(row.n)}</span>
                   <span className="figure whitespace-nowrap text-17">{inr(row.total)}</span>
                 </span>
                 <span className="text-ink-soft">
@@ -224,7 +225,7 @@ export function EstimateSheet({
           </ul>
           <div className="hidden sm:block print:block">
             <table className="mt-3 w-full border-collapse text-15">
-              <caption className="sr-only">Sign-up and ten milestones on Part A</caption>
+              <caption className="sr-only">Sign-up and ten instalments on Part A</caption>
               <thead>
                 <tr className="text-left">
                   <th scope="col" className="py-2 pr-3 font-semibold">
@@ -248,7 +249,7 @@ export function EstimateSheet({
                 {result.schedule.map((row) => (
                   <tr key={row.n} className={`align-top ${quiet ? "" : "border-t border-ink/10"}`}>
                     <th scope="row" className="py-2 pr-3 text-left font-normal">
-                      {row.n === 0 ? "Sign-up" : `${row.n}. ${row.name}`}
+                      {instalmentTitle(row.n)}
                     </th>
                     <td className="py-2 pr-3 text-right">{row.percent}%</td>
                     <td className="figure py-2 pr-3 text-right">{inr(row.amount)}</td>

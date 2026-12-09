@@ -312,9 +312,16 @@ export function ChangeRow({
         </p>
       </div>
 
-      <div className="figure order-3 self-center text-17 lg:order-none">
-        <span className="sr-only">Cost </span>
-        {inrDelta(change.cost)}
+      <div className="order-3 grid self-center lg:order-none">
+        <span className="figure text-17">
+          <span className="sr-only">Cost </span>
+          {inrDelta(withGst(change.cost).total)}
+          {/* Phones have no column head, so the basis is written beside the figure there. */}
+          <span className="font-sans text-13 text-ink-soft lg:sr-only"> with GST</span>
+        </span>
+        <span className="text-13 text-ink-soft">
+          <span className="figure">{inrDelta(change.cost)}</span> before GST
+        </span>
       </div>
 
       <div className="order-4 self-center justify-self-end text-15 lg:order-none lg:justify-self-start">

@@ -1,7 +1,7 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-/* The site engineer's screens: read on a phone outdoors, often one-handed. Glass panels on
+/* The Project Manager's screens: read on a phone outdoors, often one-handed. Glass panels on
    the shell's backdrop; every control is at least 44 px tall. */
 
 /* One track that cannot grow past the screen: a long row inside truncates instead of
@@ -60,19 +60,6 @@
   }
 }
 
-/* A sample photo filling a rounded tile. */
-.site-photo {
-  display: block;
-  overflow: hidden;
-  border-radius: var(--radius-inner);
-  background: var(--color-sand-2);
-}
-
-.site-photo > figure {
-  width: 100%;
-  border: 0;
-}
-
 /* A task card's head is one button: no default button look. */
 .site-task-head {
   display: grid;
@@ -117,54 +104,6 @@
   transform: rotate(180deg);
 }
 
-/* A photo choice: a tile that shows a tick once chosen. */
-.site-pick {
-  position: relative;
-  display: block;
-  min-height: 44px;
-  padding: 0;
-  border: 2px solid transparent;
-  border-radius: calc(var(--radius-inner) + 2px);
-  cursor: pointer;
-  transition: transform 150ms ease;
-}
-
-.site-pick:active {
-  transform: scale(0.97);
-}
-
-.site-pick[aria-pressed="true"] {
-  border-color: var(--color-rosewood);
-}
-
-.site-pick:focus-visible {
-  outline: 2px solid var(--color-laterite);
-  outline-offset: 2px;
-}
-
-.site-pick-tick {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
-  background: var(--color-rosewood);
-  color: var(--color-lime);
-  opacity: 0;
-  transform: scale(0.6);
-  transition:
-    opacity 150ms ease,
-    transform 150ms ease;
-}
-
-.site-pick[aria-pressed="true"] .site-pick-tick {
-  opacity: 1;
-  transform: scale(1);
-}
-
 /* The send bar on the request form: above the tab bar on a phone, at the foot of the form
    from 1024 px. */
 .site-send-bar {
@@ -179,26 +118,6 @@
   }
 }
 
-/* Chat bubbles, as on a phone's messenger: mine at the right, others at the left. */
-.site-bubble {
-  max-width: min(85%, 34rem);
-  padding: 8px 12px 6px;
-  border-radius: 16px;
-  box-shadow: 0 1px 2px rgb(42 26 18 / 0.08);
-}
-
-.site-bubble-mine {
-  justify-self: end;
-  border-bottom-right-radius: 4px;
-  background: rgb(214 226 214 / 0.92);
-}
-
-.site-bubble-theirs {
-  justify-self: start;
-  border-bottom-left-radius: 4px;
-  background: rgb(255 255 255 / 0.86);
-}
-
 /* .btn sits outside the layers, so Tailwind cannot resize it: these do. */
 .site-screen .btn-sm {
   padding: 0.5rem 1rem;
@@ -211,10 +130,13 @@
   font-size: var(--text-22);
 }
 
-.site-screen .btn-tile {
-  min-height: 56px;
-  gap: 8px;
-  padding: 0.5rem 1rem;
+/* A jump to a part of the page: the icon over one word, three to a row on a phone. */
+.site-screen .btn-jump {
+  position: relative;
+  flex-direction: column;
+  min-height: 60px;
+  gap: 4px;
+  padding: 0.5rem;
   font-size: var(--text-15);
 }
 
@@ -229,4 +151,363 @@
   opacity: 1;
   background: #ddd2c4;
   color: var(--color-ink-soft);
+}
+
+/* ---- The stage board ----
+   Ten tiles, one per construction stage. A tile's colour says its state and never stands
+   alone: each carries its word and its icon too. Grey is locked (not clickable), green is
+   the open stage (the only one that opens), orange is complete. The orange is terracotta,
+   well away from the brick of a late chip. The two colours are --stage-open and
+   --stage-complete in globals.css: change the shade there. */
+
+.stage-tile {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  height: 100%;
+  min-height: 108px;
+  padding: 10px 10px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-inner);
+  text-align: left;
+}
+
+.stage-tile[data-colour="grey"] {
+  border-color: rgb(42 26 18 / 0.08);
+  background: rgb(42 26 18 / 0.055);
+  color: var(--color-ink-soft);
+  cursor: not-allowed;
+}
+
+.stage-tile[data-colour="green"] {
+  background: var(--stage-open);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.18),
+    0 12px 24px -14px rgb(36 52 41 / 0.9);
+  color: var(--color-lime);
+  cursor: pointer;
+  transition: transform 150ms ease;
+}
+
+.stage-tile[data-colour="green"]:hover {
+  transform: translateY(-2px);
+}
+
+.stage-tile[data-colour="green"]:active {
+  transform: scale(0.98);
+}
+
+.stage-tile[data-colour="green"]:focus-visible {
+  outline: 2px solid var(--color-rosewood);
+  outline-offset: 2px;
+}
+
+.stage-tile[data-colour="orange"] {
+  border-color: color-mix(in srgb, var(--stage-complete) 42%, transparent);
+  background: color-mix(in srgb, var(--stage-complete) 34%, transparent);
+  color: var(--color-ink);
+}
+
+.stage-badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+}
+
+.stage-badge[data-colour="grey"] {
+  background: rgb(42 26 18 / 0.08);
+  color: var(--color-ink-soft);
+}
+
+.stage-badge[data-colour="green"] {
+  background: var(--stage-open);
+  color: var(--color-lime);
+}
+
+/* On the green tile itself the badge is a lighter disc of the same green. */
+.stage-tile .stage-badge[data-colour="green"] {
+  background: rgb(250 248 245 / 0.2);
+}
+
+.stage-badge[data-colour="orange"] {
+  background: var(--stage-complete);
+  color: #fff;
+}
+
+/* The phone's stage strip (below 768 px): ten numbered dots in the board's three colours, each
+   with its sign as well: a tick when complete, a small lock when locked, the open one larger. */
+.stage-dot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.stage-dot[data-colour="grey"] {
+  background: rgb(42 26 18 / 0.08);
+  color: var(--color-ink-soft);
+}
+
+.stage-dot[data-colour="green"] {
+  width: 32px;
+  height: 32px;
+  background: var(--stage-open);
+  color: var(--color-lime);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--stage-open) 25%, transparent);
+}
+
+.stage-dot[data-colour="orange"] {
+  background: var(--stage-complete);
+  color: #fff;
+}
+
+.stage-dot-mark {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--color-lime);
+  box-shadow: 0 0 0 1.5px rgb(42 26 18 / 0.12);
+}
+
+.stage-dot-mark[data-mark="tick"] {
+  color: var(--stage-complete);
+}
+
+.stage-dot-mark[data-mark="lock"] {
+  color: var(--color-ink-soft);
+}
+
+/* The open tile's own small bar. */
+.stage-tile-meter {
+  position: relative;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(250 248 245 / 0.24);
+}
+
+.stage-tile-meter > span {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--color-lime);
+  transform-origin: left center;
+  transition: transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-tile[data-colour="green"],
+  .stage-tile-meter > span {
+    transition: none;
+  }
+
+  .stage-tile[data-colour="green"]:hover,
+  .stage-tile[data-colour="green"]:active {
+    transform: none;
+  }
+}
+
+/* A section a tile or a row jumps to clears the top edge. */
+.site-jump {
+  scroll-margin-top: 12px;
+}
+
+/* ---- The week's photos ---- */
+
+/* The percent slider: a thick track and a thumb a gloved thumb can hold. */
+.site-range {
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.site-range::-webkit-slider-runnable-track {
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--stage-open) 0 var(--fill, 0%),
+    rgb(42 26 18 / 0.12) var(--fill, 0%) 100%
+  );
+}
+
+.site-range::-moz-range-track {
+  height: 10px;
+  border-radius: 999px;
+  background: rgb(42 26 18 / 0.12);
+}
+
+.site-range::-moz-range-progress {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--stage-open);
+}
+
+.site-range::-webkit-slider-thumb {
+  width: 30px;
+  height: 30px;
+  margin-top: -10px;
+  border: 3px solid var(--color-paper);
+  border-radius: 999px;
+  background: var(--color-rosewood);
+  box-shadow: 0 2px 6px rgb(42 26 18 / 0.35);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.site-range::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border: 3px solid var(--color-paper);
+  border-radius: 999px;
+  background: var(--color-rosewood);
+  box-shadow: 0 2px 6px rgb(42 26 18 / 0.35);
+}
+
+.site-range:focus-visible {
+  outline: 2px solid var(--color-laterite);
+  outline-offset: 2px;
+  border-radius: 999px;
+}
+
+/* A photo in the week's grid: a square that fills, whatever the camera's shape. */
+.site-shot {
+  position: relative;
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-inner);
+  background: var(--color-sand-2);
+  aspect-ratio: 1;
+}
+
+.site-shot > img,
+.site-shot > video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.site-shot > figure {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.site-shot > figure > svg {
+  width: 100%;
+  height: 100%;
+}
+
+button.site-shot {
+  cursor: zoom-in;
+  transition: transform 150ms ease;
+}
+
+button.site-shot:active {
+  transform: scale(0.97);
+}
+
+button.site-shot:focus-visible {
+  outline: 2px solid var(--color-laterite);
+  outline-offset: 2px;
+}
+
+/* A round control on a photo: remove it, or play a video. */
+.site-shot-btn {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: start end;
+  width: 44px;
+  height: 44px;
+  padding: 5px;
+  border-radius: var(--radius-inner);
+  cursor: pointer;
+}
+
+.site-shot-btn > span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: rgb(42 26 18 / 0.78);
+  color: var(--color-lime);
+}
+
+.site-shot-more {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(42 26 18 / 0.58);
+  color: var(--color-lime);
+  font-size: var(--text-22);
+  font-weight: 650;
+}
+
+/* A file input drawn as a button: the input itself stays in the tab order. */
+.site-file {
+  position: relative;
+}
+
+.site-file > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.site-file:focus-within {
+  outline: 2px solid var(--color-laterite);
+  outline-offset: 2px;
+}
+
+/* A video opened over the page: plays while this tab still holds the file. */
+.site-video {
+  width: min(92vw, 48rem);
+  max-width: none;
+  max-height: 92svh;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-lime);
+  overflow: visible;
+}
+
+.site-video::backdrop {
+  background: rgb(26 16 11 / 0.82);
+}
+
+.site-video video {
+  display: block;
+  width: 100%;
+  max-height: calc(92svh - 5rem);
+  border-radius: 16px;
+  background: rgb(26 16 11);
 }

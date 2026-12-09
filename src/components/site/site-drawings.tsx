@@ -15,10 +15,12 @@ import { DrawingRow, GateBlock, MyFlags, PHONE_NOTE } from "./drawings";
 import { PanelHead, ProgressBar } from "./site-kit";
 import { sitesFor } from "./site-words";
 import "./site.css";
+import { EmptyCard } from "@/components/shared/empty-card";
+import { emptyPlace, emptyProjects } from "@/lib/empty-words";
 
-// One site's drawings, for its engineers: the revisions to receive, the work waiting on
+// One site's drawings, for the Project Manager and its site engineers: the revisions to receive, the work waiting on
 // drawings, the flags he raised, then every drawing by construction stage. A link may name
-// the site (?project=nair).
+// the site (?project=bhat).
 
 function StageGroup({ group, person }: { group: DrawingStageGroup; person: PersonId }) {
   const id = useId();
@@ -60,9 +62,12 @@ export function SiteDrawings() {
   const waitId = useId();
   const allId = useId();
 
+  // Every project he holds has a drawing list, a house still in design too; with none picked
+  // it is the first site being built.
+  const held = firm.assignedProjects("site", me.id);
   const sites = sitesFor(firm, me.id);
   const asked = params.get("project");
-  const askedSite = sites.find((p) => p.id === asked);
+  const askedSite = held.find((p) => p.id === asked);
 
   // A link may name the site: make it the board's project, then drop it from the address
   // (keeping any #drawing) so the board's project pill decides from here on.
@@ -72,14 +77,14 @@ export function SiteDrawings() {
     router.replace(`${pathname}${window.location.hash}`, { scroll: false });
   }, [askedSite, scope, demo, router, pathname]);
 
-  const project = askedSite ?? sites.find((p) => p.id === scope) ?? sites[0];
+  const project = askedSite ?? held.find((p) => p.id === scope) ?? sites[0];
   const register = project ? firm.projectDrawings(project.id) : null;
 
-  if (!project || !register) {
+  if (!project || !register || register.counts.total === 0) {
     return (
       <div className="site-screen">
-        <StaffBoard place="Drawings" headline="Drawings" chip={false} />
-        <p className="glass px-4 py-3 text-15 text-ink">No site under way</p>
+        <StaffBoard place="Drawings" headline={project?.name ?? "Drawings"} chip={Boolean(project)} />
+        <EmptyCard {...(project ? emptyPlace(firm, "/staff/site/drawings") : emptyProjects(firm, "site", me.id))} />
       </div>
     );
   }
@@ -130,8 +135,8 @@ export function SiteDrawings() {
               <li key={g.taskId} className="grid gap-1.5">
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-15 font-semibold text-ink">
                   {g.title}
-                  <span className="text-13 font-normal text-ink-soft">Milestone {g.milestone}</span>
-                  {g.locked && <StatusChip tone="locked">Instalment not in</StatusChip>}
+                  <span className="text-13 font-normal text-ink-soft">Stage {g.milestone}</span>
+                  {g.locked && <StatusChip tone="locked">Locked</StatusChip>}
                 </p>
                 <GateBlock gate={g.gate} person={me.id} />
               </li>

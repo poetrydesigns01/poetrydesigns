@@ -23,6 +23,7 @@ import {
   drawingStage,
   itemFromRow,
   sheetOf,
+  stageLabel,
   validTimelineDays,
   workName,
   type BandDays,
@@ -62,6 +63,11 @@ function isTemplateEvent(e: FirmEvent): e is TemplateEvent {
 }
 
 const ADMIN: PersonId = "shalini";
+
+/** A drawing group named by when it is needed: "Before stage 6 · TF block work" (lib stageLabel). */
+function groupName(no: number): string {
+  return stageLabel(no);
+}
 
 /** A quiet row button: words, a 44 px target. */
 const ROW_ACTION =
@@ -299,7 +305,7 @@ function StagesPanel({ list, events }: { list: DrawingTemplate; events: Template
 
   return (
     <Panel
-      title="By stage"
+      title="By when needed"
       strong
       aside={
         <span className="flex flex-wrap items-center gap-1.5">
@@ -315,8 +321,8 @@ function StagesPanel({ list, events }: { list: DrawingTemplate; events: Template
           return (
             <SectionRow
               key={stage.no}
-              no={String(stage.no)}
-              title={stage.name}
+              no=""
+              title={groupName(stage.no)}
               count={items.length}
               changed={items.filter((i) => changedOf(i)).length + gone.filter((r) => fromSheet(r.event.itemId)).length}
               open={opened.includes(stage.no)}
@@ -419,11 +425,11 @@ function DrawingForm({
           <input aria-label="Drawing" className={field} autoComplete="off" value={v.title} onChange={(e) => set({ title: e.target.value })} />
         </label>
         <label className="grid gap-1.5">
-          <span className="text-15 font-semibold">Stage</span>
-          <select aria-label="Stage" className={`${field} cursor-pointer`} value={v.stage} onChange={(e) => set({ stage: Number(e.target.value) })}>
+          <span className="text-15 font-semibold">Needed</span>
+          <select aria-label="Needed" className={`${field} cursor-pointer`} value={v.stage} onChange={(e) => set({ stage: Number(e.target.value) })}>
             {DRAWING_STAGES.map((s) => (
               <option key={s.no} value={s.no}>
-                {s.no}. {s.name}
+                {groupName(s.no)}
               </option>
             ))}
           </select>
@@ -705,7 +711,7 @@ function AddDrawing({ list, stage, open, onOpen }: { list: DrawingTemplate; stag
     <li className="px-2 pt-2">
       {open ? (
         <DrawingForm
-          label={`New drawing in stage ${stage}`}
+          label={`New drawing, ${groupName(stage)}`}
           initial={{ title: "", stage, discipline: "Architectural", when: "", days: dayTexts(defaultBandDays("Architectural")), lead: "", reason: "" }}
           listLead={list.leadDays}
           saveWords="Add drawing"

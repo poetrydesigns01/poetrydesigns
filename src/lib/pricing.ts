@@ -29,7 +29,6 @@ import {
 } from "./firm-data";
 import { addDays, datePart, inr } from "./format";
 import {
-  PRICING_KINDS,
   PROJECT_SPECS,
   REVISED_PRESETS,
   SEED_RACK_RATES,
@@ -37,7 +36,6 @@ import {
   rackRateFields,
   seedPricingEvents,
   type DraftSpecChange,
-  type PricingEventBody,
   type RackRateField,
   type RackRateId,
   type RackRateSeed,
@@ -95,7 +93,7 @@ export type SpecLineView = SpecLine & {
   change?: { by?: PersonId; at?: string; reason?: string };
 };
 
-export type SpecSectionView = Omit<SpecSection, "lines"> & { lines: SpecLineView[] };
+type SpecSectionView = Omit<SpecSection, "lines"> & { lines: SpecLineView[] };
 
 /** A sheet as one client has it: their rate, the tier it names, and every line with their changes marked. */
 export type SpecSheetView = {
@@ -120,7 +118,7 @@ export type SpecSheetView = {
 };
 
 /** A line change as views take it; a saved one carries who and when. */
-export type LineChange = DraftSpecChange & { by?: PersonId; at?: string };
+type LineChange = DraftSpecChange & { by?: PersonId; at?: string };
 
 /** A sheet with a client's changed lines marked. Pure: step 2 can preview changes not saved yet. */
 export function specSheetView(sheet: SpecSheet, rate: number, changes: LineChange[] = []): SpecSheetView {
@@ -166,7 +164,7 @@ export function specSheetView(sheet: SpecSheet, rate: number, changes: LineChang
  * draft (with staff) -> submitted (with the Business Head) -> sent (with the client) ->
  * approved; the Business Head may decline it back to draft, the client may return it.
  */
-export type RevisedPricingState = "draft" | "submitted" | "sent" | "returned" | "approved";
+type RevisedPricingState = "draft" | "submitted" | "sent" | "returned" | "approved";
 
 export type RevisedAddOnView = RevisedAddOnInput &
   Priced & {
@@ -276,7 +274,6 @@ export type PricingApi = {
   draftSpec: (id: DraftId) => SpecSheetView | null;
   /** Every project's revised pricing, oldest first. */
   revisedPricing: RevisedPricingView[];
-  revisedPricingOf: (id: string) => RevisedPricingView | undefined;
   /** A project's revised pricing (one per project), or null. */
   revisedPricingFor: (projectId: ProjectId) => RevisedPricingView | null;
   /**
@@ -285,12 +282,6 @@ export type PricingApi = {
    * construction). The Revised pricing tab drew on the same rule.
    */
   showsRevisedPricing: (projectId: ProjectId) => boolean;
-  /**
-   * May this person prepare revised pricing on the project? Business development only (the
-   * executives, and the Business Head), before construction. The Project Head, finance and the
-   * admin read it.
-   */
-  canPrice: (projectId: ProjectId, person: PersonId) => boolean;
   /** What this person can do to the project's revised pricing now. */
   pricingActions: (projectId: ProjectId, person: PersonId) => PricingActions;
   /** Revised pricing waiting on the Business Head (submitted), longest waiting first. */
@@ -331,7 +322,7 @@ export type RackRateView = RackRateSeed & {
   history: { at: string; by: PersonId; field: RackRateField; from: number | null; to: number | null; reason?: string }[];
 };
 
-export type PricingInput = {
+type PricingInput = {
   events: FirmEvent[];
   /** Project seeds as this tab left them (openings, team changes), before revised pricing is applied. */
   seeds: ProjectSeed[];
@@ -344,12 +335,6 @@ const PRICING_PHASES = new Set<ProjectSeed["phase"]>(["invited", "in-design"]);
 
 /** A row billed or paid on the old amount keeps it. */
 const BILLED: MilestoneState[] = ["raised", "approved", "part-paid", "paid"];
-
-type PricingEvent = Extract<FirmEvent, { kind: PricingEventBody["kind"] }>;
-
-export function isPricingEvent(event: FirmEvent): event is PricingEvent {
-  return PRICING_KINDS.has(event.kind);
-}
 
 // ---- Master sheets ----
 
@@ -799,13 +784,11 @@ export function derivePricing({ events, seeds, drafts, people }: PricingInput): 
       projectSpec: (id) => projectSpecs.get(id) ?? null,
       draftSpec,
       revisedPricing: views,
-      revisedPricingOf: (id) => views.find((v) => v.id === id),
       revisedPricingFor: viewFor,
       showsRevisedPricing: (projectId) => {
         const p = seedOf(projectId);
         return !!p && (!!viewFor(projectId) || PRICING_PHASES.has(p.phase));
       },
-      canPrice,
       pricingActions,
       pricingForHead: views
         .filter((v) => v.state === "submitted")

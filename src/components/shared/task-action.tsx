@@ -25,7 +25,7 @@ export function taskTurn(task: TaskView | undefined, person: PersonId): "hand-in
 }
 
 /** "Hand in", one press, then the pause. */
-export function HandInButton({ task, person }: { task: TaskView; person: PersonId }) {
+function HandInButton({ task, person }: { task: TaskView; person: PersonId }) {
   const demo = useDemo();
   const pause = usePause();
   return (
@@ -52,7 +52,7 @@ export function HandInButton({ task, person }: { task: TaskView; person: PersonI
  * "Review", opening a note and Accept / Send back under the row. Renders two grid items: the
  * button, and the panel spanning both columns while open.
  */
-export function ReviewToggle({ task, reviewer }: { task: TaskView; reviewer: PersonId }) {
+function ReviewToggle({ task, reviewer }: { task: TaskView; reviewer: PersonId }) {
   const demo = useDemo();
   const pause = usePause();
   const id = useId();

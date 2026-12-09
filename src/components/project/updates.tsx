@@ -27,7 +27,7 @@ export function ProjectUpdates({ projectId }: { projectId: ProjectId }) {
     <div className="chat-screen pt-3 lg:pt-4">
       <Chat
         projectId={projectId}
-        viewer={viewerIdOf(role, demo.viewers, demo.session)}
+        viewer={viewerIdOf(role, demo.session)}
         title={projectTitle(p, role)}
         heading="h1"
         fill="screen"

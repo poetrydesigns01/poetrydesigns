@@ -4,10 +4,12 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { Brand } from "@/components/brand";
 import { TODAY } from "@/lib/demo-data";
 import { weekdayDate } from "@/lib/format";
+import { HOME_HREF, HOME_LABEL, TODAY_HREF } from "@/lib/staff-routes";
 import { PersonMenu } from "./person-menu";
 import { ProjectSwitch } from "./project-switch";
 import { useStaffRole } from "./staff-shell";
@@ -16,6 +18,8 @@ import { useStaffRole } from "./staff-shell";
 // one short headline, at most one state line and one primary button, and from 1024 px the
 // project chip with the one picture under it. On a phone the board is the top of the
 // screen, so it also carries the wordmark, the chip and the person menu in its first row.
+// A role's Today is the second page, opened from a project's card: its board leads with the
+// way back to Projects, on every width, beside the place and the date.
 
 export function StaffBoard({
   place,
@@ -43,6 +47,9 @@ export function StaffBoard({
   back?: { label: string; href: string };
 }) {
   const role = useStaffRole();
+  const pathname = usePathname();
+  // Today is opened from the Projects page, so its board always says how to get back there.
+  const onToday = pathname === TODAY_HREF[role];
 
   const button = primary ? (
     primary.href ? (
@@ -86,10 +93,23 @@ export function StaffBoard({
           </Link>
         )}
         {/* A back link already says where the page sits, so it takes the eyebrow's place. */}
-        {!back && (
+        {!back && !onToday && (
           <p className="lettering text-lime/70">
             {place} · {weekdayDate(TODAY)}
           </p>
+        )}
+        {!back && onToday && (
+          <div className="-mt-1 flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1">
+            <Link href={HOME_HREF[role]} className="btn btn-quiet min-h-11 gap-1.5 py-0 pl-2.5 pr-3.5 text-15">
+              <svg viewBox="0 0 16 16" className="size-4 shrink-0" fill="none" aria-hidden="true" focusable="false">
+                <path d="M10 3.5 5.5 8l4.5 4.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              {HOME_LABEL}
+            </Link>
+            <p className="lettering text-lime/70">
+              {place} · {weekdayDate(TODAY)}
+            </p>
+          </div>
         )}
         {/* The headline leads the board: 22 px on a phone, 32 px beside the rail, above the
             stat figures under it. */}

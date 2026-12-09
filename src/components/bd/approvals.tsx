@@ -18,9 +18,12 @@ import type { AttentionItem, WaitTier } from "@/lib/desk";
 import type { DraftView, Firm } from "@/lib/firm";
 import type { DraftId, PersonId, ProjectId } from "@/lib/firm-data";
 import { datePart, daysBetween, inr, inrDelta } from "@/lib/format";
+import { postFirst } from "@/lib/posts";
 import { PRICING_HREF } from "@/lib/pricing";
+import { projectTitle } from "@/lib/project-label";
 import type { Tone } from "@/lib/portal";
 import type { RateApprovalView } from "@/lib/rate-approval";
+import { approvalsFoldLine } from "@/lib/words";
 import { draftName } from "./bd-words";
 import { STEP_NAMES, type StepNo } from "./draft-steps";
 
@@ -42,8 +45,14 @@ function draftTitle(firm: Firm, id: DraftId, otherwise: string): string {
   return d ? draftName(d) : otherwise;
 }
 
+/** A project as business development reads it: its code ("NDN_31A_RS"), as its card and its Today are headed. */
+function codeTitle(firm: Firm, id: ProjectId, otherwise: string): string {
+  const p = firm.project(id);
+  return p ? projectTitle(p, "bd") : otherwise;
+}
+
 /** One thing waiting on the Business Head's yes or no. `id` is its Today row's id. */
-export type HeadRow = {
+type HeadRow = {
   id: string;
   kind: "rate" | "pricing";
   title: string;
@@ -101,11 +110,11 @@ export function headApprovalRows(firm: Firm, items: AttentionItem[], scope: Scop
       return {
         id,
         kind: "pricing" as const,
-        title: r.projectName,
+        title: codeTitle(firm, r.projectId, r.projectName),
         kindWords: "Revised pricing",
         who: first(r.submittedBy ?? r.preparedBy),
-        compare: `Net cost ${inr(r.netCost.amount)}, was ${inr(r.previous.amount)}`,
-        change: inrDelta(r.difference.amount),
+        compare: `Net cost ${inr(r.netCost.amount)}, was ${inr(r.previous.amount)}, before GST`,
+        change: `${inrDelta(r.difference.amount)} before GST`,
         // What the client will read with it: an answer sent with it, else the line saved with it.
         note: r.submitNote ?? r.note,
         href: PRICING_HREF.staff(r.projectId),
@@ -254,8 +263,28 @@ function HeadApprovalRow({ row, me }: { row: HeadRow; me: PersonId }) {
   );
 }
 
-/** The Business Head's Approvals block: everything waiting on his yes or no. */
-export function HeadApprovals({ rows, me }: { rows: HeadRow[]; me: PersonId }) {
+/**
+ * The Business Head's Approvals block: everything waiting on his yes or no. Inside "Waiting on
+ * you" on Today (`group`) it is a card with its own small heading, since its rows are part of
+ * that list's count; with nothing to approve it then shows nothing.
+ */
+export function HeadApprovals({ rows, me, group = false }: { rows: HeadRow[]; me: PersonId; group?: boolean }) {
+  if (group) {
+    if (rows.length === 0) return null;
+    return (
+      <section aria-label="Approvals" className="glass-strong grid gap-1 p-2 sm:p-3">
+        <h3 className="lettering flex items-baseline gap-2 px-2 pt-1 text-ink-soft">
+          Approvals
+          <span className="figure text-15 text-ink">{rows.length}</span>
+        </h3>
+        <ul className="grid gap-1">
+          {rows.map((row) => (
+            <HeadApprovalRow key={row.id} row={row} me={me} />
+          ))}
+        </ul>
+      </section>
+    );
+  }
   return (
     <Panel
       title="Approvals"
@@ -278,7 +307,7 @@ export function HeadApprovals({ rows, me }: { rows: HeadRow[]; me: PersonId }) {
 // ---- The business executive's side ----
 
 /** Something she asked the Business Head, or his answer. `attentionId` is the Today row it stands for, if any. */
-export type AskRow = {
+type AskRow = {
   id: string;
   attentionId?: string;
   title: string;
@@ -298,7 +327,7 @@ export type AskRow = {
 
 /** Her rates and revised pricing with the Business Head, and his answers of the last week (declines until reworked). */
 export function askRows(firm: Firm, me: PersonId, items: AttentionItem[], scope: Scope): AskRow[] {
-  const head = firm.person(firm.businessHead)?.first ?? "Rohan";
+  const head = postFirst(firm, "businessHead");
   const tierOf = (id: string): WaitTier => items.find((x) => x.id === id)?.tier ?? "normal";
   const rows: AskRow[] = [];
 
@@ -335,9 +364,9 @@ export function askRows(firm: Firm, me: PersonId, items: AttentionItem[], scope:
     if (scope !== "all" && r.projectId !== scope) continue;
     const base = {
       id: `pricing:${r.id}`,
-      title: r.projectName,
+      title: codeTitle(firm, r.projectId, r.projectName),
       kindWords: "Revised pricing",
-      compare: `Net cost ${inr(r.netCost.amount)}, was ${inr(r.previous.amount)}`,
+      compare: `Net cost ${inr(r.netCost.amount)}, was ${inr(r.previous.amount)}, before GST`,
       href: PRICING_HREF.staff(r.projectId),
     };
     if (r.state === "submitted" && r.submittedBy === me && r.submittedAt)
@@ -372,11 +401,9 @@ export function askRows(firm: Firm, me: PersonId, items: AttentionItem[], scope:
   return rows.sort((a, b) => rank[a.state] - rank[b.state] || b.since.localeCompare(a.since));
 }
 
-/** Her Approvals block: each row opens the draft or the pricing page. */
-export function AskApprovals({ rows }: { rows: AskRow[] }) {
-  if (rows.length === 0) return null;
+/** Her rows as a list, each opening the draft or the pricing page. */
+function AskList({ rows }: { rows: AskRow[] }) {
   return (
-    <Panel title="Approvals">
       <ul className="grid gap-1">
         {rows.map((row) => (
           <li key={row.id}>
@@ -400,13 +427,39 @@ export function AskApprovals({ rows }: { rows: AskRow[] }) {
           </li>
         ))}
       </ul>
-    </Panel>
   );
 }
 
-/** Her drafts being set up, all projects: the ones a Today board lists under "Drafts". */
-export function openDraftsOf(firm: Firm, me: PersonId): DraftView[] {
-  return firm.drafts.filter((d) => d.by === me && !d.opened && (d.stepsDone > 0 || d.fromProspect));
+/**
+ * A business executive's approvals on Today, folded to one line (step 1): "2 with Rohan · 1
+ * approved", the Business Head named from data. A declined one is hers to rework, so it is a
+ * row in "Waiting on you" and is left out of the line; tapping the line opens the rest.
+ */
+export function AskFold({ rows, headFirst }: { rows: AskRow[]; headFirst: string }) {
+  const folded = rows.filter((r) => r.state !== "declined");
+  const line = approvalsFoldLine(
+    {
+      waiting: folded.filter((r) => r.state === "waiting").length,
+      approved: folded.filter((r) => r.state === "approved").length,
+      declined: 0,
+    },
+    headFirst,
+  );
+  if (folded.length === 0 || !line) return null;
+  return (
+    <details className="glass group">
+      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2 outline-none focus-visible:ring-2 focus-visible:ring-laterite [&::-webkit-details-marker]:hidden">
+        <span className="grid min-w-0 gap-0.5">
+          <span className="text-15 font-semibold text-ink">Approvals</span>
+          <span className="truncate text-13 text-ink-soft">{line}</span>
+        </span>
+        <IconArrow className="rotate-90 text-ink-soft group-open:-rotate-90" />
+      </summary>
+      <div className="px-2 pb-2 sm:px-3 sm:pb-3">
+        <AskList rows={folded} />
+      </div>
+    </details>
+  );
 }
 
 /**

@@ -4,228 +4,119 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
-import { useScope } from "@/components/register/project-switch";
+import { useScope, viewerIdOf } from "@/components/register/project-switch";
 import { StaffBoard } from "@/components/register/staff-board";
-import { StatusChip } from "@/components/register/status-chip";
+import { EmptyCard } from "@/components/shared/empty-card";
 import { taskActionFor } from "@/components/shared/task-action";
-import { TODAY } from "@/lib/demo-data";
-import { useFirm } from "@/lib/demo-store";
+import { useDemo, useFirm } from "@/lib/demo-store";
+import { emptyProjects } from "@/lib/empty-words";
 import type { Firm, ProjectView } from "@/lib/firm";
-import { percent, weekdayDate } from "@/lib/format";
-import type { PaymentStageView } from "@/lib/portal";
-import { PROJECT_HREF } from "@/lib/project-routes";
-import { todayItems } from "@/lib/today-count";
-import { milestoneStage } from "@/lib/workflow-template";
-import { GlassTable, Icon, inrShort, Panel, Segments, StatCard, StatRow } from "./glass-kit";
-import { healthOf, portfolio } from "./portfolio";
-import { ProjectsAttention, WaitingPanel } from "./today-desk";
+import { todayBoard } from "@/lib/today-count";
+import { LIST_WORDS } from "@/lib/words";
+import { Icon, type IconName } from "./glass-kit";
+import { portfolio, type Portfolio } from "./portfolio";
+import { WaitingPanel } from "./today-desk";
 
-// Shalini's Today: the portfolio in five figures, what needs her, and every project with
-// its code, the milestone in hand, the next instalment's week, margin and cash, a loss in
-// brick. Each row opens the project's Stages tab.
-
-type Sort = "listed" | "margin" | "cash"; // "listed" is A to Z by name
-
-function sorted(rows: ProjectView[], sort: Sort) {
-  if (sort === "listed") return [...rows].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  const key = (p: ProjectView) => (sort === "margin" ? (p.marginPercent ?? Number.POSITIVE_INFINITY) : p.cash);
-  return [...rows].sort((a, b) => key(a) - key(b));
-}
+// The admin's Today, and nothing else (step 1, D6): what waits on her, urgent first, then the
+// firm's queues as plain links to where each is answered. When nothing waits it says "All
+// clear" and nothing more. The projects table and the money tiles are gone: the projects are
+// on the Projects page (cards, then the profit table), so the admin no longer reads the
+// project list four times. The headline reads the signed-in admin's own first name.
 
 export function AdminToday() {
   const firm = useFirm();
+  const demo = useDemo();
   const scope = useScope("admin");
-  const [sort, setSort] = useState<Sort>("listed");
+  const me = viewerIdOf("admin", demo.session);
 
-  const live = firm.projects.filter((p) => p.phase !== "draft" && (scope === "all" || p.id === scope));
-  const sum = portfolio(live, firm);
-  const month = weekdayDate(TODAY).split(" ").pop() ?? "";
-  const onboarded = firm.onboardedIn(TODAY.slice(0, 7)).filter((p) => scope === "all" || p.id === scope);
+  const opened = firm.projects.filter((p) => p.phase !== "draft");
+  const live = opened.filter((p) => scope === "all" || p.id === scope);
   // "Generate the plan" for an opened project with none yet, then the exceptions and anything
   // else on her register, urgent first: the rows the rail's Today figure counts.
-  const waiting = todayItems(firm, "admin", "shalini", scope);
-  const n = waiting.length;
+  const board = todayBoard(firm, "admin", me, scope);
+
+  // No client has signed up yet: the one thing to do is finish setting up.
+  if (opened.length === 0 && board.count === 0) {
+    return (
+      <>
+        <StaffBoard place="Today" headline={board.headline} chip={false} />
+        <EmptyCard {...emptyProjects(firm, "admin", me)} className="mt-6" />
+      </>
+    );
+  }
+
+  if (board.count === 0) return <StaffBoard place="Today" headline={board.headline} />;
 
   return (
     <>
-      <StaffBoard place="Today" headline={n === 0 ? "All clear, Shalini" : `${n} need you, Shalini`} />
+      <StaffBoard place="Today" headline={board.headline} state={board.state || undefined} />
 
-      <div className="mt-6 grid gap-5">
-        {/* On a phone the list that needs her comes first; the figures follow it. */}
-        <div className="order-2 sm:order-none">
-          <StatRow cols={5} label="Portfolio">
-            <StatCard label="Net cost" value={inrShort(sum.contract)} sub={`${live.length} projects`} icon="file" />
-            <StatCard label="Received" value={inrShort(sum.received)} sub="Before GST" icon="rupee" />
-            <StatCard
-              label="Outstanding"
-              value={inrShort(sum.outstanding)}
-              sub={`${sum.dueStages} due`}
-              icon="clock"
-              tone={sum.overdue > 0 ? "late" : undefined}
-            />
-            <StatCard
-              label="Margin so far"
-              value={sum.marginPercent === null ? "–" : percent(sum.marginPercent)}
-              sub={inrShort(sum.margin)}
-              icon="chart"
-              tone={sum.margin < 0 ? "late" : undefined}
-            />
-            <StatCard label="Cash" value={inrShort(sum.cash)} sub="Received less spent" icon="rupee" tone={sum.cash < 0 ? "late" : undefined} />
-          </StatRow>
-        </div>
-
-        <div className="order-1 grid items-start gap-5 sm:order-none xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <WaitingPanel
-            items={waiting}
-            title="Needs you"
-            empty="Nothing today"
-            action={(item) => taskActionFor(firm, item.id, "shalini")}
-          />
-
-          <Panel title="Queues">
-            <div className="grid grid-cols-2 gap-2">
-              <Queue label="Client approvals" n={sum.approvals} icon="check" />
-              <Queue label="Open requests" n={sum.openRequests} sub={sum.lateRequests > 0 ? `${sum.lateRequests} late` : undefined} icon="box" />
-              <Queue label="Payments due" n={sum.dueStages} sub={sum.overdue > 0 ? `${sum.overdue} overdue` : undefined} icon="rupee" />
-              <Queue label={`Onboarded, ${month.slice(0, 3)}`} n={onboarded.length} icon="users" />
-            </div>
-          </Panel>
-        </div>
-
-        <div className="order-3 sm:order-none">
-          <ProjectsAttention person="shalini" scope={scope} />
-        </div>
-
-        {/* One section pattern on the page: the title, and its sort, inside the panel. */}
-        <div className="order-3 sm:order-none">
-          <ProjectTable
-            projects={sorted(live, sort)}
-            firm={firm}
-            aside={
-              <Segments<Sort>
-                label="Sort projects"
-                value={sort}
-                onChange={setSort}
-                options={[
-                  { id: "listed", label: "A to Z" },
-                  { id: "margin", label: "Margin" },
-                  { id: "cash", label: "Cash" },
-                ]}
-              />
-            }
-          />
-        </div>
+      <div className="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <WaitingPanel items={board.items} scope={scope} title={LIST_WORDS.staff} action={(item) => taskActionFor(firm, item.id, me)} />
+        <Queues projects={live} firm={firm} />
       </div>
     </>
   );
 }
 
-function Queue({ label, n, sub, icon }: { label: string; n: number; sub?: string; icon: "check" | "box" | "rupee" | "users" }) {
-  return (
-    <div className="glass-inner grid content-start gap-0.5 p-3">
-      <p className="lettering flex items-center gap-1.5 text-ink-soft">
-        <Icon name={icon} className="size-3.5" />
-        {label}
-      </p>
-      <p className="figure text-22">{n}</p>
-      {sub && <p className="text-13 late-text">{sub}</p>}
-    </div>
-  );
-}
+type Queue = { key: string; words: string; late?: string; icon: IconName; href: string };
 
-/** Every project: code, milestone in hand, next instalment's week, margin and cash, a loss in brick. */
-export function ProjectTable({ projects, firm, aside }: { projects: ProjectView[]; firm: Firm; aside?: ReactNode }) {
+/**
+ * What waits on other people across the firm, each a link to where it is answered: the one
+ * project's tab when only one project has it, else the Projects page, where each card carries
+ * its markers. A queue with nothing in it is left out.
+ */
+function Queues({ projects, firm }: { projects: ProjectView[]; firm: Firm }) {
+  const sum = portfolio(projects, firm);
+  const each = projects.map((p) => ({ id: p.id, sum: portfolio([p], firm) }));
+  const hrefOf = (n: (s: Portfolio) => number, tab: string) => {
+    const holders = each.filter((x) => n(x.sum) > 0);
+    return holders.length === 1 ? `/staff/projects/${holders[0].id}/${tab}` : "/staff/admin/projects";
+  };
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const queues = ([
+    sum.approvals > 0 && {
+      key: "approvals",
+      words: `${plural(sum.approvals, "approval", "approvals")} with clients`,
+      icon: "check" as const,
+      href: hrefOf((s) => s.approvals, "designs"),
+    },
+    sum.openRequests > 0 && {
+      key: "requests",
+      words: `${plural(sum.openRequests, "material request", "material requests")} open`,
+      late: sum.lateRequests > 0 ? `${sum.lateRequests} late` : undefined,
+      icon: "box" as const,
+      href: hrefOf((s) => s.openRequests, "materials"),
+    },
+    sum.dueStages > 0 && {
+      key: "payments",
+      words: `${plural(sum.dueStages, "instalment", "instalments")} due from clients`,
+      late: sum.overdue > 0 ? `${sum.overdue} overdue` : undefined,
+      icon: "rupee" as const,
+      href: hrefOf((s) => s.dueStages, "money"),
+    },
+  ] as (Queue | false)[]).filter((q): q is Queue => Boolean(q));
+  if (queues.length === 0) return null;
+
   return (
-    <Panel title="Projects" aside={aside} strong>
-      <GlassTable<ProjectView>
-        caption="Projects"
-        rows={projects}
-        rowKey={(p) => p.id}
-        wide="lg"
-        chip={(p) => {
-          const h = healthOf(p);
-          return <StatusChip tone={h.tone}>{h.words}</StatusChip>;
-        }}
-        columns={[
-          {
-            label: "Project",
-            cell: (p) => (
-              <span className="grid min-w-0">
-                <Link href={PROJECT_HREF.stages(p.id)} className="link -my-3 inline-flex min-h-11 items-center">
-                  {p.name}
-                </Link>
-                <span className="figure text-13 font-normal text-ink-soft">{p.code || "–"}</span>
+    <nav aria-labelledby="admin-queues" className="grid content-start gap-2">
+      <h2 id="admin-queues" className="px-1 text-17 font-semibold text-ink">
+        Waiting on others
+      </h2>
+      <ul className="glass grid gap-1 p-2">
+        {queues.map((q) => (
+          <li key={q.key}>
+            <Link href={q.href} className="glass-row flex min-h-11 items-center gap-3 px-3 py-2 text-15 text-ink">
+              <Icon name={q.icon} className="size-4 shrink-0 text-ink-soft" />
+              <span className="min-w-0 flex-1">
+                {q.words}
+                {q.late && <span className="late-text"> · {q.late}</span>}
               </span>
-            ),
-          },
-          {
-            label: "Milestone",
-            cell: (p) => {
-              const m = milestoneWords(p);
-              return (
-                <span className="grid min-w-0">
-                  <span className="figure font-semibold">{m.tag}</span>
-                  <span className="truncate text-13 font-normal text-ink-soft">{m.words}</span>
-                </span>
-              );
-            },
-          },
-          {
-            label: "Next instalment",
-            cell: (p) => {
-              const s = nextInstalment(p, firm);
-              if (!s) return <span className="text-ink-soft">–</span>;
-              return (
-                <span className="grid min-w-0 justify-items-start">
-                  <span className={`figure ${s.overdueDays > 0 ? "late-text" : "font-semibold"}`}>
-                    {s.n === 0 ? "Sign-up" : `No. ${s.n}`} · {s.dueWeekLabel}
-                  </span>
-                  <span className={`text-13 font-normal ${s.overdueDays > 0 ? "late-text" : "text-ink-soft"}`}>{s.status}</span>
-                </span>
-              );
-            },
-          },
-          {
-            label: "Margin",
-            align: "right",
-            cell: (p) =>
-              p.margin === null ? (
-                <span className="text-ink-soft">–</span>
-              ) : (
-                <span className={`figure ${p.margin < 0 ? "late-text" : ""}`}>{percent(p.marginPercent ?? 0)}</span>
-              ),
-          },
-          {
-            label: "Cash",
-            align: "right",
-            cell: (p) => <span className={`figure whitespace-nowrap ${p.cash < 0 ? "late-text" : ""}`}>{inrShort(p.cash)}</span>,
-          },
-          {
-            label: "Health",
-            phone: false,
-            width: "w-36",
-            cell: (p) => {
-              const h = healthOf(p);
-              return <StatusChip tone={h.tone}>{h.words}</StatusChip>;
-            },
-          },
-        ]}
-      />
-    </Panel>
+              <Icon name="arrow" className="size-4 shrink-0 text-ink-soft" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
-}
-
-/** "M4" and its work, or the stage in hand before construction. */
-function milestoneWords(p: ProjectView): { tag: string; words: string } {
-  if (p.phase === "handed-over") return { tag: "Done", words: "Handed over" };
-  if (p.currentMilestone !== null) return { tag: `M${p.currentMilestone}`, words: milestoneStage(p.currentMilestone)?.short ?? "" };
-  const stage = p.plan?.stages.find((s) => s.id === p.plan?.currentStage);
-  return stage ? { tag: "Pre", words: stage.short } : { tag: "–", words: "No plan" };
-}
-
-/** The first instalment not yet received. */
-function nextInstalment(p: ProjectView, firm: Firm): PaymentStageView | undefined {
-  if (p.phase === "handed-over") return undefined;
-  return firm.payments(p.id).find((s) => s.state !== "paid");
 }

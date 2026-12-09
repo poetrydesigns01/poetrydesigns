@@ -3,8 +3,10 @@
  */
 import { TODAY } from "./demo-data";
 import { sortAttention, tierOf, waitedDaysOf, type AttentionItem } from "./desk";
+import type { DrawingWaitRow } from "./drawings";
 import type { Firm } from "./firm";
 import type { PersonId, ProjectId, StaffRole } from "./firm-data";
+import { urgentWords, waitingHeadline } from "./words";
 
 // What each staff Today lists, worked out once, so the board and the rail always agree: the
 // board shows `todayItems` as its "Waiting on you" rows and the rail's Today figure is their
@@ -13,32 +15,24 @@ import type { PersonId, ProjectId, StaffRole } from "./firm-data";
 export type TodayScope = ProjectId | "all";
 
 /** Where a senior architect answers a junior's work to review, beside the team's other tasks. */
-export const ARCHITECT_TEAM_HREF = "/staff/architect/team";
+const ARCHITECT_TEAM_HREF = "/staff/architect/team";
 
 /** True when `href` (query and hash aside) is `place` or lies under it. */
-export function opensOn(href: string, place: string): boolean {
+function opensOn(href: string, place: string): boolean {
   const path = href.split(/[?#]/)[0];
   return path === place || path.startsWith(`${place}/`);
 }
 
-/** A row belongs in a one-project view when it is that project's, or has no project at all. */
-function inView(item: AttentionItem, scope: TodayScope): boolean {
-  return scope === "all" || !item.projectId || item.projectId === scope;
-}
-
 /**
- * Whether a "Milestone done" row is for a milestone still locked by its own instalment, so not
- * the site's to mark yet. The same test as `stageLock` in components/site/site-kit.tsx.
+ * Whether a "Mark stage complete" row is for a stage that is not the site's open one (locked by
+ * its instalment or by the stage before, or already complete), so not the site's to mark. The
+ * stage board's own test (`firm.stageOf`), as `stageLock` in components/site/site-kit.tsx.
  */
 function lockedStageRow(firm: Firm, item: AttentionItem): boolean {
   const m = /^stage:([^:]+):(\d+)$/.exec(item.id);
   if (!m) return false;
-  const projectId = m[1] as ProjectId;
-  const n = Number(m[2]);
-  const site = firm.siteStage(projectId);
-  if (site && site.n === n) return site.locked;
-  if (site?.next && site.next.n === n) return site.next.locked;
-  return firm.plan(projectId)?.stages.find((s) => s.milestone === n)?.locked ?? false;
+  const stage = firm.stageOf(m[1] as ProjectId, Number(m[2]));
+  return !!stage && stage.state !== "open";
 }
 
 /** "Generate the plan" for every opened project that has none yet: the admin's to do. */
@@ -66,9 +60,22 @@ function planRows(firm: Firm): AttentionItem[] {
     });
 }
 
+/**
+ * Whether a row may count for a person: it has no project, or it is on a project they hold, or
+ * it is what brings them onto one (an invite to join, a draft being onboarded). A row left on a
+ * project someone was taken off (their own task there, say) is not theirs to see any more, so it
+ * is not counted either: otherwise the badges say 1 over an empty screen.
+ */
+function heldRow(firm: Firm, held: Set<ProjectId>, x: AttentionItem): boolean {
+  if (!x.projectId || held.has(x.projectId)) return true;
+  if (x.kind === "invite" || x.kind === "draft") return true;
+  return firm.project(x.projectId)?.phase === "draft";
+}
+
 /** Every row a role's Today can show for a person, before the project switch. Urgent first. */
 function allRows(firm: Firm, role: StaffRole, person: PersonId): AttentionItem[] {
-  const mine = firm.attentionFor(person);
+  const held = new Set(firm.assignedProjects(role, person).map((p) => p.id));
+  const mine = firm.attentionFor(person).filter((x) => heldRow(firm, held, x));
   switch (role) {
     case "architect": {
       // A senior answers a junior's work to review on the Team page.
@@ -86,13 +93,66 @@ function allRows(firm: Firm, role: StaffRole, person: PersonId): AttentionItem[]
 
 /**
  * The rows of a person's Today, urgent first: the board lists exactly these and the rail's
- * Today figure is their number. In a one-project view a row with no project stays, except on
- * BD's Today, where a lead or a draft has no project and so shows only under all projects.
+ * Today figure is their number. In a one-project view only that project's rows show, for every
+ * role (step 1, D1): so the badge on the project's card, the scoped Today and the rail's Today
+ * badge on it are one number. A row with no project (a lead, a draft, a personal task) shows
+ * under all projects only, where the "All projects" badge counts it.
  */
 export function todayItems(firm: Firm, role: StaffRole, person: PersonId, scope: TodayScope): AttentionItem[] {
   const rows = allRows(firm, role, person);
-  if (role === "bd") return rows.filter((x) => scope === "all" || x.projectId === scope);
-  return rows.filter((x) => inView(x, scope));
+  return scope === "all" ? rows : rows.filter((x) => x.projectId === scope);
+}
+
+/** How many of a list's rows are urgent: what an "urgent" chip beside that list says. */
+export function urgentCount(items: AttentionItem[]): number {
+  return items.filter((x) => x.tier === "urgent").length;
+}
+
+/** A Today's board, worked out once: the rows, their count, the urgent ones and the headline words. */
+export type TodayBoard = {
+  items: AttentionItem[];
+  count: number;
+  urgent: number;
+  /** The signed-in person's first name, from data ("Shalini"). */
+  first: string;
+  /** "5 waiting on you, Suresh", or "All clear, Suresh". */
+  headline: string;
+  /** "2 urgent", or "". */
+  state: string;
+};
+
+/**
+ * Everything a Today's top needs, for every role: the headline counts exactly the rows the
+ * "Waiting on you" list shows (and the rail's Today badge counts the same rows), and the urgent
+ * chip counts the urgent ones among them. Never hard-codes a name.
+ */
+export function todayBoard(firm: Firm, role: StaffRole, person: PersonId, scope: TodayScope): TodayBoard {
+  const items = todayItems(firm, role, person, scope);
+  const urgent = urgentCount(items);
+  const first = firm.person(person)?.first ?? "";
+  return { items, count: items.length, urgent, first, headline: waitingHeadline(items.length, first), state: urgentWords(urgent) };
+}
+
+/**
+ * The drawing a "Receive" row is about (`drawing-receive:<drawing id>:<rev>`), or null for any
+ * other row. Site Today lists these rows in "Waiting on you" with their Received button
+ * (components/site/drawings.tsx ReceiveButton takes this id); the Drawings panel no longer
+ * counts them on its own.
+ */
+export function receiveDrawingId(item: Pick<AttentionItem, "id">): string | null {
+  if (!item.id.startsWith("drawing-receive:")) return null;
+  const rest = item.id.slice("drawing-receive:".length);
+  const cut = rest.lastIndexOf(":");
+  return cut > 0 ? rest.slice(0, cut) : rest || null;
+}
+
+/**
+ * The rows of a person's Today that belong to one project: the badge on its card on the
+ * Projects page (projects-home.ts). The same rows as todayItems(..., projectId); a row with no
+ * project is on no card and shows under all projects.
+ */
+export function projectItems(firm: Firm, role: StaffRole, person: PersonId, projectId: ProjectId): AttentionItem[] {
+  return allRows(firm, role, person).filter((x) => x.projectId === projectId);
 }
 
 /**
@@ -108,4 +168,43 @@ export function placeItems(
   hrefs: string[],
 ): AttentionItem[] {
   return todayItems(firm, role, person, scope).filter((x) => hrefs.some((h) => opensOn(x.href, h)));
+}
+
+/**
+ * The Head Architect's "Waiting on you" in three columns (2 Dec board), as a split of his Today
+ * rows, so the three column counts add up to his Today figure and the urgent chips to its
+ * urgent count: client requests (rows of kind "request"), engineer requests (flags to answer,
+ * revisions to receive) and team tasks (every other row of his: reviews, his own drawings and
+ * tasks, notes). `watch` holds what the team strip shows without counting it as his: his
+ * team's drawings late or due and engineers' revisions not yet received (firm.headWaiting).
+ * For anyone but the Head Architect, `watch` is empty.
+ */
+export type HeadColumns = {
+  client: AttentionItem[];
+  engineer: AttentionItem[];
+  team: AttentionItem[];
+  /** client + engineer + team: the Today figure. */
+  count: number;
+  urgent: { client: number; engineer: number; team: number; all: number };
+  watch: { engineer: DrawingWaitRow[]; team: DrawingWaitRow[] };
+};
+
+export function headColumns(firm: Firm, person: PersonId, scope: TodayScope): HeadColumns {
+  const rows = todayItems(firm, "architect", person, scope);
+  const client = rows.filter((x) => x.kind === "request");
+  const engineer = rows.filter((x) => x.kind !== "request" && (x.id.startsWith("drawing-flag:") || x.id.startsWith("drawing-receive:")));
+  const team = rows.filter((x) => !client.includes(x) && !engineer.includes(x));
+  const here = <T extends { projectId: ProjectId }>(list: T[]) => (scope === "all" ? list : list.filter((r) => r.projectId === scope));
+  const all = firm.headWaiting(person);
+  // Rows already his own (a flag to answer) are counted above; the strip keeps the rest.
+  const mine = new Set(rows.map((x) => x.id));
+  const watchEngineer = here(all.engineer).filter((r) => !mine.has(`drawing-flag:${r.flag?.id ?? ""}`));
+  return {
+    client,
+    engineer,
+    team,
+    count: rows.length,
+    urgent: { client: urgentCount(client), engineer: urgentCount(engineer), team: urgentCount(team), all: urgentCount(rows) },
+    watch: { engineer: watchEngineer, team: here(all.team) },
+  };
 }

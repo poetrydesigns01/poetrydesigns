@@ -7,7 +7,7 @@ import { titled } from "@/app/shared-metadata";
 
 // Names the screen in the browser tab and in history; the page draws the rest.
 
-export const metadata: Metadata = { title: titled("Projects · Business development") };
+export const metadata: Metadata = { title: titled("Projects") };
 
 export default function StaffBdProjectsLayout({ children }: { children: ReactNode }) {
   return children;

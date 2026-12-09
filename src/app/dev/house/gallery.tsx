@@ -218,7 +218,7 @@ export function HouseGallery() {
                       </Toggle>
                     ))}
                     <Toggle onClick={() => demo.decideDesign("terrace-plan", "approved")}>Approve the terrace plan</Toggle>
-                    <Toggle onClick={resetDemo}>Start the demo again</Toggle>
+                    <Toggle onClick={resetDemo}>Start the gallery again</Toggle>
                   </div>
                 </div>
 
@@ -505,7 +505,7 @@ export function HouseGallery() {
                     />
                   </div>
                 )}
-                <Toggle onClick={resetDemo}>Start the demo again</Toggle>
+                <Toggle onClick={resetDemo}>Start the gallery again</Toggle>
               </div>
 
               <div ref={scopeRef}>
@@ -731,7 +731,6 @@ const START: DemoState = {
   creditsRequested: false,
   trying: [],
   events: [],
-  viewers: { architect: "vikram", site: "suresh", finance: "prakash" },
   lastRole: "admin",
   scope: {},
   clientProject: "iyer",
@@ -769,8 +768,6 @@ function runChecks(): Check[] {
   const table: [ProjectId, string[], string?][] = [
     ["iyer", ["₹87,10,000", "₹39,19,500 (45%)", "₹31,75,000", "₹7,44,500, 19%", "₹30,48,500", "₹30,20,000", "₹28,500"]],
     ["iyer-cottage", ["₹43,20,000", "in design", "₹85,000", "in design", "₹2,16,000", "₹85,000", "₹1,31,000"]],
-    ["nair", ["₹1,00,80,000", "₹65,52,000 (65%)", "₹53,10,000", "₹12,42,000, 19%", "₹45,36,000", "₹52,00,000", "−₹6,64,000"]],
-    ["dsouza", ["₹76,70,000", "₹15,34,000 (20%)", "₹13,05,000", "₹2,29,000, 15%", "₹15,34,000", "₹12,10,000", "₹3,24,000"]],
     [
       "bhat",
       ["₹70,20,000", "₹45,63,000 (65%)", "₹47,90,000", "−₹2,27,000, −5%", "₹43,76,000", "₹46,40,000", "−₹2,64,000"],
@@ -805,7 +802,7 @@ function runChecks(): Check[] {
     ["vikram", "all", 3],
     ["ananya", "all", 2],
     ["rohan", "all", 3],
-    ["prakash", "all", 4],
+    ["prakash", "all", 2],
     ["divya", "all", 5],
   ];
   for (const [person, scope, want] of counts) add(`Headline count, ${person}`, firm.turns(person, scope).length, want);
@@ -873,15 +870,10 @@ function runChecks(): Check[] {
   m = simulate(m, [{ kind: "request.delivered", no, by: "suresh" }]);
   add(`Material chain: ${no} at the end`, deriveFirm(m).requests.find((r) => r.no === no)?.status, "Delivered");
 
-  // The Nair chain.
-  let n = simulate(START, [{ kind: "stage.done", projectId: "nair", n: 6, note: "Tiling finished.", photos: ["tiles", "tiles"], by: "suresh" }]);
-  n = simulate(n, [{ kind: "payment.raised", projectId: "nair", n: 6, letterNo: deriveFirm(n).nextLetterNo, by: "vikram" }]);
-  add("Nair chain: cell 6", deriveFirm(n).project("nair")?.strip[6].state, "raised");
-
   return checks;
 }
 
-export function ChecksBlock() {
+function ChecksBlock() {
   // Worked out once: the checks read no state, only the seed and their own events.
   const [checks] = useState(runChecks);
   const differ = checks.filter((check) => check.got !== check.want);
@@ -909,7 +901,7 @@ export function ChecksBlock() {
 }
 
 /** Buttons that append the chain events to the gallery's own state, one step at a time. */
-export function ChainsBlock() {
+function ChainsBlock() {
   const demo = useDemo();
   const firm = useFirm();
   const projection = useProjection();
@@ -923,13 +915,11 @@ export function ChainsBlock() {
 
   const iyer = firm.project("iyer");
   const m3 = iyer?.milestones.find((x) => x.n === 3);
-  const nair = firm.project("nair");
-  const n6 = nair?.milestones.find((x) => x.n === 6);
   const receipts = demo.events.filter((e) => e.kind === "receipt.recorded").length;
 
   return (
     <Block title="The chains" note="Each button appends one event to this gallery's own state, as the person named would.">
-      <div className="grid gap-10 lg:grid-cols-3">
+      <div className="grid gap-10 lg:grid-cols-2">
         <div className="space-y-3">
           <p className="lettering">Material chain</p>
           <div className="flex flex-wrap gap-2">
@@ -1035,43 +1025,6 @@ export function ChainsBlock() {
             </div>
           )}
         </div>
-
-        <div className="space-y-3">
-          <p className="lettering">Nair chain, milestone 6</p>
-          <div className="flex flex-wrap gap-2">
-            {n6 && !n6.doneOn && n6.state !== "raised" && (
-              <Toggle
-                onClick={() =>
-                  demo.record({
-                    kind: "stage.done",
-                    projectId: "nair",
-                    n: 6,
-                    note: "Flooring and tiling finished, pool deck included.",
-                    photos: ["tiles", "tiles"],
-                    by: "suresh",
-                  })
-                }
-              >
-                Suresh marks the stage done
-              </Toggle>
-            )}
-            {n6 && n6.state === "done" && (
-              <Toggle
-                onClick={() => demo.record({ kind: "payment.raised", projectId: "nair", n: 6, letterNo: firm.nextLetterNo, by: "vikram" })}
-              >
-                Vikram raises the payment
-              </Toggle>
-            )}
-          </div>
-          {nair && n6 && (
-            <div className="space-y-3">
-              <ProgrammeStrip cells={nair.strip} size={264} />
-              <p className="text-15">
-                Cell 6: {nair.strip.find((c) => c.n === 6)?.words}. Vikram has {firm.turns("vikram", "all").length} in his turn.
-              </p>
-            </div>
-          )}
-        </div>
       </div>
       <div className="mt-6">
         <Toggle onClick={resetDemo}>Start the gallery again</Toggle>
@@ -1087,10 +1040,10 @@ function item(id: string): CatalogueItem {
 }
 
 /** Every instrument the staff screens draw, in its states. */
-export function InstrumentsBlock() {
+function InstrumentsBlock() {
   const firm = useFirm();
   const iyer = firm.project("iyer");
-  const nair = firm.project("nair");
+  const bhat = firm.project("bhat");
   const r136 = firm.requests.find((r) => r.no === "MR-2026-0136");
   const credits = firm.credits.find((c) => c.projectId === "iyer");
   const pool = credits ? credits[credits.current] : null;
@@ -1099,7 +1052,7 @@ export function InstrumentsBlock() {
     <>
       <Block title="Programme strips" note="40, 120 and 264 wide, on paper and on the board.">
         <div className="grid gap-6">
-          {iyer && nair && (
+          {iyer && bhat && (
             <>
               <div className="flex flex-wrap items-end gap-8">
                 <ProgrammeStrip cells={iyer.strip} size={40} />
@@ -1107,9 +1060,9 @@ export function InstrumentsBlock() {
                 <ProgrammeStrip cells={iyer.strip} size={264} />
               </div>
               <div className="on-dark flex flex-wrap items-end gap-8 bg-rosewood p-5 text-lime">
-                <ProgrammeStrip cells={nair.strip} size={40} tone="dark" />
-                <ProgrammeStrip cells={nair.strip} size={120} tone="dark" />
-                <ProgrammeStrip cells={nair.strip} size={264} tone="dark" />
+                <ProgrammeStrip cells={bhat.strip} size={40} tone="dark" />
+                <ProgrammeStrip cells={bhat.strip} size={120} tone="dark" />
+                <ProgrammeStrip cells={bhat.strip} size={264} tone="dark" />
               </div>
             </>
           )}

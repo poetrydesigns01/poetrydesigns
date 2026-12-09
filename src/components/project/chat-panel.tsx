@@ -30,7 +30,7 @@ function onWideChange(notify: () => void) {
  * Whether the screen has room for the side panel (1280 px). False on the server and below, so
  * the chat is only mounted, and only marks messages read, where it can be seen.
  */
-export function useWideScreen(): boolean {
+function useWideScreen(): boolean {
   return useSyncExternalStore(onWideChange, () => window.matchMedia(WIDE).matches, () => false);
 }
 
@@ -59,7 +59,7 @@ export function ProjectChatPanel({ projectId }: { projectId: ProjectId }) {
       {wide ? (
         <Chat
           projectId={projectId}
-          viewer={viewerIdOf(role, demo.viewers, demo.session)}
+          viewer={viewerIdOf(role, demo.session)}
           title="Team and client"
           fill="panel"
           role={role}

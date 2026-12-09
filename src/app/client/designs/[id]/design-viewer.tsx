@@ -105,9 +105,9 @@ function Details({ item }: { item: ItemView }) {
           <span className="truncate">{item.preparedByName}</span>
         </dd>
         <dt className="text-ink-soft">Uploaded</dt>
-        <dd className="figure text-ink">{item.uploadedAt ? formatDate(item.uploadedAt) : "—"}</dd>
+        <dd className="figure text-ink">{item.uploadedAt ? formatDate(item.uploadedAt) : "Not uploaded"}</dd>
         <dt className="text-ink-soft">Viewed</dt>
-        <dd className="figure text-ink">{item.viewedAt ? proofStamp(item.viewedAt) : item.uploadedAt ? "Not viewed" : "—"}</dd>
+        <dd className="figure text-ink">{item.viewedAt ? proofStamp(item.viewedAt) : "Not viewed"}</dd>
       </dl>
 
       {earlier.length > 0 && (

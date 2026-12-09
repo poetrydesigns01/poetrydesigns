@@ -1,15 +1,20 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-// The short guides for the training session: one per role, five or six steps each. Every
+// The short guides for the training session: one per role, six or seven steps each. Every
 // step is one sentence, one line on how it is done, and the screen it happens on. Plain
-// data, so the guide pages can be drawn on the server.
+// data, so the guide pages can be drawn on the server. Every staff guide starts on Projects,
+// the first page after signing in: pick a project, and its Today opens. The site guide is the
+// Project Manager's and his site engineers': stages by payment, materials from the stage's
+// own list, the week's photos every Saturday.
 
 import { CLIENT_STAGES_HREF } from "@/lib/project-routes";
+import { CLIENT_HOME, HOME_HREF, TODAY_HREF } from "@/lib/staff-routes";
+import { FINANCE_AREA, requestStatusWords } from "@/lib/words";
 
-export type GuideRole = "client" | "bd" | "architect" | "site" | "finance" | "admin";
+type GuideRole = "client" | "bd" | "architect" | "site" | "finance" | "admin";
 
-export type GuideStep = {
+type GuideStep = {
   /** The step itself, as in the guide. */
   text: string;
   /** How it is done, in one line. */
@@ -20,11 +25,11 @@ export type GuideStep = {
 
 export type Guide = {
   role: GuideRole;
-  /** "Site engineer". */
+  /** "Project Manager and site engineers". */
   title: string;
-  /** Who reads it: "For Suresh Gowda and Manjunath K." */
+  /** Who reads it, in role words: "For the Project Manager and the site engineers." */
   who: string;
-  /** Where the role starts, for the link back. */
+  /** Where the role starts, for the link back: the staff's Projects page, the client's house. */
   home: { label: string; href: string };
   steps: GuideStep[];
 };
@@ -35,13 +40,18 @@ export const GUIDES: Record<GuideRole, Guide> = {
   client: {
     role: "client",
     title: "Homeowner",
-    who: "For Meera Iyer, and every client after her.",
-    home: { label: "Back to your home", href: "/client" },
+    who: "For every client of Poetry Designs.",
+    home: { label: "Back to your home", href: CLIENT_HOME },
     steps: [
       {
         text: "Your home shows what is waiting for you.",
-        how: "The brass peg on the house marks the next thing. After each milestone, it asks you to rate us 0 to 10.",
-        href: "/client",
+        how: "The brass peg on the house marks the next thing. After each stage, it asks you to rate us 0 to 10.",
+        href: CLIENT_HOME,
+      },
+      {
+        text: "See your site every week.",
+        how: "Each Saturday the site team posts photos, how far the stage has got and a note for you. Tap a photo to see it full size.",
+        href: CLIENT_HOME,
       },
       {
         text: "Hold to approve, or tap for two steps.",
@@ -50,7 +60,7 @@ export const GUIDES: Record<GuideRole, Guide> = {
       },
       {
         text: "Payments write a letter for your bank.",
-        how: "Approve a finished stage's payment and the demand letter, with the stage proof, is ready to download.",
+        how: "Approve the instalment for a finished stage and the demand letter, with the stage proof, is ready to download.",
         href: "/client/payments",
       },
       {
@@ -73,9 +83,14 @@ export const GUIDES: Record<GuideRole, Guide> = {
   bd: {
     role: "bd",
     title: "Business development",
-    who: "For Rohan Menon and Kavya Reddy.",
-    home: { label: "Back to Today", href: "/staff/bd" },
+    who: "For the Business Head and the business executives.",
+    home: { label: "Back to Projects", href: HOME_HREF.bd },
     steps: [
+      {
+        text: "Start with new leads, then pick a project.",
+        how: "The top line counts new leads and follow-ups due. Each project below is a card: tap one to open its Today.",
+        href: HOME_HREF.bd,
+      },
       {
         text: "Register each enquiry in Under discussion.",
         how: "Phone and email are checked. A lead held in the last 12 months cannot be added again.",
@@ -106,13 +121,18 @@ export const GUIDES: Record<GuideRole, Guide> = {
   architect: {
     role: "architect",
     title: "Architect and Project Head",
-    who: "For Vikram Desai, Lakshmi Narayan and their juniors.",
-    home: { label: "Back to Today", href: "/staff/architect" },
+    who: "For the Head Architect, the Project Heads and their juniors.",
+    home: { label: "Back to Projects", href: HOME_HREF.architect },
     steps: [
       {
-        text: "Today lists what waits on you.",
+        text: "Pick a project.",
+        how: "Projects is your first page. Each card shows the house, how far it has got and how much waits on you.",
+        href: HOME_HREF.architect,
+      },
+      {
+        text: "Today lists what waits on you in that project.",
         how: "Urgent first, then what has waited longest. Client requests for hours and changes are yours to decide.",
-        href: "/staff/architect",
+        href: TODAY_HREF.architect,
       },
       {
         text: "Upload a version with a note on what changed.",
@@ -125,9 +145,9 @@ export const GUIDES: Record<GuideRole, Guide> = {
         href: "/staff/architect/tasks",
       },
       {
-        text: "Raise a payment once the site marks a stage done.",
+        text: "Raise a payment once the site marks a stage complete.",
         how: "The letter number is given for you, and the client accepts the stage before she approves the payment.",
-        href: "/staff/architect",
+        href: TODAY_HREF.architect,
       },
       {
         text: "Seniors put juniors on projects and set their tasks.",
@@ -138,46 +158,61 @@ export const GUIDES: Record<GuideRole, Guide> = {
   },
   site: {
     role: "site",
-    title: "Site engineer",
-    who: "For Suresh Gowda and Manjunath K.",
-    home: { label: "Back to Today", href: "/staff/site" },
+    title: "Project Manager and site engineers",
+    who: "For the Project Manager and the site engineers.",
+    home: { label: "Back to Projects", href: HOME_HREF.site },
     steps: [
       {
-        text: "Today lists what waits on you, urgent first.",
-        how: "Five days waiting or past its date is urgent, with a brick mark. Your sites follow.",
-        href: "/staff/site",
+        text: "Pick a site.",
+        how: "Each card shows the house, its stage and how far it has got. A mark on the card says the week's photos are due.",
+        href: HOME_HREF.site,
       },
       {
-        text: "Request material in three taps.",
-        how: "Pick the material, the size and the quantity. With no signal it waits and sends itself later.",
-        href: "/staff/site/request",
+        text: "Only the green stage opens.",
+        how: "Grey is locked until its instalment is recorded. Green is open. Orange is complete. Nobody has to call finance.",
+        href: TODAY_HREF.site,
       },
       {
-        text: "Check whether a PO is uploaded before you call.",
-        how: "Each request shows New, Seen, PO in part, PO uploaded or Delivered, with who did it and when.",
-        href: "/staff/site/requests",
+        text: "Order materials from the stage's own list.",
+        how: "Pick the material, enter the quantity and the date. It goes to procurement and accounts with the project code and your name.",
+        href: `${TODAY_HREF.site}#order`,
       },
       {
-        text: "Post photos to Updates.",
-        how: "Say which floor it is about. The client is emailed; her own posts send no email.",
+        text: "Post the week's photos every Saturday.",
+        how: "At least five photos, the stage, % complete and remarks. The client sees them, and the % moves the progress bar.",
         href: "/staff/site/update",
       },
       {
-        text: "Mark a stage done with photos.",
-        how: "The Project Head is told at once, so the payment can be raised.",
+        text: "Mark the stage complete.",
+        how: "It turns orange and the next instalment falls due. The next stage opens by itself once that instalment is recorded.",
         href: "/staff/site/stage",
+      },
+      {
+        text: "Keep each stage inside its days.",
+        how: "Every stage has a number of days. Past them it counts days late. The Project Manager sees a delay score for each engineer.",
+        href: TODAY_HREF.site,
+      },
+      {
+        text: "Check whether a PO is sent before you call.",
+        how: `Each request shows New, Seen, PO in part, ${requestStatusWords("PO uploaded")} or Delivered, with who did it and when.`,
+        href: "/staff/site/requests",
       },
     ],
   },
   finance: {
     role: "finance",
-    title: "Procurement and finance",
-    who: "For Prakash Hegde, Imran and Divya Shenoy.",
-    home: { label: "Back to Today", href: "/staff/finance" },
+    title: FINANCE_AREA,
+    who: "For the procurement lead, procurement staff and the accountant.",
+    home: { label: "Back to Projects", href: HOME_HREF.finance },
     steps: [
       {
+        text: "Pick a project.",
+        how: "Projects is your first page. Each card shows the house, how far it has got and how much waits on you.",
+        href: HOME_HREF.finance,
+      },
+      {
         text: "Mark new requests seen.",
-        how: "The site engineer sees it straight away, so he does not have to call.",
+        how: "Each request carries the project code, the stage and the engineer who raised it. He sees your tick straight away.",
         href: "/staff/finance/requests",
       },
       {
@@ -187,7 +222,7 @@ export const GUIDES: Record<GuideRole, Guide> = {
       },
       {
         text: "Record what the bank and the client paid.",
-        how: "Enter each part with its bank reference. The letter reads Part paid, then Paid.",
+        how: "Enter each part with its bank reference. An instalment recorded in full opens its stage on site by itself.",
         href: "/staff/finance/money",
       },
       {
@@ -196,7 +231,7 @@ export const GUIDES: Record<GuideRole, Guide> = {
         href: "/staff/finance/money",
       },
       {
-        text: "Enter bills against a milestone, before GST.",
+        text: "Enter bills against a stage, before GST.",
         how: "A bill against a PO moves it from committed to spent.",
         href: "/staff/finance/costs",
       },
@@ -205,18 +240,18 @@ export const GUIDES: Record<GuideRole, Guide> = {
   admin: {
     role: "admin",
     title: "Admin",
-    who: "For Shalini Murthy.",
-    home: { label: "Back to Today", href: "/staff/admin" },
+    who: "For the admin.",
+    home: { label: "Back to Projects", href: HOME_HREF.admin },
     steps: [
       {
-        text: "Today lists what needs you, urgent first.",
-        how: "Five days waiting or past its date is urgent, with a brick mark. Projects needing a look follow.",
-        href: "/staff/admin",
+        text: "Pick a project, or open them all.",
+        how: "Projects is your first page: each home as a card with how complete it is and what waits on you. Profit sits below.",
+        href: HOME_HREF.admin,
       },
       {
-        text: "Projects shows each home as a tile, profit below.",
-        how: "Tap Pictures to add a photo to a tile. The table puts margin and cash side by side.",
-        href: "/staff/admin/projects",
+        text: "Today lists what is waiting on you, urgent first.",
+        how: "Five days waiting or past its date is urgent, with a brick mark. Projects running late follow.",
+        href: TODAY_HREF.admin,
       },
       {
         text: "Leads shows who holds each enquiry.",
@@ -230,7 +265,7 @@ export const GUIDES: Record<GuideRole, Guide> = {
       },
       {
         text: "Performance has a report for each person.",
-        how: "Approval delays, client NPS and tasks. Open a name for the report; it prints on its own.",
+        how: "Approval delays, client NPS, the drawing and site delay scores, and tasks. Open a name for the report; it prints on its own.",
         href: "/staff/admin/performance",
       },
       {

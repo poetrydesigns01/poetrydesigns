@@ -85,7 +85,7 @@ function Row({ item, locked, onDecided }: { item: ItemView; locked: boolean; onD
       <div className="col-span-2 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-15 text-ink-soft lg:contents lg:text-ink">
         <span className={`figure ${uploaded ? "" : "max-lg:hidden"}`}>
           <span className="sr-only">Version </span>
-          {item.version === null ? "—" : `v${item.version}`}
+          {item.version === null ? "Not uploaded" : `v${item.version}`}
         </span>
         <span className="min-w-0">
           <span className="sr-only">Prepared by </span>
@@ -94,11 +94,11 @@ function Row({ item, locked, onDecided }: { item: ItemView; locked: boolean; onD
         <span className={`items-center gap-1.5 lg:hidden ${uploaded ? "flex" : "hidden"}`}>
           <UploadIcon className="size-4" />
           <span className="sr-only">Uploaded </span>
-          {item.uploadedAt ? formatShortDate(item.uploadedAt) : "—"}
+          {item.uploadedAt ? formatShortDate(item.uploadedAt) : "Not uploaded"}
         </span>
         <span className={`flex items-center gap-1.5 ${uploaded ? "" : "max-lg:hidden"}`}>
           {!uploaded ? (
-            <span aria-label="Not viewed">—</span>
+            <span>Not viewed</span>
           ) : item.viewed && item.viewedAt ? (
             <>
               <EyeIcon className="size-4 lg:hidden" />
@@ -253,7 +253,7 @@ function Group({
         <span className="grid min-w-0 gap-1">
           <span className="line-clamp-2 text-15 font-semibold text-ink sm:truncate">{group.title}</span>
           <span className="flex items-center gap-1.5" aria-hidden="true">
-            {group.milestone && <span className="lettering mr-1 text-ink-soft">M{group.milestone}</span>}
+            {group.milestone && <span className="lettering mr-1 text-ink-soft">Stage {group.milestone}</span>}
             {group.items.map((item) => (
               <span key={item.id} className={`size-2.5 rounded-full ${DOT[item.status]}`} />
             ))}
@@ -262,7 +262,7 @@ function Group({
             </span>
           </span>
           <span className="sr-only">
-            {group.milestone ? `Milestone ${group.milestone}, ` : ""}
+            {group.milestone ? `Stage ${group.milestone}, ` : ""}
             {group.approved} of {group.total} approved
           </span>
         </span>

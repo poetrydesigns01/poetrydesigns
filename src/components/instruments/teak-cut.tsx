@@ -21,7 +21,7 @@ export function teakWords({
 }: {
   left: number;
   adding: number;
-  /** "Meera's", "the Nairs'". */
+  /** "Meera's", "the Bhats'". */
   name: string;
   pronoun?: "her" | "his" | "their";
 }): string {

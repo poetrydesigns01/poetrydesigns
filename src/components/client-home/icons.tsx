@@ -36,12 +36,6 @@ export const PaidIcon = ({ className }: IconProps) => (
   </Icon>
 );
 
-export const RupeeIcon = ({ className }: IconProps) => (
-  <Icon className={className}>
-    <path d="M6 4h8.5M6 7.5h8.5M6 4h2.5a3.5 3.5 0 0 1 0 7H6l6.5 5.5" {...stroke} />
-  </Icon>
-);
-
 export const KeyIcon = ({ className }: IconProps) => (
   <Icon className={className}>
     <circle cx="7" cy="10" r="3.5" {...stroke} />
@@ -67,13 +61,6 @@ export const ArrowIcon = ({ className = "size-4" }: IconProps) => (
 export const CheckIcon = ({ className = "size-3" }: IconProps) => (
   <Icon className={className}>
     <path d="m4.5 10.5 3.5 3.5 7.5-8" {...stroke} strokeWidth={2.4} />
-  </Icon>
-);
-
-export const CalendarIcon = ({ className }: IconProps) => (
-  <Icon className={className}>
-    <rect x="3.5" y="4.5" width="13" height="12" rx="2" {...stroke} />
-    <path d="M3.5 8.5h13M7 3v3M13 3v3" {...stroke} />
   </Icon>
 );
 

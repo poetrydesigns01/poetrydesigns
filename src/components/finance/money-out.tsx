@@ -9,13 +9,17 @@ import { Count, GlassTable, Icon, inrShort, Panel } from "@/components/admin/gla
 import { useScope } from "@/components/register/project-switch";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
+import { EmptyCard } from "@/components/shared/empty-card";
 import { Segmented, StatStrip } from "@/components/site/site-kit";
 import { useFirm, useViewer } from "@/lib/demo-store";
+import { emptyPlace } from "@/lib/empty-words";
 import type { BillView, PoView } from "@/lib/firm";
 import type { ProjectId } from "@/lib/firm-data";
 import { formatShortDate, inr } from "@/lib/format";
+import { moneyWords } from "@/lib/money";
+import { postHolder } from "@/lib/posts";
+import { drawingGroupName, PRICE_WORDS, stageName } from "@/lib/words";
 import { BillForm } from "./bill-form";
-import { SeeAsLine } from "./mark-seen";
 import { usePanel } from "./rows";
 import { hasFinance } from "./shared";
 
@@ -23,8 +27,9 @@ import { hasFinance } from "./shared";
 // beside it. A PO counts as a cost the day it is linked ("on order") and moves to spent
 // when its bill is entered. Bills that have reached the office wait at the top.
 
+/** The stage a bill or PO belongs to: "Stage 4", or "Before stage 1" for work before building. */
 function stageWords(n: number): string {
-  return n === 0 ? "Sign-up" : `Milestone ${n}`;
+  return n === 0 ? drawingGroupName(1) : stageName(n);
 }
 
 /** Bills shown before "Show all": the latest few. */
@@ -36,7 +41,8 @@ export function MoneyOut() {
   const scope = useScope("finance");
   const panel = usePanel();
   const finance = hasFinance(me);
-  const accountant = firm.people.find((p) => p.role === "finance" && hasFinance(p));
+  const holder = postHolder(firm, "accountant");
+  const accountant = holder ? firm.person(holder.personId) : undefined;
   const reader = finance ? me : accountant;
   const billTurns = reader ? firm.turns(reader.id, scope).filter((t) => t.id.startsWith("bill:")) : [];
   const waiting = billTurns
@@ -64,6 +70,16 @@ export function MoneyOut() {
   const committed = shownProjects.reduce((t, p) => t + p.committed, 0);
   const n = waiting.length;
 
+  // Nothing bought or billed on any project in view yet: one card.
+  if (projects.length === 0 && n === 0) {
+    return (
+      <>
+        <StaffBoard place="Money out" headline="No bills yet" />
+        <EmptyCard className="mt-6" {...emptyPlace(firm, "/staff/finance/costs")} />
+      </>
+    );
+  }
+
   return (
     <>
       <StaffBoard place="Money out" headline={n === 0 ? "Every bill is entered" : `${n} ${n === 1 ? "bill" : "bills"} to enter`} />
@@ -72,15 +88,14 @@ export function MoneyOut() {
         <StatStrip
           label="Money out"
           items={[
-            { icon: "rupee", label: "Spent, before GST", value: inrShort(spent) },
-            { icon: "truck", label: `On order · ${onOrder.length} not billed`, value: inrShort(committed) },
-            { icon: "sheet", label: "Bills to enter", value: n, alert: n > 0 },
+            { icon: "rupee", label: `Spent, ${PRICE_WORDS.beforeGst}`, value: inrShort(spent) },
+            { icon: "truck", label: `On order, ${PRICE_WORDS.beforeGst} · ${onOrder.length} not billed`, value: inrShort(committed) },
           ]}
         />
 
-        {!finance && accountant && (accountant.id === "divya" || accountant.id === "prakash") && (
+        {!finance && accountant && (
           <div className="glass px-4 py-2">
-            <SeeAsLine words={`${accountant.name} enters bills.`} person={{ id: accountant.id, first: accountant.first }} />
+            <p className="flex min-h-11 items-center text-15 text-ink-soft">{accountant.name} enters bills.</p>
           </div>
         )}
 
@@ -132,7 +147,10 @@ export function MoneyOut() {
                         </span>
                       </div>
                       <div className="flex items-center gap-3">
-                        <span className="figure text-17">{inr(po.amount)}</span>
+                        <span className="grid justify-items-end">
+                          <span className="figure text-17">{inr(po.amount)}</span>
+                          <span className="text-13 text-ink-soft">{PRICE_WORDS.beforeGst}</span>
+                        </span>
                         {finance ? (
                           <button
                             type="button"
@@ -170,7 +188,7 @@ export function MoneyOut() {
 
         <Panel
           title="Bills"
-          aside={<span className="figure text-15">{inr(bills.reduce((t, b) => t + b.amount, 0))}</span>}
+          aside={<span className="figure text-15">{moneyWords(bills.reduce((t, b) => t + b.amount, 0), "before", false)}</span>}
           strong
         >
           <GlassTable<BillView>
@@ -179,7 +197,12 @@ export function MoneyOut() {
             rowKey={(b) => b.id}
             wide="lg"
             empty="No bills entered yet."
-            chip={(b) => <span className="figure text-15">{inr(b.amount)}</span>}
+            chip={(b) => (
+              <span className="grid justify-items-end">
+                <span className="figure text-15">{inr(b.amount)}</span>
+                <span className="text-13 text-ink-soft">{PRICE_WORDS.beforeGst}</span>
+              </span>
+            )}
             lead={(b) => <BillName b={b} vendor />}
             columns={[
               { label: "Bill", cell: (b) => <BillName b={b} /> },
@@ -197,7 +220,7 @@ export function MoneyOut() {
                   ]
                 : []),
               {
-                label: "Milestone",
+                label: "Stage",
                 width: "w-28",
                 phone: false,
                 cell: (b) => <span className="whitespace-nowrap font-normal">{stageWords(b.n)}</span>,
@@ -233,12 +256,17 @@ export function MoneyOut() {
         </Panel>
 
         {onOrder.length > 0 && (
-          <Panel title="On order, not billed" aside={<span className="figure text-15">{inr(committed)}</span>}>
+          <Panel title="On order, not billed" aside={<span className="figure text-15">{moneyWords(committed, "before", false)}</span>}>
             <GlassTable<PoView>
               caption="On order, not billed"
               rows={onOrder}
               rowKey={(po) => po.no}
-              chip={(po) => <span className="figure text-15">{inr(po.amount)}</span>}
+              chip={(po) => (
+                <span className="grid justify-items-end">
+                  <span className="figure text-15">{inr(po.amount)}</span>
+                  <span className="text-13 text-ink-soft">{PRICE_WORDS.beforeGst}</span>
+                </span>
+              )}
               columns={[
                 { label: "PO", cell: (po) => po.no },
                 { label: "Vendor", cell: (po) => <span className="font-normal">{po.vendor}</span> },

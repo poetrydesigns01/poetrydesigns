@@ -6,15 +6,16 @@ import { TODAY } from "@/lib/demo-data";
 import type { Appraisal, ApprovalRecord } from "@/lib/desk";
 import type { Person, PersonId } from "@/lib/firm-data";
 import { addDays } from "@/lib/format";
+import { FINANCE_AREA } from "@/lib/words";
 
 // The periods an appraisal can cover, who is appraised, and the orders the team table sorts
 // by. The figures themselves come from firm.appraisal (lib/desk.ts).
 
 export type PeriodId = "cycle" | "quarter" | "year";
 
-export type Period = { id: PeriodId; from: string; to: string; label: string };
+type Period = { id: PeriodId; from: string; to: string; label: string };
 
-export const PERIODS: Period[] = [
+const PERIODS: Period[] = [
   { id: "cycle", from: APPRAISAL_PERIOD.from, to: APPRAISAL_PERIOD.to, label: APPRAISAL_PERIOD.label },
   { id: "quarter", from: addDays(TODAY, -90), to: TODAY, label: "Last 90 days" },
   // India's financial year opens on 1 April.
@@ -91,7 +92,8 @@ export const ROLE_WORDS: Record<Person["role"], string> = {
   client: "Client",
   bd: "Business development",
   architect: "Architect",
-  site: "Site",
-  finance: "Procurement and finance",
+  // The team: a person's own title says Project Manager or Site engineer.
+  site: "Site team",
+  finance: FINANCE_AREA,
   admin: "Admin",
 };

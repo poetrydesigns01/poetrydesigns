@@ -38,13 +38,6 @@ export const project = {
   handoverOn: "2027-06-27",
 };
 
-/** What the site last reported. Sample values. */
-export const site = {
-  lastUpdatedOn: "2026-11-10",
-  lastUpdatedBy: "Suresh Gowda",
-  curing: { what: "The slab over the ground floor", startedOn: "2026-10-22", days: 21 },
-};
-
 export type Contact = {
   level: string;
   name: string;
@@ -62,24 +55,7 @@ export const office: Contact = {
   phone: "+91 80 4000 5566",
 };
 
-/** As seeded. The client home reads the live team instead (the BD person who holds them, then the Project Head). */
-export const contacts: Contact[] = [
-  {
-    level: "Your point of contact",
-    name: "Rohan Menon",
-    role: "Client relations",
-    phone: "+91 98450 01100",
-  },
-  {
-    level: "If that does not settle it",
-    name: "Vikram Desai",
-    role: "Project Head",
-    phone: "+91 98450 03344",
-  },
-  office,
-];
-
-export type MilestoneStatus = "paid" | "awaiting-approval" | "in-progress" | "upcoming";
+type MilestoneStatus = "paid" | "awaiting-approval" | "in-progress" | "upcoming";
 
 export type Milestone = {
   id: number;
@@ -384,7 +360,7 @@ export const designs: Design[] = [
 export type ChangeStatus = "pending" | "approved" | "changes-asked" | "declined";
 
 /** A revised specification sheet: one row per item, [what, as revised]. */
-export type RevisedSpec = { sheet: string; title: string; rows: [string, string][] };
+type RevisedSpec = { sheet: string; title: string; rows: [string, string][] };
 
 export type Change = {
   id: string;
@@ -531,23 +507,7 @@ export function withGst(amount: number) {
 
 // ---- Staff side ----
 
-/** Kept for older screens. New staff code reads the eight projects in firm-data.ts. */
-export const staffProjects = [
-  { id: "iyer", name: "Iyer Residence", place: "Kanakapura Road" },
-  { id: "nair", name: "Nair Farmhouse", place: "Devanahalli" },
-  { id: "dsouza", name: "D'Souza Villa", place: "Sarjapur Road" },
-];
-
-export const catalogue = [
-  { material: "Cement", unit: "bags", grades: ["OPC 43 grade", "OPC 53 grade", "PPC"] },
-  { material: "Steel (TMT bars)", unit: "kg", grades: ["8 mm", "10 mm", "12 mm", "16 mm", "20 mm"] },
-  { material: "Sand", unit: "cu ft", grades: ["M-sand (concrete)", "P-sand (plastering)"] },
-  { material: "Aggregate", unit: "cu ft", grades: ["12 mm", "20 mm", "40 mm"] },
-  { material: "Solid blocks", unit: "nos", grades: ["4 inch", "6 inch", "8 inch"] },
-  { material: "Binding wire", unit: "kg", grades: ["18 gauge"] },
-];
-
-export type TaskStatus = "in-progress" | "planned" | "submitted" | "revision" | "accepted";
+type TaskStatus = "in-progress" | "planned" | "submitted" | "revision" | "accepted";
 
 export type Task = {
   id: string;
@@ -567,7 +527,7 @@ export const tasks: Task[] = [
   {
     id: "t1",
     title: "Window detail for the ground-floor bedroom",
-    project: "D'Souza Villa",
+    project: "Iyer Residence",
     deliverable: "PDF and source drawing",
     assignedBy: "Vikram Desai",
     assignedOn: "2026-11-09",
@@ -604,7 +564,7 @@ export const tasks: Task[] = [
   {
     id: "t4",
     title: "Compound wall elevation",
-    project: "Nair Farmhouse",
+    project: "Iyer Residence",
     deliverable: "PDF drawing",
     assignedBy: "Vikram Desai",
     assignedOn: "2026-11-05",

@@ -7,12 +7,12 @@
 // small. Browser only: call it from a handler, never during render.
 
 /** Longest side of a kept picture, in pixels. */
-export const THUMB_MAX_SIDE = 480;
-export const THUMB_QUALITY = 0.8;
+const THUMB_MAX_SIDE = 480;
+const THUMB_QUALITY = 0.8;
 /** Files above this are refused before they are read. */
-export const THUMB_MAX_BYTES = 8 * 1024 * 1024;
+const THUMB_MAX_BYTES = 8 * 1024 * 1024;
 
-export type ThumbnailResult =
+type ThumbnailResult =
   | { ok: true; dataUrl: string; width: number; height: number }
   | { ok: false; reason: "not-image" | "too-large" | "unreadable" };
 

@@ -7,10 +7,10 @@ import { Suspense } from "react";
 import { Brand } from "@/components/brand";
 import { SignInOrOut } from "@/components/sign-out";
 import { GUIDE_ROLES, GUIDES, isGuideRole, type Guide } from "@/components/guides/guide-data";
-import { OpenStep } from "@/components/guides/open-step";
 import { countWord } from "@/lib/format";
 
-// One role's guide: five or six numbered steps, each with the screen it happens on.
+// One role's guide: six or seven numbered steps, each with the screen it happens on. A staff
+// guide starts on Projects, where a project is picked.
 
 export function generateStaticParams() {
   return GUIDE_ROLES.map((role) => ({ role }));
@@ -65,14 +65,10 @@ function GuideSteps({ guide }: { guide: Guide }) {
                   {step.text}
                 </p>
                 <p className="mt-1 max-w-[52ch] text-15 text-ink-soft">{step.how}</p>
-                <OpenStep
-                  role={guide.role}
-                  href={step.href}
-                  className="link mt-1 inline-flex min-h-11 items-center text-15 font-semibold"
-                >
+                <Link href={step.href} className="link mt-1 inline-flex min-h-11 items-center text-15 font-semibold">
                   Open this screen
                   <span className="sr-only"> for step {i + 1}</span>
-                </OpenStep>
+                </Link>
               </div>
             </li>
           ))}
@@ -80,9 +76,9 @@ function GuideSteps({ guide }: { guide: Guide }) {
 
         <ul className="mt-12 flex flex-wrap gap-x-6 text-15">
           <li>
-            <OpenStep role={guide.role} href={guide.home.href} className="link inline-flex min-h-11 items-center">
+            <Link href={guide.home.href} className="link inline-flex min-h-11 items-center">
               {guide.home.label}
-            </OpenStep>
+            </Link>
           </li>
           <li>
             <SignInOrOut className="link inline-flex min-h-11 items-center" />

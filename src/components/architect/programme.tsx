@@ -15,18 +15,19 @@ import { useDemo, useFirm } from "@/lib/demo-store";
 import type { ProjectView } from "@/lib/firm";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { addDays, dayCount, inr, inrDelta } from "@/lib/format";
+import { instalmentsPaid } from "@/lib/money";
 import type { PaymentStageView } from "@/lib/portal";
+import { instalmentName, instalmentOpens, PRICE_WORDS } from "@/lib/words";
 import { changeTone } from "./design-bits";
-import { weeksLabel } from "./plan-bits";
 import { dated, day, Empty, IconFile, IconPlus, IconSend, Panel, rowBtn, rowPrimary, Stat, Stats } from "./glass-ui";
 
-// One project's payment stages and changes, under its Stages tab: the ten payment stages with their
-// amounts, dates and status, and the changes the architect recommends. The payment rows are
+// One project's instalments and changes, under its Stages tab: the sign-up and instalments 1 to
+// 10 with their amounts (with GST), dates and status, and the changes the architect recommends. The payment rows are
 // read-only for the architect: every receipt in the workbook is Accounts & Finance's, who
 // raise the letters on their own screen (admin may still raise one here). The client then
-// pays, and the next milestone opens once finance confirms the money.
+// pays, and instalment n opens stage n once finance confirms the money.
 
-// Stage, amount, date, status, and the row action (or the letter number) at the right edge.
+// Instalment, amount, date, status, and the row action (or the letter number) at the right edge.
 // The columns come in once the panel itself is 48rem wide (a container query): beside the chat
 // panel from 1280 px the tab is narrower than the screen suggests, and the name keeps 9rem.
 const COLS = "@3xl:grid @3xl:grid-cols-[minmax(9rem,1fr)_7.5rem_6.5rem_11rem_9.5rem]";
@@ -168,21 +169,21 @@ export function ProjectProgramme({ id }: { id: ProjectId }) {
 
   const stages = firm.payments(id);
   const timeline = firm.timeline(id);
-  const viewer = viewerIdOf(role, demo.viewers, demo.session);
+  const viewer = viewerIdOf(role, demo.session);
   const canRaise = role === "admin";
   const canRecommend = role !== "admin" && viewer === p.team.head;
 
   if (stages.length === 0) {
     return (
       <section className="glass mt-6 p-4">
-        <Empty>No payment stages yet</Empty>
+        <Empty>Payment schedule coming</Empty>
       </section>
     );
   }
 
   const total = stages.reduce((n, s) => n + s.total, 0);
   const received = stages.reduce((n, s) => n + s.received, 0);
-  const paid = stages.filter((s) => s.state === "paid").length;
+  const paid = instalmentsPaid(stages);
   const dueNow = stages.filter((s) => s.state === "due" || s.state === "client-paid").reduce((n, s) => n + s.outstanding, 0);
   const firstRaise = stages.find((s) => s.canRaiseLetter)?.n;
 
@@ -191,7 +192,7 @@ export function ProjectProgramme({ id }: { id: ProjectId }) {
     const letterNo = firm.nextLetterNo;
     const { record } = demo;
     pause.start({
-      what: `Demand letter ${letterNo}, ${s.label}, ${inr(s.total)}`,
+      what: `Demand letter ${letterNo}, ${s.label}, ${inr(s.total)} ${PRICE_WORDS.withGst}`,
       origin,
       commit: () => record({ kind: "payment.raised", projectId: id, n: s.n, letterNo, by: viewer }),
     });
@@ -202,20 +203,20 @@ export function ProjectProgramme({ id }: { id: ProjectId }) {
   return (
     <div className="mt-6 grid gap-4">
       <Stats label="Payments">
-        <Stat label="Received" value={inr(received)} note={<span className="text-13 text-ink-soft">of {inr(total)}</span>} />
-        <Stat label="Due now" value={inr(dueNow)} />
-        <Stat label="Stages paid" value={`${paid}/${stages.length}`} />
+        <Stat label="Received" value={inr(received)} note={<span className="text-13 text-ink-soft">of {inr(total)} {PRICE_WORDS.withGst}</span>} />
+        <Stat label="Due now" value={inr(dueNow)} note={<span className="text-13 text-ink-soft">{PRICE_WORDS.withGst}</span>} />
+        <Stat label="Instalments paid" value={`${paid.paid} of ${paid.of}`} note={paid.signUp ? <span className="text-13 text-ink-soft">Sign-up paid too</span> : undefined} />
         <Stat
           label="Handover"
-          value={timeline ? dated(timeline.handoverExpected) : "—"}
+          value={timeline ? dated(timeline.handoverExpected) : "–"}
           note={timeline && timeline.extraDays > 0 ? <span className="late-text text-13">+{dayCount(timeline.extraDays)}</span> : undefined}
         />
       </Stats>
 
-      <Panel title="Payment stages" id="payments">
+      <Panel title="Instalments" id="payments" aside={<span className="lettering text-ink-soft">{PRICE_WORDS.withGst}</span>}>
         <div className="@container">
           <div aria-hidden="true" className={`lettering hidden gap-x-3 px-3 pb-1 text-ink-soft ${COLS}`}>
-            <span>Stage</span>
+            <span>Instalment</span>
             <span className="text-right">Amount</span>
             <span>Date</span>
             <span>Status</span>
@@ -232,9 +233,8 @@ export function ProjectProgramme({ id }: { id: ProjectId }) {
                   <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 ${COLS} @3xl:items-center`}>
                     <div className="min-w-0 basis-full @3xl:basis-auto">
                       <p className="truncate text-15 font-semibold text-ink">
-                        <span className="figure mr-2 text-ink-soft">{s.n === 0 ? "S" : s.n}</span>
-                        {s.name}
-                        <span className="figure ml-2 text-13 font-normal text-ink-soft">{weeksLabel(s.dueClock, s.dueWeek, s.dueWeek)}</span>
+                        {instalmentName(s.n)}
+                        <span className="ml-2 text-13 font-normal text-ink-soft">{s.n === 0 ? s.dueWeekLabel : `${instalmentOpens(s.n)} · ${s.dueWeekLabel}`}</span>
                       </p>
                     </div>
                     <span className="figure text-15 text-ink @3xl:text-right">{inr(s.total)}</span>

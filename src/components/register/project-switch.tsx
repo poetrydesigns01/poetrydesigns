@@ -8,31 +8,34 @@ import { ProgrammeStrip } from "@/components/instruments/programme-strip";
 import { staffViewerOf, useDemo, useFirm, type DemoSession, type DemoState } from "@/lib/demo-store";
 import type { Firm, ProjectView } from "@/lib/firm";
 import type { PersonId, ProjectId, StaffRole } from "@/lib/firm-data";
+import { projectTitle } from "@/lib/project-label";
 
-// The project chip in the board, just the project's name; the list it opens shows each
-// project's strip. It filters the registers, the counts and the board picture to one
-// project, or shows them all. A site engineer always looks at one site at a time.
+// The project chip in the board, just the project's name (its code for business development,
+// as on its card on the Projects page); the list it opens shows each project's strip. It
+// filters the registers, the counts and the board picture to one project, or shows them all.
+// It always says the project whose card was picked. The site is looked at one site at a time.
+
+/** The person signed in, as a role's screens see them; admin is always Shalini (staffViewerOf). */
+export function viewerIdOf(role: StaffRole, session: DemoSession | null = null): PersonId {
+  return staffViewerOf(role, session);
+}
 
 /**
- * The person a role is being viewed as. BD is Rohan or Kavya (who signed in or was chosen), and
- * always a business executive herself when she is the one signed in (`session`); a junior
- * architect signed in is always herself too; admin is always Shalini.
+ * The projects a person holds, in the order the firm lists them: `firm.assignedProjects`
+ * (lib/hierarchy.ts), the one list the Projects page, this switch and the scope all read. The
+ * head of a line, accounts and the admin hold every opened project; anyone else the ones given
+ * to them. Drafts are never in it.
  */
-export function viewerIdOf(role: StaffRole, viewers: DemoState["viewers"], session: DemoSession | null = null): PersonId {
-  return staffViewerOf(role, viewers, session);
-}
-
-/** The projects a person works on, in the order the firm lists them. */
 export function projectsFor(role: StaffRole, person: PersonId, firm: Firm): ProjectView[] {
-  const open = firm.projects.filter((p) => p.phase !== "draft");
-  if (role === "site") return open.filter((p) => p.team.engineers.includes(person));
-  if (role === "architect") return open.filter((p) => p.team.head === person || p.team.architects.includes(person));
-  return open;
+  return firm.assignedProjects(role, person);
 }
 
 /**
- * What the registers are filtered to. A site engineer defaults to his first site and has no
- * "all"; everyone else defaults to all. A scope left over from another person falls back.
+ * What the registers are filtered to: the project whose card was picked on the Projects page
+ * (or in the switch), or all of them. The site is always looked at one project at a time, so
+ * it has no "all": it falls back to the first site being built among the person's projects.
+ * Everyone else defaults to all. A scope left over from another person, or a project since
+ * given to someone else, falls back the same way.
  */
 export function scopeFor(
   role: StaffRole,
@@ -43,7 +46,8 @@ export function scopeFor(
   const mine = projectsFor(role, person, firm);
   const chosen = scope[role];
   if (role === "site") {
-    return mine.some((p) => p.id === chosen) ? (chosen as ProjectId) : (mine[0]?.id ?? "iyer");
+    if (mine.some((p) => p.id === chosen)) return chosen as ProjectId;
+    return (mine.find((p) => p.phase === "building") ?? mine[0])?.id ?? "iyer";
   }
   if (!chosen || chosen === "all") return "all";
   return mine.some((p) => p.id === chosen) ? chosen : "all";
@@ -53,7 +57,7 @@ export function scopeFor(
 export function useScope(role: StaffRole): ProjectId | "all" {
   const demo = useDemo();
   const firm = useFirm();
-  return scopeFor(role, viewerIdOf(role, demo.viewers, demo.session), demo.scope, firm);
+  return scopeFor(role, viewerIdOf(role, demo.session), demo.scope, firm);
 }
 
 export function ProjectSwitch({ role }: { role: StaffRole }) {
@@ -61,7 +65,7 @@ export function ProjectSwitch({ role }: { role: StaffRole }) {
   const firm = useFirm();
   const ref = useRef<HTMLDetailsElement>(null);
   const summaryRef = useRef<HTMLElement>(null);
-  const person = viewerIdOf(role, demo.viewers, demo.session);
+  const person = viewerIdOf(role, demo.session);
   const mine = projectsFor(role, person, firm);
   const scope = scopeFor(role, person, demo.scope, firm);
   const current = scope === "all" ? null : (mine.find((p) => p.id === scope) ?? null);
@@ -92,8 +96,10 @@ export function ProjectSwitch({ role }: { role: StaffRole }) {
     }
   };
 
-  const label = current ? current.name : `${allWords} (${mine.length})`;
-  const short = current ? current.name : `All (${mine.length})`;
+  // What the project's card called it: the code for business development, the name for the rest.
+  const titleOf = (p: ProjectView) => projectTitle(p, role);
+  const label = current ? titleOf(current) : `${allWords} (${mine.length})`;
+  const short = current ? titleOf(current) : `All (${mine.length})`;
 
   return (
     <details ref={ref} className="min-w-0 max-lg:static lg:relative" onKeyDown={onKeyDown}>
@@ -134,7 +140,7 @@ export function ProjectSwitch({ role }: { role: StaffRole }) {
                   <ProgrammeStrip cells={p.strip} size={40} label={p.stageWords} />
                 </span>
                 <span className="min-w-0">
-                  <span className="block truncate text-17">{p.name}</span>
+                  <span className="block truncate text-17">{titleOf(p)}</span>
                   <span className="lettering block font-normal text-ink-soft">{p.stageWords}</span>
                 </span>
               </button>

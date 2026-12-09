@@ -138,7 +138,7 @@ const STAT_COLS = {
 
 /** The quiet trigger at the end of a row that opens its editor: never louder than the row. */
 export const ROW_ACTION =
-  "inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 text-15 text-ink-soft transition-colors duration-150 hover:bg-white/60 hover:text-ink aria-expanded:bg-white/60 aria-expanded:text-ink";
+  "inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 text-15 text-ink-soft hover:bg-white/60 hover:text-ink aria-expanded:bg-white/60 aria-expanded:text-ink";
 
 /** A row of stat cards. */
 export function StatRow({ cols = 4, label, children }: { cols?: 2 | 3 | 4 | 5; label: string; children: ReactNode }) {
@@ -232,7 +232,7 @@ export function Segments<T extends string>({
             type="button"
             aria-pressed={on}
             onClick={() => onChange(o.id)}
-            className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full px-4 text-15 transition-colors duration-150 ${
+            className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full px-4 text-15 ${
               on ? "bg-rosewood font-semibold text-lime" : "text-ink hover:bg-white/60"
             }`}
           >
@@ -249,7 +249,7 @@ export function Segments<T extends string>({
 
 // ---- A table that is a list of cards on a phone ----
 
-export type Column<T> = {
+type Column<T> = {
   label: string;
   cell: (row: T) => ReactNode;
   align?: "right";
@@ -331,7 +331,7 @@ export function GlassTable<T>({
                 {columns.map((c, j) => (
                   <td
                     key={c.label}
-                    className={`px-3 py-3 align-middle transition-colors duration-150 group-hover:bg-white/50 group-focus-within:bg-white/50 ${
+                    className={`px-3 py-3 align-middle group-hover:bg-white/50 group-focus-within:bg-white/50 ${
                       i > 0 ? "border-t border-ink/10" : ""
                     } ${c.align === "right" ? "text-right" : ""} ${j === 0 ? "font-semibold" : ""}`}
                   >
@@ -396,37 +396,6 @@ export function Meter({ value, tone = "progress", label }: { value: number; tone
     >
       <span className={`block h-full origin-left rounded-full ${fill}`} style={{ transform: `scaleX(${v})` }} />
     </span>
-  );
-}
-
-/** Where a request has got to: four dots on a line, the reached ones filled. */
-export function StepTrack({ steps, reached, late }: { steps: string[]; reached: number; late?: boolean }) {
-  return (
-    <ol className="flex items-start" aria-label="Progress">
-      {steps.map((step, i) => {
-        const done = i <= reached;
-        return (
-          <li key={step} className="relative grid min-w-0 flex-1 justify-items-center gap-1.5 text-center">
-            {i > 0 && (
-              <span
-                aria-hidden="true"
-                className={`absolute top-[5px] right-1/2 h-0.5 w-full ${i <= reached ? "bg-laterite" : "bg-ink/15"}`}
-              />
-            )}
-            <span
-              aria-hidden="true"
-              className={`relative size-3 rounded-full border-2 ${
-                done ? (late && i === reached ? "border-brick bg-brick" : "border-laterite bg-laterite") : "border-ink/25 bg-white/70"
-              }`}
-            />
-            <span className={`lettering ${done ? "text-ink" : "text-ink-soft"}`}>
-              {step}
-              <span className="sr-only">{done ? ", done" : ", to come"}</span>
-            </span>
-          </li>
-        );
-      })}
-    </ol>
   );
 }
 

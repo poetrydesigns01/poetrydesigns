@@ -143,6 +143,10 @@ export default function PrivacyPage() {
                     "Your portal ID and password. They go over HTTPS to our server, which checks them and keeps neither.",
                   ],
                   ["About you", "Your name, phone number and email address, and your part in the project."],
+                  [
+                    "Your enquiry",
+                    "What you asked us about, and how the enquiry reached us: our website, Facebook, Instagram, a referral, a call or a visit.",
+                  ],
                   ["Your property", "Its address, with the layout and plot number, and where it is on the map."],
                   [
                     "The agreement",
@@ -158,8 +162,12 @@ export default function PrivacyPage() {
                   ],
                   ["The project chat", "Messages and photos posted in your project’s updates, including photos taken on site."],
                   [
+                    "Your site each week",
+                    "Photos of the work, how far the stage has got and a short note, posted by the site team each Saturday. Of a video we keep its name and length.",
+                  ],
+                  [
                     "For our team",
-                    "Tasks given and done, hours logged, material requests raised, and the record of work on each project.",
+                    "Tasks given and done, hours logged, material requests raised, how long each drawing and each site stage took, and the record of work on each project.",
                   ],
                 ]}
               />
@@ -175,7 +183,7 @@ export default function PrivacyPage() {
                   "To design and build your home: to share drawings, take your decisions, and plan and record the work on site.",
                   "To bill and receive payments: a demand letter for each instalment, and a record of what was paid and when.",
                   "To keep a record both sides can rely on: each approval is kept with who gave it and when, as your agreement says.",
-                  "To run our team: to give out work, order material and follow how each project is going.",
+                  "To run our team: to give out work, order material, follow how each project is going and see where work runs late.",
                   "To meet the law: tax, accounting and building rules require us to keep some of these records.",
                 ]}
               />
@@ -185,7 +193,7 @@ export default function PrivacyPage() {
             <Section id="who-can-see-it">
               <List
                 items={[
-                  "Your project team at Poetry Designs, each seeing what their role needs: architects work on the designs, site engineers on the work and material for their sites, procurement and finance on payments and bills, and our admin on the whole record.",
+                  "Your project team at Poetry Designs, each seeing what their role needs: architects work on the designs, the Project Manager and his site engineers on the work and material for their sites, procurement and finance on payments and bills, and our admin on the whole record.",
                   "Once the portal runs real projects, each client sees their own project and never another client’s.",
                   "Our hosting provider, Vercel, stores and serves the portal for us. Its servers may be outside India.",
                   "Government bodies and courts, when the law requires us to share something.",

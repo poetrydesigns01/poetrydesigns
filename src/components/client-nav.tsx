@@ -5,21 +5,24 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Brand } from "@/components/brand";
+import { CLIENT, PROJECT } from "@/components/client-home/data";
 import { SignOutButton } from "@/components/sign-out";
-import { useDemo, useFirm, useProjection } from "@/lib/demo-store";
+import { clientNext, otherHouseNotes, type OtherHouseNote } from "@/lib/client-next";
+import { useFirm, useProjection } from "@/lib/demo-store";
 import { countWord } from "@/lib/format";
 
 // The client's shell: a glass bar along the top with the wordmark, her house, her places
 // and a menu under her name; below 1024 px the places are a glass tab bar at the bottom,
 // within thumb reach. Each house stays separate, so there is no house switch: the client
-// always sees Iyer Residence. Counts sit on the places only.
+// always sees Iyer Residence. Counts sit on the places only, and they are the rows of "Next for
+// you" by the place each opens (clientNext), so the badges add up to the number it shows.
+// Hours lives in the menu under her name and carries its own count there. Another house of
+// hers shows as one line in that menu while it has something for her to approve, and nowhere
+// else.
 
 type Place = { href: string; label: string; icon: ReactNode };
-
-/** The client only ever sees her own house. */
-const CLIENT_PROJECT = "iyer" as const;
 
 const stroke = { fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 
@@ -126,17 +129,19 @@ function Count({ count }: { count: number }) {
   );
 }
 
-/** Her name, holding her hours, her record, the guide, the way out and the privacy note. */
-function NameMenu() {
+function initialsOf(name: string): string {
+  const words = name.split(" ").filter((w) => /^[A-Z]/.test(w));
+  return (words[0]?.[0] ?? "") + (words[1]?.[0] ?? "");
+}
+
+/** Her name, holding her hours, her record, the guide, her other house, the way out and the privacy note. */
+function NameMenu({ name, hours, notes }: { name: string; hours: number; notes: OtherHouseNote[] }) {
   const ref = useRef<HTMLDetailsElement>(null);
-  const { session } = useDemo();
   const links = [
-    { href: "/client/hours", label: "Your hours" },
-    { href: "/client/record", label: "Agreement and decisions" },
-    { href: "/help/client", label: "Guide" },
+    { href: "/client/hours", label: "Hours", count: hours },
+    { href: "/client/record", label: "Agreement and record", count: 0 },
+    { href: "/help/client", label: "Guide", count: 0 },
   ];
-  // Staff who used "See it as" are still signed in as themselves.
-  const other = session && session.role !== "client" ? session.name : null;
 
   return (
     <details ref={ref} className="relative shrink-0" onKeyDown={closeOnEscape}>
@@ -145,24 +150,36 @@ function NameMenu() {
           className="grid size-9 place-items-center rounded-full bg-rosewood text-13 font-semibold text-lime"
           aria-hidden="true"
         >
-          MI
+          {initialsOf(name)}
         </span>
-        <span className="max-sm:sr-only">Meera Iyer</span>
+        <span className="max-sm:sr-only">{name}</span>
+        <Count count={hours} />
       </summary>
       <ul className="glass-pop absolute right-0 top-full z-40 mt-2 w-[min(17rem,calc(100vw-32px))] p-1.5 text-ink">
         {links.map((link) => (
           <li key={link.href}>
             <Link
               href={link.href}
-              className="flex min-h-11 items-center rounded-xl px-3 text-17 hover:bg-white/70"
+              className="relative flex min-h-11 items-center gap-2 rounded-xl px-3 text-17 hover:bg-white/70"
               onClick={() => close(ref)}
             >
               {link.label}
+              <Count count={link.count} />
+            </Link>
+          </li>
+        ))}
+        {notes.map((note) => (
+          <li key={note.projectId} className="mt-1 border-t border-ink/10 pt-1">
+            <Link
+              href={note.href}
+              className="flex min-h-11 items-center rounded-xl px-3 py-2 text-15 text-ink hover:bg-white/70"
+              onClick={() => close(ref)}
+            >
+              {note.words}
             </Link>
           </li>
         ))}
         <li className="mt-1 border-t border-ink/10 pt-1">
-          {other && <p className="px-3 pt-2 text-13 text-ink-soft">Signed in as {other}</p>}
           <SignOutButton
             className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-17 hover:bg-white/70"
             onDone={() => close(ref)}
@@ -186,40 +203,21 @@ export function ClientNav() {
   const pathname = usePathname();
   const projection = useProjection();
   const firm = useFirm();
-  const demo = useDemo();
 
-  // "See it as" chose a row on a page. Once the path moves on, the choice is cleared. It
-  // runs on a change of path only, and reads the latest choice through a ref.
-  const focus = useRef({ row: demo.focusRow, clear: () => demo.setFocusRow(null) });
-  useLayoutEffect(() => {
-    focus.current = { row: demo.focusRow, clear: () => demo.setFocusRow(null) };
-  });
-  useEffect(() => {
-    const { row, clear } = focus.current;
-    if (row && row.href.split(/[?#]/)[0] !== pathname) clear();
-  }, [pathname]);
-
-  // How many things wait in each place, counted the way each page counts them. Home, Timeline
-  // and Updates never carry a count.
-  const designsWaiting = firm
-    .designStages(CLIENT_PROJECT)
-    .flatMap((stage) => (stage.locked ? [] : stage.items))
-    .filter((item) => item.status === "waiting").length;
-  const paymentsWaiting =
-    firm.payments(CLIENT_PROJECT).filter((stage) => stage.canMarkPaid || stage.canRequestLetter).length +
-    projection.waiting.filter((item) => item.kind === "schedule").length;
-  const counts: Record<string, number> = {
-    "/client/designs": designsWaiting,
-    "/client/payments": paymentsWaiting,
-    "/client/changes": projection.pending.length,
-  };
+  // The rows of "Next for you" by the place each opens: Payments, Designs and Changes on the
+  // tabs, Hours in the menu. Home, Timeline and Updates never carry a count.
+  const byPlace = clientNext(firm, PROJECT, projection).byPlace;
+  const counts: Record<string, number> = byPlace;
+  const notes = otherHouseNotes(firm, CLIENT, PROJECT);
+  const name = firm.person(CLIENT)?.name ?? "";
+  const house = firm.project(PROJECT)?.name ?? "";
 
   return (
     <>
       <header className="client-bar no-print">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2 sm:px-6 lg:gap-6">
           <Link href="/client" className="flex min-h-11 min-w-0 items-center lg:shrink-0">
-            <Brand context="Iyer Residence" layout="adaptive" />
+            <Brand context={house} layout="adaptive" />
           </Link>
           <nav aria-label="Main" className="hidden min-w-0 flex-1 justify-center gap-1 lg:flex">
             {PLACES.map((place) => (
@@ -234,7 +232,7 @@ export function ClientNav() {
               </Link>
             ))}
           </nav>
-          <NameMenu />
+          <NameMenu name={name} hours={byPlace["/client/hours"]} notes={notes} />
         </div>
       </header>
 

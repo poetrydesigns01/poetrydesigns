@@ -53,10 +53,7 @@
   --tex-hatch-brass-on-light: repeating-linear-gradient(-45deg, transparent 0 5px, var(--color-brass) 5px 6.5px);
   --tex-hatch-lime: repeating-linear-gradient(-45deg, transparent 0 5px, rgb(250 248 245 / 0.8) 5px 6.5px);
   --tex-hatch-ink: repeating-linear-gradient(-45deg, transparent 0 5px, rgb(42 26 18 / 0.55) 5px 6px);
-  --tex-earth: repeating-linear-gradient(-55deg, transparent 0 9px, rgb(250 248 245 / 0.28) 9px 10px);
   --tex-teak: repeating-linear-gradient(0deg, var(--color-teak) 0 5px, var(--color-teak-light) 5px 6px);
-  /* Two courses of laterite in running bond, lime in the joints, six pits. The tile is 46 by 44. */
-  --tex-laterite: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='44' viewBox='0 0 46 44'%3E%3Crect width='46' height='44' fill='%237b4a30'/%3E%3Cpath d='M0 .5h46M0 22.5h46M.5 1v21M23.5 23v21' stroke='%23faf8f5'/%3E%3Cpath d='M9 7h3v2H9zM28 13h2v2h-2zM38 5h3v2h-3zM6 31h2v2H6zM14 37h3v2h-3zM35 29h3v2h-3z' fill='%236a3d27'/%3E%3C/svg%3E");
 
   /* Motion: how long things take. */
   --dur-tap: 120ms; /* chip, button dip, staff feedback */
@@ -71,7 +68,6 @@
   --dur-pour: 400ms; /* slab level rising */
   --dur-trowel: 420ms; /* plaster, limewash, teak wipes */
   --dur-measure: 480ms; /* handover marker sliding on the day rule */
-  --dur-hold: 900ms; /* hold to approve, driven by the finger */
 
   /* Motion: how things move. */
   --ease-teak: cubic-bezier(0.45, 0, 0.15, 1); /* part, place, measure: slow start, no overshoot */
@@ -83,14 +79,10 @@
   /* How far the house opens at a floor. */
   --part: 28px;
 
-  /* The staff frame and the register. */
+  /* The staff frame and the pause. */
   --rail-w: 236px;
   --tab-h: 56px;
-  --site-bar-h: 56px;
-  --margin-w: 96px; /* turn margin */
   --pause-ms: 5000ms;
-  --dur-stamp: 120ms;
-  --focus-row: 2px solid var(--color-rosewood);
 }
 
 @media (min-width: 768px) {
@@ -271,10 +263,6 @@ body {
   opacity: var(--hold, 0);
 }
 
-.hold-out {
-  opacity: calc(1 - var(--hold, 0));
-}
-
 /* One of --n steps, in order: set --i on each. */
 .hold-step {
   opacity: clamp(0, calc(var(--hold, 0) * var(--n, 5) - var(--i, 0)), 1);
@@ -282,51 +270,6 @@ body {
 
 /* The verbs. Each class is how one kind of thing moves. Adding is-off puts it in its
    "not there yet" pose, so the change of state is the animation and a new tap retargets it. */
-
-/* Lay: a course of blocks drops into place. --i counts courses from the bottom, --n is how many. */
-.lay {
-  transition:
-    opacity var(--dur-course) var(--ease-lay),
-    transform var(--dur-course) var(--ease-lay);
-  transition-delay: calc(var(--i, 0) * var(--gap-course));
-}
-
-.lay.is-off {
-  opacity: 0;
-  transform: translateY(-6px);
-  transition-delay: calc((var(--n, 1) - 1 - var(--i, 0)) * var(--gap-unlay));
-}
-
-/* Pour: a slab is cast from the left. */
-.pour {
-  transform-box: fill-box;
-  transform-origin: left center;
-  transition: transform var(--dur-pour) linear;
-}
-
-.pour.is-off {
-  transform: scaleX(0);
-}
-
-/* Trowel: plaster, limewash and teak are wiped on from one edge. Fills are flat, so a scale reads as a wipe. */
-.trowel,
-.trowel-down {
-  transform-box: fill-box;
-  transform-origin: left center;
-  transition: transform var(--dur-trowel) var(--ease-trowel);
-}
-
-.trowel-down {
-  transform-origin: center top;
-}
-
-.trowel.is-off {
-  transform: scaleX(0);
-}
-
-.trowel-down.is-off {
-  transform: scaleY(0);
-}
 
 /* Point: lime runs into the joints, course by course. */
 .point {
@@ -369,11 +312,7 @@ body {
     transform 0s linear var(--dur-tap);
 }
 
-/* Roll: one digit column of a figure. Measure: the marker on the day rule. */
-.roll {
-  transition: transform var(--dur-roll) var(--ease-lime);
-}
-
+/* Measure: the marker on the day rule. */
 .measure {
   transition: transform var(--dur-measure) var(--ease-teak);
 }
@@ -420,13 +359,6 @@ body {
 
 /* The same poses as keyframes, for a sequence that plays once. Each has only a "from", so it
    ends on the element's own style; with animation-fill-mode: backwards it waits in that pose. */
-@keyframes lay {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-}
-
 @keyframes pour {
   from {
     transform: scaleX(0);
@@ -436,12 +368,6 @@ body {
 @keyframes trowel {
   from {
     transform: scaleX(0);
-  }
-}
-
-@keyframes trowel-down {
-  from {
-    transform: scaleY(0);
   }
 }
 
@@ -513,16 +439,6 @@ body {
 
 .house[data-tone="light"] .marker {
   --h-brass: var(--color-brass-light);
-}
-
-/* Below the two-column layout the house takes at most about a third of the screen. The cap
-   is on its width, never its height, so the marks laid over it stay on their places. It
-   never goes under 180 px tall, so the shortest floor band is still 45 px to press. */
-@media (max-width: 1023.98px) {
-  .house.house-capped {
-    max-width: calc(max(34svh, 180px) * 720 / 440);
-    margin-inline: auto;
-  }
 }
 
 .house-ground,
@@ -1572,42 +1488,7 @@ body {
   border-top: 0;
 }
 
-/* Navigation. One brass inlay per bar, set against the place she is in; it slides when
-   she moves. A place with something waiting carries its count in a small ring. */
-.nav-inlay {
-  position: absolute;
-  left: 0;
-  width: 20%;
-  height: 2px;
-  pointer-events: none;
-  transition: transform 200ms var(--ease-teak);
-}
-
-.nav-inlay::before {
-  content: "";
-  position: absolute;
-  inset: 0 16%;
-  background: var(--color-brass-light);
-}
-
-.nav-inlay-bottom {
-  bottom: 0;
-}
-
-.nav-inlay-top {
-  top: -1px;
-  height: 3px;
-}
-
-.nav-inlay-top::before {
-  inset: 0;
-  background: var(--color-brass);
-}
-
-.nav-inlay[data-off] {
-  opacity: 0;
-}
-
+/* Navigation. A place with something waiting carries its count in a small ring. */
 .nav-count {
   display: inline-grid;
   flex: none;
@@ -1627,78 +1508,6 @@ body {
     width: 1.375rem;
     height: 1.375rem;
   }
-}
-
-/* In the phone bar the ring follows the word closely, inside its own fifth of the bar. On
-   the narrowest phones it sits at the word's top corner, so the word keeps its one line. */
-.nav-count-badge {
-  margin-left: 3px;
-  vertical-align: 0.05em;
-}
-
-@media (max-width: 359.98px) {
-  .nav-count-badge {
-    position: absolute;
-    top: -0.875rem;
-    right: -0.5rem;
-    margin-left: 0;
-    background: var(--color-paper);
-  }
-}
-
-/* The trial strip: on every client screen while a change is being tried. It sticks above
-   the tab bar below 1024 px, or to the bottom edge, and has its own room at the end of the
-   page. A bar that rides along the bottom of a page adds --trial-h to its offset. */
-.trial-strip {
-  position: sticky;
-  bottom: var(--trial-strip-bottom, calc(3.5rem + env(safe-area-inset-bottom)));
-  z-index: 10;
-  display: flex;
-  border-top: 1px solid rgb(250 248 245 / 0.3);
-  background: var(--color-rosewood);
-  color: var(--color-lime);
-}
-
-@media (min-width: 1024px) {
-  .trial-strip {
-    bottom: var(--trial-strip-bottom, 0px);
-  }
-}
-
-.trial-strip-edge {
-  flex: none;
-  width: 0.75rem;
-  background-image: var(--tex-hatch-brass);
-}
-
-.trial-strip-body {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.375rem 1.5rem;
-  min-width: 0;
-  padding: 0.5rem 1rem 0.625rem 0.75rem;
-}
-
-.trial-strip-words {
-  flex: 1 1 18rem;
-  max-width: 68ch;
-  font-size: var(--text-15);
-  line-height: 1.3;
-}
-
-@media (min-width: 768px) {
-  .trial-strip-body {
-    padding: 0.625rem 2rem 0.625rem 1.25rem;
-  }
-}
-
-.trial-strip .btn {
-  min-height: 2.75rem;
-  padding-inline: 1rem;
-  font-size: var(--text-15);
 }
 
 /* Brass marks at text size. A seal is flat: she agreed this. A peg stands: it is waiting. */
@@ -2168,7 +1977,7 @@ body {
    Poetry's site office, in glass. A glass rail of places at the left (a glass tab bar along
    the bottom on a phone), a compact rosewood glass board at the head of every page, and
    registers as glass cards below it.
-   Every action waits five seconds in a pause bar, then presses a stamp into its row.
+   Every action waits five seconds in a pause bar before it is recorded.
    Markup is in components/register, components/instruments, thread, tasks and reports.
    Brass here is only ever the client's word: the peg and seal glyphs. */
 
@@ -2180,13 +1989,8 @@ body {
   min-height: 100svh;
 }
 
-.staff-shell[data-site-bar] {
-  --dock-bottom: calc(var(--tab-h) + var(--site-bar-h) + env(safe-area-inset-bottom));
-}
-
 @media (min-width: 1024px) {
-  .staff-shell,
-  .staff-shell[data-site-bar] {
+  .staff-shell {
     --dock-bottom: 0px;
     --dock-left: var(--rail-w);
     display: grid;
@@ -2318,20 +2122,6 @@ body {
   }
 }
 
-/* From 1360 px registers stand in two columns, 7 to 5. Below that the main column is too
-   narrow for a row's title, figure and action to share the 7. */
-.staff-columns {
-  display: grid;
-  gap: 40px;
-}
-
-@media (min-width: 1360px) {
-  .staff-columns {
-    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-    gap: 32px;
-  }
-}
-
 /* The phone tab bar: paper, at most four places, lettering labels. */
 .staff-tabs {
   position: fixed;
@@ -2401,31 +2191,6 @@ body {
 .staff-tab[aria-current="page"] .tab-count {
   background: rgb(250 248 245 / 0.2);
   color: var(--color-lime);
-}
-
-/* The site engineer's one fixed action, a rosewood pill above the tab bar, on a phone only. */
-.site-bar {
-  position: fixed;
-  left: 12px;
-  right: 12px;
-  bottom: calc(var(--tab-h) + 6px + env(safe-area-inset-bottom));
-  z-index: 19;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: calc(var(--site-bar-h) - 10px);
-  border-radius: 14px;
-  background: var(--color-rosewood);
-  box-shadow: 0 10px 24px -10px rgb(42 26 18 / 0.6);
-  color: var(--color-lime);
-  font-size: var(--text-17);
-  font-weight: 600;
-}
-
-@media (min-width: 1024px) {
-  .site-bar {
-    display: none;
-  }
 }
 
 /* The board: the head of every staff page, one compact rosewood glass hero. Its text sits
@@ -2532,176 +2297,9 @@ body {
   color: rgb(250 248 245 / 0.75);
 }
 
-/* A register: a list in a glass card. Rows are parted by a hairline, nothing heavier. */
-.register {
-  padding: 4px 18px 10px;
-  border: 1px solid var(--glass-line);
-  border-radius: var(--radius-card);
-  background: var(--glass-fill);
-  box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-}
-
-@media (max-width: 639.98px) {
-  .register {
-    padding-inline: 12px;
-  }
-}
-
-.register-title {
-  padding: 12px 0 6px;
-  font-size: var(--text-17);
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.reg-item + .reg-item {
-  border-top: 1px solid var(--glass-hair);
-}
-
-/* A row. On a phone it stacks: the turn margin as one line, the content, the action last.
-   From 640 px the margin is a narrow column at the left. */
-.reg-row {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
-  min-height: 60px;
-  margin-inline: -8px;
-  padding: 14px 8px;
-  border-radius: var(--radius-inner);
-  transition: background-color var(--dur-tap) var(--ease-lime);
-}
-
-@media (min-width: 640px) {
-  .reg-row {
-    grid-template-columns: var(--margin-w) minmax(0, 1fr) auto;
-    column-gap: 16px;
-  }
-}
-
-.reg-item[data-focus] > .reg-row {
-  outline: var(--focus-row);
-  outline-offset: -2px;
-}
-
-/* A whole-row link: its title stretches over the row; the stamp slot stays clickable. */
-.reg-row[data-link]:hover {
-  background: rgb(255 255 255 / 0.5);
-}
-
-.reg-link::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-}
-
-.reg-link:focus-visible {
-  outline: 0;
-}
-
-.reg-link:focus-visible::after {
-  border-radius: var(--radius-inner);
-  outline: 2px solid var(--color-brass);
-  outline-offset: -2px;
-}
-
-.reg-stamps {
-  position: relative;
-  z-index: 1;
-}
-
-/* The turn margin: whose turn, or how long it has waited, as a quiet label. */
-.turn {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 8px;
-  min-width: 0;
-  color: var(--color-ink-soft);
-}
-
-@media (min-width: 640px) {
-  .turn {
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: flex-start;
-    padding: 3px 4px 0 0;
-  }
-}
-
-.turn-words {
-  color: var(--color-ink);
-}
-
-.turn[data-overdue] .turn-words {
-  color: var(--color-brick);
-  font-weight: 700;
-}
-
-.reg-body {
-  display: grid;
-  gap: 4px;
-  align-content: start;
-  min-width: 0;
-}
-
-/* A row's sentence keeps a reading measure, however wide the column. */
-.reg-body > p {
-  max-width: 68ch;
-}
-
-.reg-instrument {
-  min-width: 0;
-  max-width: 100%;
-}
-
 .reg-action {
   display: flex;
   align-items: flex-start;
-}
-
-/* From 640 px the row is ruled into columns: the margin, the words (with the instrument
-   under them), and the action. From 1024 px the instrument stands in the right-hand
-   column above the action, so the title keeps its width. */
-@media (min-width: 640px) {
-  .reg-row > .turn {
-    grid-column: 1;
-    grid-row: 1 / span 4;
-  }
-
-  .reg-row > .reg-body {
-    grid-column: 2;
-    grid-row: 1;
-  }
-
-  .reg-row > .reg-instrument {
-    grid-column: 2;
-    grid-row: 2;
-  }
-
-  .reg-row > .reg-action {
-    grid-column: 3;
-    grid-row: 1;
-  }
-}
-
-@media (min-width: 1024px) {
-  .reg-row > .reg-instrument {
-    grid-column: 3;
-    grid-row: 1;
-  }
-
-  .reg-row:has(> .reg-instrument) > .reg-body {
-    grid-row: 1 / span 2;
-  }
-
-  .reg-row > .reg-instrument + .reg-action {
-    grid-row: 2;
-    justify-content: flex-end;
-    padding-top: 12px;
-  }
 }
 
 .reg-action > :is(.btn, a, button) {
@@ -2712,61 +2310,6 @@ body {
   .reg-action > :is(.btn, a, button) {
     width: auto;
   }
-}
-
-.reg-panel {
-  grid-column: 1 / -1;
-}
-
-@media (min-width: 640px) {
-  .reg-panel {
-    grid-column: 2 / -1;
-    grid-row: 3;
-  }
-}
-
-/* A stamp: what an action left in the record, in a small pill pressed into the row. */
-.stamp {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 0.35em;
-  max-width: 100%;
-  padding: 3px 10px 2px;
-  border: 1px solid rgb(42 26 18 / 0.16);
-  border-radius: 10px;
-  background: rgb(255 255 255 / 0.55);
-  color: var(--color-ink);
-}
-
-.on-dark .stamp {
-  border-color: rgb(250 248 245 / 0.4);
-  background: rgb(250 248 245 / 0.08);
-  color: var(--color-lime);
-}
-
-.stamp-done {
-  color: var(--color-kota);
-  font-weight: 700;
-}
-
-.stamp-press {
-  transform-origin: left center;
-  transition:
-    opacity var(--dur-stamp) var(--ease-lime),
-    transform var(--dur-stamp) var(--ease-lime);
-}
-
-@starting-style {
-  .stamp-press {
-    opacity: 0;
-    transform: scale(1.08);
-  }
-}
-
-/* The carbon line under the newest stamp: who was copied, and when. */
-.carbon {
-  color: var(--color-ink-soft);
 }
 
 /* The pause before anything is recorded. The rosewood line under the words runs out over
@@ -2790,13 +2333,6 @@ body {
   backdrop-filter: var(--glass-blur);
 }
 
-/* Under a register row the bar is an inner glass item. */
-.pause-inline .pause-bar {
-  border: 1px solid var(--glass-line);
-  border-radius: var(--radius-inner);
-  box-shadow: none;
-}
-
 .pause-line {
   position: absolute;
   left: 0;
@@ -2818,9 +2354,7 @@ body {
   }
 }
 
-/* The bar that is fixed along the bottom: above the tab bar on a phone. From 1024 px a pause
-   started in a register row shows under that row instead, and this one keeps only the
-   spoken words. */
+/* The bar that is fixed along the bottom: above the tab bar on a phone. */
 .pause-dock {
   position: fixed;
   left: var(--dock-left, 0px);
@@ -2840,32 +2374,6 @@ body {
 .pause-dock > .pause-bar {
   padding-left: max(16px, calc((100% - 70rem) / 2));
   padding-right: max(4px, calc((100% - 70rem) / 2));
-}
-
-.pause-inline {
-  display: none;
-}
-
-@media (min-width: 1024px) {
-  .pause-dock[data-inline] .pause-bar {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    min-height: 0;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  .pause-dock[data-inline] .pause-cancel {
-    display: none;
-  }
-
-  .pause-inline {
-    display: block;
-    grid-column: 1 / -1;
-  }
 }
 
 /* Chips: every choice on the screen, one tap picks it. Fill means chosen. */
@@ -2993,10 +2501,6 @@ input.staff-field::-webkit-calendar-picker-indicator {
   transition: opacity var(--dur-row) var(--ease-lime);
 }
 
-[data-still] .inst-fill {
-  transition: none;
-}
-
 @media print {
   .sample-tag {
     display: none !important;
@@ -3064,11 +2568,15 @@ input.staff-field::-webkit-calendar-picker-indicator {
    Text on the bare backdrop is ink only; ink-soft needs a panel under it. */
 
 :root {
+  /* The stage board's two colours, set once for the site's own board and the project record:
+     green is the open stage, orange (a terracotta, well away from the brick of a late chip)
+     is complete. Tile fills and borders are mixed from these. */
+  --stage-open: var(--color-kota);
+  --stage-complete: #c9692c;
   --glass-fill: rgb(255 252 247 / 0.62);
   --glass-fill-strong: rgb(255 252 247 / 0.86);
   --glass-fill-inner: rgb(255 255 255 / 0.42);
   --glass-line: rgb(255 255 255 / 0.7);
-  --glass-hair: rgb(42 26 18 / 0.08);
   --glass-blur: blur(18px) saturate(150%);
   --glass-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.65),
@@ -3295,6 +2803,16 @@ input.staff-field::-webkit-calendar-picker-indicator {
 .late-text {
   color: var(--color-brick);
   font-weight: 700;
+}
+
+/* On the rosewood panel brick is too dim to read: the same sign, lightened towards lime.
+   A light panel set inside a dark one keeps the brick. */
+.glass-dark .late-text {
+  color: color-mix(in srgb, var(--color-brick) 45%, var(--color-lime));
+}
+
+.glass-dark :is(.glass, .glass-strong, .glass-pop) .late-text {
+  color: var(--color-brick);
 }
 
 /* Form controls on glass. */

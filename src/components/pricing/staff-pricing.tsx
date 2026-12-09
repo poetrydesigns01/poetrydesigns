@@ -187,9 +187,9 @@ function offRack(
   return out;
 }
 
-/** The client as the team calls them: Meera for both Iyer houses, else the first client's first name. */
+/** The client as the team calls them: the first client's first name, read from the project. */
 function clientFirst(p: ProjectView): string {
-  return p.id === "iyer" || p.id === "iyer-cottage" ? "Meera" : (p.clients[0] ?? "the client").split(" ")[0];
+  return (p.clients[0] ?? "the client").split(" ")[0];
 }
 
 // ---- Figures, from the form as typed or from the saved view ----
@@ -358,7 +358,7 @@ function Layout({ main, aside, schedule }: { main: ReactNode; aside: ReactNode; 
   return (
     <div className="grid items-start gap-5 @4xl:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="grid min-w-0 gap-5 @4xl:col-start-1">{main}</div>
-      <aside aria-label="Net cost" className="grid min-w-0 gap-4 @4xl:sticky @4xl:top-6 @4xl:col-start-2 @4xl:row-span-2 @4xl:row-start-1">
+      <aside aria-label="Proposed net cost" className="grid min-w-0 gap-4 @4xl:sticky @4xl:top-6 @4xl:col-start-2 @4xl:row-span-2 @4xl:row-start-1">
         {aside}
       </aside>
       <div className="min-w-0 @4xl:col-start-1">{schedule}</div>
@@ -367,18 +367,22 @@ function Layout({ main, aside, schedule }: { main: ReactNode; aside: ReactNode; 
 }
 
 /**
- * The final figure, the Net cost: with GST, before GST, and how far it moved. The contract value
- * stays as signed and is on the agreement above, so it is not repeated here.
+ * The proposed Net cost: before GST (the Net cost's own basis), with GST under it, and how far it
+ * moved. The contract value stays as signed and is on the agreement above, so it is not repeated
+ * here. Every figure says its basis.
  */
 function Totals({ figures }: { figures: Figures }) {
   return (
     <section aria-labelledby="rp-total" className="glass-dark grid gap-1 p-5">
       <h3 id="rp-total" className="lettering text-lime/75">
-        Net cost
+        Proposed net cost
       </h3>
-      <p className="figure text-32">{inr(figures.next.total)}</p>
+      <p className="flex flex-wrap items-baseline gap-x-2">
+        <span className="figure text-32">{inr(figures.next.amount)}</span>
+        <span className="text-15 text-lime/75">before GST</span>
+      </p>
       <p className="text-15 text-lime/80">
-        <span className="figure">{inr(figures.next.amount)}</span> + GST
+        <span className="figure">{inr(figures.next.total)}</span> with GST
       </p>
       <p className="mt-2 flex flex-wrap gap-1.5">
         <span className="glass-chip">

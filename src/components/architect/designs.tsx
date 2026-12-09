@@ -11,6 +11,8 @@ import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
 import { DrawingRegister } from "@/components/drawings/register";
+import { EmptyCard } from "@/components/shared/empty-card";
+import { emptyPlace } from "@/lib/empty-words";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import { REGISTER_PLAN_TASKS } from "@/lib/drawing-schedule";
 import type { Firm, ProjectView } from "@/lib/firm";
@@ -19,19 +21,20 @@ import type { DesignItemView, Tone } from "@/lib/portal";
 import type { PlanStageView, PlanTaskView, PlanView } from "@/lib/workflow-plan";
 import { useArchitect, type ArchitectView } from "./common";
 import { day, dayTime, Empty, IconChat, IconCheck, IconEye, IconHistory, IconUpload, Panel, rowBtn } from "./glass-ui";
-import { inWeek, lateWords, planChip, weekNowLabel, weeksLabel } from "./plan-bits";
+import { stageName } from "@/lib/words";
+import { inWeek, lateWords, planChip, planDates, weekNowLabel } from "./plan-bits";
 
 // The design track of one project, as Poetry's workflow lays it out: drafts and options,
 // approvals and the BOM, technical drawings, MEP, and the selections each milestone needs.
-// Each task shows its planned weeks, who has it and where it stands; a client item also
+// Each task shows its planned dates, who has it and where it stands; a client item also
 // shows its version, when the client viewed it and what they decided. The next draft or
 // option is uploaded in its row. A switch beside Tasks shows the project's Drawings, the
 // register by construction stage the architects issue to site.
 
 export const DESIGNS_HREF = "/staff/architect/designs";
 
-/** Columns from 1280 px: task, weeks, version, viewed, status, actions. */
-const COLS = "xl:grid xl:grid-cols-[minmax(0,1fr)_4.5rem_2.75rem_5.75rem_9.5rem_7.5rem]";
+/** Columns from 1280 px: task, dates, version, viewed, status, actions. */
+const COLS = "xl:grid xl:grid-cols-[minmax(0,1fr)_8rem_2.75rem_5.75rem_9.5rem_7.5rem]";
 
 /** The design and approval tasks of the workbook, less the drawing tasks the register stands for. */
 export function isDesignTrack(t: Pick<PlanTaskView, "track" | "templateId">): boolean {
@@ -68,7 +71,7 @@ function itemsOf(firm: Firm, id: ProjectId): Map<string, { item: DesignItemView;
  * else the first not uploaded in an open stage. Drafts and options go in order, so the
  * one before must be approved first.
  */
-export function nextUpload(firm: Firm, id: ProjectId): DesignItemView | null {
+function nextUpload(firm: Firm, id: ProjectId): DesignItemView | null {
   const stages = firm.designStages(id).filter((s) => !s.locked);
   const all = stages.flatMap((s) => s.items);
   const modify = all.find((i) => i.status === "modify");
@@ -261,14 +264,14 @@ function TaskRow({
       <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 xl:gap-x-3 ${COLS} xl:items-center`}>
         <div className="min-w-0 basis-full xl:basis-auto">
           <p className="truncate text-15 font-semibold text-ink">{item?.title ?? t.name}</p>
-          <p className="truncate text-13 text-ink-soft">{[item?.sheet, who].filter(Boolean).join(" · ") || "—"}</p>
+          <p className="truncate text-13 text-ink-soft">{[item?.sheet, who].filter(Boolean).join(" · ") || "–"}</p>
         </div>
-        <span className="figure text-13 text-ink">{weeksLabel(t.clock, t.fromWeek, t.toWeek)}</span>
-        <span className="figure text-15 text-ink">{item?.version ? `v${item.version}` : <span className="text-ink-soft">—</span>}</span>
+        <span className="figure text-13 text-ink">{planDates(t)}</span>
+        <span className="figure text-15 text-ink">{item?.version ? `v${item.version}` : <span className="text-ink-soft">–</span>}</span>
         {item ? (
           <span className={`inline-flex items-center gap-1.5 text-13 ${item.viewed ? "text-ink" : "text-ink-soft"}`}>
             <IconEye label={item.viewed ? "Viewed" : "Not viewed"} className={item.viewed ? "text-kota" : ""} />
-            {item.viewedAt ? day(item.viewedAt) : "—"}
+            {item.viewedAt ? day(item.viewedAt) : "–"}
           </span>
         ) : (
           <span className="hidden xl:block" />
@@ -420,14 +423,14 @@ function Track({ p, me, focus }: { p: ProjectView; me: ArchitectView; focus: str
       <section className="glass-strong grid gap-4 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end" aria-label="Design track">
         <div className="grid min-w-0 gap-1">
           <p className="lettering text-ink-soft">
-            {p.code} · {weekNowLabel(plan)}
+            {weekNowLabel(plan)}
           </p>
           {next ? (
             <>
               <p className="display text-22 text-ink">{next.title}</p>
               <p className="flex flex-wrap items-center gap-2 text-15 text-ink-soft">
                 <span>
-                  {[`v${(next.version ?? 0) + 1}`, next.milestone ? `Milestone ${next.milestone}` : next.stageLabel, next.neededBy ? `by ${day(next.neededBy)}` : null]
+                  {[`v${(next.version ?? 0) + 1}`, next.milestone ? stageName(next.milestone) : next.stageLabel, next.neededBy ? `by ${day(next.neededBy)}` : null]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
@@ -486,7 +489,7 @@ function Track({ p, me, focus }: { p: ProjectView; me: ArchitectView; focus: str
       <Panel title="Design track" aside={late > 0 ? <StatusChip tone="late">{`${late} late`}</StatusChip> : undefined}>
         <div aria-hidden="true" className={`lettering hidden gap-x-3 px-3 pb-1 text-ink-soft ${COLS}`}>
           <span>Task</span>
-          <span>Weeks</span>
+          <span>Dates</span>
           <span>Ver.</span>
           <span>Viewed</span>
           <span>Status</span>
@@ -506,7 +509,7 @@ function Track({ p, me, focus }: { p: ProjectView; me: ArchitectView; focus: str
                   onClick={() => toggleStage(s.id)}
                   className={`flex min-h-12 w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3 py-2 text-left hover:bg-white/45 ${COLS} xl:items-center`}
                 >
-                  {/* From 1280 px the summary stands on the task columns: weeks under Weeks, the
+                  {/* From 1280 px the summary stands on the task columns: dates under Dates, the
                       count across Ver. and Viewed, the chip under Status. */}
                   <span className="flex min-w-0 flex-[1_1_10rem] items-center gap-3">
                     <svg
@@ -528,7 +531,7 @@ function Track({ p, me, focus }: { p: ProjectView; me: ArchitectView; focus: str
                       {s.milestone !== null && <span className="block truncate text-13 text-ink-soft">{s.short}</span>}
                     </span>
                   </span>
-                  <span className="figure text-13 text-ink-soft">{weeksLabel(s.clock, s.fromWeek, s.toWeek)}</span>
+                  <span className="figure text-13 text-ink-soft">{planDates(s)}</span>
                   <span className="figure text-15 text-ink xl:col-span-2">
                     {sum.count}/{tasks.length}
                   </span>
@@ -652,9 +655,7 @@ export function ArchitectDesigns() {
         ) : current ? (
           <Track key={current.id} p={current} me={me} focus={focusItem} />
         ) : (
-          <section className="glass p-4">
-            <Empty>No design work here yet</Empty>
-          </section>
+          <EmptyCard {...emptyPlace(firm, DESIGNS_HREF)} />
         )}
       </div>
     </>

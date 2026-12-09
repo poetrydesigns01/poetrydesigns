@@ -5,12 +5,14 @@ import type { RequestStatus, StampView } from "@/lib/firm";
 import { TODAY } from "@/lib/demo-data";
 import { people } from "@/lib/firm-data";
 import { formatStampShort, formatTime } from "@/lib/format";
+import { requestStatusWords } from "@/lib/words";
 
-// Where a material request has got to: five notches down a chalk rule, Raised, Seen, PO
-// in part, PO uploaded, Delivered. The notches reached are filled, each with a small stamp
+// Where a material request has got to: five notches down a chalk rule, New, Seen, PO in
+// part, PO sent, Delivered (the glossary's words; the stamps underneath still match the
+// firm's own "PO uploaded" words). The notches reached are filled, each with a small stamp
 // of who did it and when. The notch it stands at now is written out in full.
 
-const STEPS = ["Raised", "Seen", "PO in part", "PO uploaded", "Delivered"] as const;
+const STEPS = ["New", "Seen", "PO in part", "PO sent", "Delivered"] as const;
 const AT: Record<RequestStatus, number> = { New: 0, Seen: 1, "PO in part": 2, "PO uploaded": 3, Delivered: 4 };
 
 function firstName(id: string): string {
@@ -20,7 +22,8 @@ function firstName(id: string): string {
 /** "Seen, Prakash, 9:12 am"; a stamp from another day also gives its date. */
 function tiny(stamp: StampView, today: string): string {
   const when = stamp.at.slice(0, 10) === today ? formatTime(stamp.at) : formatStampShort(stamp.at);
-  return `${stamp.words}, ${firstName(stamp.by)}, ${when}`;
+  const words = stamp.words === "PO uploaded in part" ? "PO in part" : requestStatusWords(stamp.words);
+  return `${words}, ${firstName(stamp.by)}, ${when}`;
 }
 
 /** Which stamp belongs to each notch. Stamps come newest first. */
@@ -60,7 +63,7 @@ export function RequestLadder({
   const passed = (i: number) => i === 2 && at >= 3 && !byStep[2];
 
   return (
-    <ol className="grid" aria-label={`Material request: ${status === "New" ? "raised" : status}${late ? ", late for site" : ""}.`}>
+    <ol className="grid" aria-label={`Material request: ${requestStatusWords(status)}${late ? ", late for site" : ""}.`}>
       {STEPS.map((step, i) => {
         const reached = i <= at;
         const current = i === at;

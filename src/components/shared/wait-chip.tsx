@@ -12,7 +12,7 @@ const TIER_CLASS: Record<WaitTier, string> = {
   urgent: "chip-late",
 };
 
-export function waitWords(waitedDays: number, tier: WaitTier): string {
+function waitWords(waitedDays: number, tier: WaitTier): string {
   const days = waitedDays === 0 ? "Today" : `${waitedDays} d`;
   return tier === "urgent" ? `Urgent · ${waitedDays} d` : days;
 }

@@ -17,7 +17,7 @@ import type { Tone } from "@/lib/portal";
 // value is only ever the signed one.
 
 /** Meera's houses: each is its own project, but a revised pricing on either waits for her. */
-export const CLIENT_PRICING_PROJECTS: ProjectId[] = ["iyer", "iyer-cottage"];
+const CLIENT_PRICING_PROJECTS: ProjectId[] = ["iyer", "iyer-cottage"];
 
 /** The client's revised pricing to show, the one waiting on her first; drafts stay with staff. */
 export function clientPricingOf(views: RevisedPricingView[]): RevisedPricingView[] {
@@ -36,12 +36,12 @@ export function stateTone(view: RevisedPricingView): Tone {
 }
 
 /** "S" for the sign-up, else the instalment's number. */
-export function rowTag(n: number): string {
+function rowTag(n: number): string {
   return n === 0 ? "S" : String(n);
 }
 
 /** One add-on or the area as a row: name, how it is worked out, the amount before GST. */
-export function PriceRow({ name, sub, amount, note }: { name: ReactNode; sub?: ReactNode; amount: number; note?: ReactNode }) {
+function PriceRow({ name, sub, amount, note }: { name: ReactNode; sub?: ReactNode; amount: number; note?: ReactNode }) {
   return (
     <li className="glass-row flex items-center justify-between gap-4 px-3 py-2.5">
       <span className="grid min-w-0">

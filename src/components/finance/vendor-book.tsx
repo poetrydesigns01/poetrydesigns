@@ -9,6 +9,8 @@ import { Field } from "@/components/register/field";
 import { usePause } from "@/components/register/recording-pause";
 import { Count, GlassTable, Icon, Panel } from "@/components/admin/glass-kit";
 import { StaffBoard } from "@/components/register/staff-board";
+import { EmptyCard } from "@/components/shared/empty-card";
+import { emptyPlace } from "@/lib/empty-words";
 import { StatusChip } from "@/components/register/status-chip";
 import { Segmented } from "@/components/site/site-kit";
 import { TODAY } from "@/lib/demo-data";
@@ -172,7 +174,11 @@ export function VendorBook() {
 
   return (
     <>
-      <StaffBoard place="Vendors" headline={`${live.length} vendors`} chip={false} />
+      <StaffBoard
+        place="Vendors"
+        headline={live.length === 0 ? "No vendors yet" : `${live.length} ${live.length === 1 ? "vendor" : "vendors"}`}
+        chip={false}
+      />
 
       <div ref={anchorRef} tabIndex={-1} className="mt-6 grid gap-5 outline-none">
         <div className="grid items-start gap-3 sm:flex sm:justify-between">
@@ -203,6 +209,9 @@ export function VendorBook() {
           />
         )}
 
+        {live.length === 0 ? (
+          <EmptyCard {...emptyPlace(firm, "/staff/finance/vendors")} />
+        ) : (
         <Panel title={item ? item.name : "Every vendor"} aside={<Count n={rows.length} />} strong>
           <GlassTable<Vendor>
             caption="Vendors"
@@ -280,6 +289,7 @@ export function VendorBook() {
             ]}
           />
         </Panel>
+        )}
       </div>
     </>
   );

@@ -11,12 +11,15 @@ import { useScope } from "@/components/register/project-switch";
 import { useOnHidden, usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
+import { EmptyCard } from "@/components/shared/empty-card";
 import { WaitChip } from "@/components/shared/wait-chip";
 import { DESK_HREF, tierOf, waitedDaysOf } from "@/lib/desk";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import type { ClientRequestView } from "@/lib/fees";
-import type { PersonId } from "@/lib/firm-data";
+import { emptyPlace } from "@/lib/empty-words";
+import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { hours, inr } from "@/lib/format";
+import { projectTitle } from "@/lib/project-label";
 import { Segmented } from "./bd-ui";
 import { useMe } from "./prospect-bits";
 
@@ -59,7 +62,7 @@ function SettleForm({ r, onDone }: { r: ClientRequestView; onDone: () => void })
           label="Fee"
           showLabel
           options={[
-            { id: "charge", label: r.fee ? `Charge ${inr(r.fee.total)}` : "Charge" },
+            { id: "charge", label: r.fee ? `Charge ${inr(r.fee.total)} with GST` : "Charge" },
             { id: "waive", label: "Waive" },
           ]}
           value={waive}
@@ -107,10 +110,20 @@ export function Escalations() {
     .filter((r) => r.escalation && !r.escalation.open)
     .sort((a, b) => (b.escalation?.settledAt ?? "").localeCompare(a.escalation?.settledAt ?? ""));
   const name = (id: PersonId) => firm.person(id)?.first ?? id;
+  // Business development reads a project by its code (4 Dec), as its cards are headed.
+  const projectCode = (id: ProjectId) => {
+    const p = firm.project(id);
+    return p ? projectTitle(p, "bd") : id;
+  };
 
   return (
     <>
       <StaffBoard place="Escalations" headline={open.length === 0 ? "No escalations" : `${open.length} to settle`} />
+      {open.length === 0 && settled.length === 0 ? (
+        <div className="mt-6 grid gap-4 lg:mt-8">
+          <EmptyCard {...emptyPlace(firm, DESK_HREF.escalations)} />
+        </div>
+      ) : (
       <div className="mt-6 grid gap-4 lg:mt-8">
         <Panel title="To settle" aside={open.length > 0 ? <StatusChip tone="late">{open.length}</StatusChip> : undefined}>
           {open.length === 0 ? (
@@ -131,14 +144,14 @@ export function Escalations() {
                   <li
                     key={r.id}
                     id={r.id}
-                    className={`glass-row scroll-mt-28 px-3 py-2.5 ${tier === "urgent" ? "shadow-[inset_3px_0_0_var(--color-brick)]" : ""}`}
+                    className="glass-row scroll-mt-28 px-3 py-2.5"
                   >
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                       <div className="grid min-w-0 flex-[1_1_14rem] gap-0.5">
                         <p className="truncate text-15 font-semibold text-ink">{r.title}</p>
                         <p className="truncate text-13 text-ink-soft">
-                          <Link href={DESK_HREF.project(r.projectId)} className="link">
-                            {project?.name ?? r.projectId}
+                          <Link href={DESK_HREF.project(r.projectId)} className="link inline-flex min-h-11 items-center">
+                            {project ? projectTitle(project, "bd") : r.projectId}
                           </Link>{" "}
                           · {r.askedBy}
                           {r.type === "hours" && r.hours ? ` · ${hours(r.hours)}` : ""}
@@ -147,7 +160,11 @@ export function Escalations() {
                           {name(esc.by)}: {esc.reason}
                         </p>
                       </div>
-                      {r.fee && <span className="figure text-15 text-ink">{inr(r.fee.total)}</span>}
+                      {r.fee && (
+                        <span className="figure text-15 text-ink">
+                          {inr(r.fee.total)} <span className="text-13 text-ink-soft">with GST</span>
+                        </span>
+                      )}
                       <WaitChip waitedDays={days} tier={tier} />
                       <button type="button" className={rowBtn} aria-expanded={isOpen} onClick={() => setOpenId(isOpen ? null : r.id)}>
                         {isOpen ? "Close" : "Settle"}
@@ -171,7 +188,7 @@ export function Escalations() {
                   <div className="grid min-w-0 gap-0.5">
                     <p className="truncate text-15 text-ink">{r.title}</p>
                     <p className="truncate text-13 text-ink-soft">
-                      {firm.project(r.projectId)?.name ?? r.projectId} · {r.escalation?.note}
+                      {projectCode(r.projectId)} · {r.escalation?.note}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center justify-end gap-2">
@@ -184,6 +201,7 @@ export function Escalations() {
           )}
         </Panel>
       </div>
+      )}
     </>
   );
 }

@@ -6,11 +6,13 @@
 import { office, type Contact } from "@/lib/demo-data";
 import { useFirm } from "@/lib/demo-store";
 import type { PersonId } from "@/lib/firm-data";
+import { buildingContact, POST_TITLES } from "@/lib/posts";
 import { PROJECT } from "./data";
 import { PhoneIcon } from "./icons";
 
 // Who to call, in the order to call them: the BD person who holds the client (the same person
-// their feedback counts for and escalations go to), the Project Head, then the office.
+// their feedback counts for and escalations go to), the Project Head, the Project Manager while
+// the house is being built (read from the post, so whoever holds it), then the office.
 
 function initials(name: string): string {
   const words = name.split(" ").filter((w) => /^[A-Z]/.test(w));
@@ -24,6 +26,7 @@ function tel(phone: string) {
 export function TeamCard() {
   const firm = useFirm();
   const head = firm.project(PROJECT)?.team.head;
+  const pm = buildingContact(firm, PROJECT);
   const person = (id: PersonId | undefined, level: string, role: string): Contact[] => {
     const p = id ? firm.person(id) : undefined;
     return p ? [{ level, name: p.name, role, phone: p.phone }] : [];
@@ -31,6 +34,7 @@ export function TeamCard() {
   const contacts: Contact[] = [
     ...person(firm.advisorOf(PROJECT), "Your point of contact", "Client relations"),
     ...person(head, "If that does not settle it", "Project Head"),
+    ...(pm && pm.phone && pm.personId !== head ? [{ level: "On site", name: pm.name, role: POST_TITLES.projectManager, phone: pm.phone }] : []),
     office,
   ];
 

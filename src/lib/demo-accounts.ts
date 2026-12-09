@@ -2,8 +2,10 @@
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
 import type { PersonId } from "./firm-data";
+import { CLIENT_HOME, HOME_HREF } from "./staff-routes";
 
-// Demo-only accounts: who can sign in, and the screen each one opens. The browser gets this
+// Demo-only accounts: who can sign in, and the screen each one opens (the staff their Projects
+// page, the client her house: staff-routes.ts). The browser gets this
 // list so the sign-in card can recognise an ID as it is typed. It holds no passwords: those
 // are checked on the server (app/api/sign-in), against salted keys the browser never sees.
 // The session itself stays a flag in the tab, so this is still not real security.
@@ -15,7 +17,7 @@ export type DemoAccount = {
   name: string;
   role: "client" | "bd" | "architect" | "site" | "finance" | "admin";
   title: string;
-  /** The screen signing in opens. */
+  /** The screen signing in opens: the role's Projects page (HOME_HREF), or the client's house. */
   home: string;
 };
 
@@ -26,7 +28,7 @@ export const ACCOUNTS: DemoAccount[] = [
     name: "Meera Iyer",
     role: "client",
     title: "Homeowner",
-    home: "/client",
+    home: CLIENT_HOME,
   },
   {
     id: "rohan.menon",
@@ -34,7 +36,7 @@ export const ACCOUNTS: DemoAccount[] = [
     name: "Rohan Menon",
     role: "bd",
     title: "Business Head",
-    home: "/staff/bd",
+    home: HOME_HREF.bd,
   },
   {
     id: "kavya.reddy",
@@ -42,7 +44,7 @@ export const ACCOUNTS: DemoAccount[] = [
     name: "Kavya Reddy",
     role: "bd",
     title: "Business executive",
-    home: "/staff/bd",
+    home: HOME_HREF.bd,
   },
   {
     id: "vikram.desai",
@@ -50,7 +52,7 @@ export const ACCOUNTS: DemoAccount[] = [
     name: "Vikram Desai",
     role: "architect",
     title: "Senior architect, Project Head",
-    home: "/staff/architect",
+    home: HOME_HREF.architect,
   },
   {
     id: "ananya.rao",
@@ -58,23 +60,23 @@ export const ACCOUNTS: DemoAccount[] = [
     name: "Ananya Rao",
     role: "architect",
     title: "Junior architect",
-    home: "/staff/architect",
+    home: HOME_HREF.architect,
   },
   {
     id: "suresh.gowda",
     person: "suresh",
     name: "Suresh Gowda",
     role: "site",
-    title: "Site engineer",
-    home: "/staff/site",
+    title: "Project Manager",
+    home: HOME_HREF.site,
   },
   {
     id: "manjunath.k",
     person: "manjunath",
     name: "Manjunath K",
     role: "site",
-    title: "Junior site engineer",
-    home: "/staff/site",
+    title: "Site engineer",
+    home: HOME_HREF.site,
   },
   {
     id: "prakash.hegde",
@@ -82,7 +84,7 @@ export const ACCOUNTS: DemoAccount[] = [
     name: "Prakash Hegde",
     role: "finance",
     title: "Procurement lead",
-    home: "/staff/finance",
+    home: HOME_HREF.finance,
   },
   {
     id: "divya.shenoy",
@@ -90,7 +92,7 @@ export const ACCOUNTS: DemoAccount[] = [
     name: "Divya Shenoy",
     role: "finance",
     title: "Accountant",
-    home: "/staff/finance",
+    home: HOME_HREF.finance,
   },
   {
     id: "shalini.murthy",
@@ -98,7 +100,7 @@ export const ACCOUNTS: DemoAccount[] = [
     name: "Shalini Murthy",
     role: "admin",
     title: "Operations head and admin",
-    home: "/staff/admin",
+    home: HOME_HREF.admin,
   },
 ];
 

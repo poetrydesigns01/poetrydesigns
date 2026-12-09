@@ -5,7 +5,6 @@ import { changes, TODAY, withGst } from "./demo-data";
 import type { DemoState } from "./demo-store";
 import {
   BUSINESS_HEAD,
-  DIVYA_ACCESS_AT,
   EARLIER_BILLS,
   LOW_HOURS,
   designSummaries,
@@ -25,6 +24,9 @@ import {
   templates as seedTemplates,
   vendors as seedVendors,
   WEEK,
+  mayActOnSite,
+  PROCUREMENT_LEAD,
+  STAFF_ROLE_WORDS,
   type CatalogueEdit,
   type CatalogueItem,
   type CatalogueUnit,
@@ -60,7 +62,6 @@ import {
   dueWords,
   formatShortDate,
   formatStampShort,
-  formatTime,
   inr,
   inrSigned,
   listWords,
@@ -100,13 +101,17 @@ import {
 } from "./workflow-plan";
 import { fallsInMilestone, instalmentOf, milestoneStage, WORKFLOW_TEMPLATE, type WorkflowTemplate } from "./workflow-template";
 import { deriveDesk, type DeskApi } from "./desk";
+import { applyDelegation, deriveHierarchy, type HierarchyApi } from "./hierarchy";
+import { deriveHome, type HomeApi } from "./projects-home";
 import { PROJECT_HREF } from "./project-routes";
 import { deriveClientRequests, deskEvents, hoursBoughtInTab } from "./fees";
 import { deriveProspects, draftStep1Of } from "./prospects";
 import { contractValue as contractOf, perimeterFromArea, type Priced } from "./estimate";
-import { derivePricing, PRICING_HREF, type PricingApi } from "./pricing";
+import { derivePricing, type PricingApi } from "./pricing";
 import { deriveRateApprovals, draftRateApproval, type RateApi, type RateApprovalView } from "./rate-approval";
 import { deriveDrawings, type DrawingsApi } from "./drawings";
+import { deriveSite, progressEntries, reportedPercent, type SiteApi } from "./site-stages";
+import { instalmentName, requestStatusWords, stageName } from "./words";
 import { REGISTER_PLAN_TASKS } from "./drawing-schedule";
 import { PROJECT_SPECS } from "./pricing-data";
 import { SPEC_FOR_CATEGORY, type SpecId } from "./spec-sheets";
@@ -121,11 +126,11 @@ export type { EstimateInput, EstimateResult, EstimateRow } from "./estimate";
 
 const TODAY_ISO = TODAY;
 /** Days after approval before a letter waiting for the bank counts as overdue. Sample threshold. */
-export const OVERDUE_AFTER_DAYS = 21;
+const OVERDUE_AFTER_DAYS = 21;
 /** Days a client approval may wait before the admin is told. */
-export const CLIENT_WAIT_DAYS = 7;
+const CLIENT_WAIT_DAYS = 7;
 /** Days a request may go unseen before the admin is told. */
-export const UNSEEN_DAYS = 2;
+const UNSEEN_DAYS = 2;
 
 // ---- Types ----
 
@@ -137,11 +142,11 @@ export type StripCell = {
   split?: "a" | "b";
   /** A split of this milestone is waiting for the client. */
   pendingSplit?: boolean;
-  /** "Milestone 3, raised, with Meera". */
+  /** "Instalment 3, raised, with Meera". */
   words: string;
 };
 
-export type MilestoneView = Omit<MilestoneSeed, "state"> & {
+type MilestoneView = Omit<MilestoneSeed, "state"> & {
   state: MilestoneState;
   /** With GST. */
   total: number;
@@ -207,7 +212,7 @@ export type ProjectView = Omit<ProjectSeed, "milestones" | "plan"> & {
   margin: number | null;
   marginPercent: number | null;
   cash: number;
-  /** "Milestone 3, ₹10,27,780, with Meera". */
+  /** "Instalment 3, ₹10,27,780, with Meera", or "Stage 4, first floor block work, under way". */
   next: { n: number; words: string; amount?: number } | null;
   daysAtStage: number;
   /** The client as a turn word: "Meera" or "client". */
@@ -227,13 +232,11 @@ export type StampView = {
     to: PersonId[];
     /** Recipients who are not people in the portal, such as other projects' clients. */
     others?: string[];
-    href: string;
-    rowId: string;
   };
 };
 
-export type TurnItem = {
-  /** Stable: "mr:MR-2026-0139", "pay:nair:6", "task:t3". */
+type TurnItem = {
+  /** Stable: "mr:MR-2026-0141", "pay:bhat:6", "task:t3". */
   id: string;
   projectId?: ProjectId;
   title: string;
@@ -272,6 +275,14 @@ export type RequestStatus = "New" | "Seen" | "PO in part" | "PO uploaded" | "Del
 
 export type RequestView = RequestSeed & {
   projectName: string;
+  /** The project's code ("CFS_504_MI"), the tag procurement and accounts read; "" until the project has one. */
+  projectCode: string;
+  /** Who raised it, in full: "Ravi Kumar". */
+  raisedByName: string;
+  /** The stage it is for (the same number as `n`): "Stage 4". */
+  stageName: string;
+  /** The stage's work: "First floor block work". */
+  stageWork: string;
   /** Saved with no signal and not yet sent. */
   queued: boolean;
   sentAt: string;
@@ -291,7 +302,7 @@ export type RequestView = RequestSeed & {
   lineWords: string[];
 };
 
-export type LetterView = {
+type LetterView = {
   letterNo: string;
   /** "0034". */
   short: string;
@@ -320,7 +331,7 @@ export type LetterView = {
 };
 
 /** Who struck a line out of the record, when, and why. */
-export type DeletedMark = { at: string; by: PersonId; reason: string };
+type DeletedMark = { at: string; by: PersonId; reason: string };
 
 /**
  * A catalogue material as it stands after the admin's changes, struck ones kept: `subs`
@@ -382,7 +393,7 @@ export type TaskView = TaskSeed & {
   statusWords: string;
 };
 
-export type CreditView = {
+type CreditView = {
   projectId: ProjectId;
   before: Pool;
   during: Pool;
@@ -393,7 +404,7 @@ export type CreditView = {
   added: CreditAddition[];
 };
 
-export type CreditRequestView = {
+type CreditRequestView = {
   id: string;
   projectId: ProjectId;
   by: string;
@@ -425,7 +436,7 @@ export type DraftView = Draft & {
   rateApproval: RateApprovalView | null;
 };
 
-export type ProjectSchedule = ScheduleChange & { projectId: ProjectId };
+type ProjectSchedule = ScheduleChange & { projectId: ProjectId };
 
 export type DesignView = {
   projectId: ProjectId;
@@ -466,12 +477,8 @@ export type FirmCore = {
   templates: Template[];
   /** "Your turn", ordered: overdue first, then by days waited, longest first. */
   turns: (person: PersonId, scope: ProjectId | "all") => TurnItem[];
-  /** "Waiting on others". */
-  waitingOn: (person: PersonId, scope: ProjectId | "all") => TurnItem[];
-  /** Admin "Needs you". */
+  /** Admin "Waiting on you". */
   exceptions: TurnItem[];
-  /** Projects onboarded in a month, "2026-11". */
-  onboardedIn: (month: string) => ProjectView[];
   // Also worked out here, so no screen counts for itself.
   receipts: Receipt[];
   designs: DesignView[];
@@ -517,10 +524,18 @@ export type FirmCore = {
   planTasksFor: (person: PersonId) => PlanView["tasks"];
 } & PricingApi &
   RateApi &
-  DrawingsApi;
+  DrawingsApi &
+  SiteApi &
+  HierarchyApi<ProjectView>;
 
-/** Everything the staff screens read: the registers, and the BD and architect refinement from desk.ts. */
-export type Firm = FirmCore & DeskApi;
+/** The registers with the BD and architect refinement from desk.ts laid over them. */
+type FirmBase = FirmCore & DeskApi;
+
+/**
+ * Everything the staff screens read: the registers, the BD and architect refinement from
+ * desk.ts, and the Projects page's cards (projects-home.ts), which count each person's Today rows.
+ */
+export type Firm = FirmBase & HomeApi;
 
 // ---- Small helpers ----
 
@@ -554,27 +569,9 @@ export function ageWords(days: number): string {
   return days <= 0 ? "Today" : dayCount(days);
 }
 
-/** The full stamp: "PO uploaded. 11 Nov, 10:05 am. Prakash Hegde". */
-export function stampLine(stamp: StampView, people: Person[] = seedPeople): string {
-  const name = people.find((p) => p.id === stamp.by)?.name ?? stamp.by;
-  return `${stamp.words}. ${formatStampShort(stamp.at)}. ${name}`;
-}
-
-/** The carbon line without its link: "Copy to Suresh Gowda, emailed 10:05 am." */
-export function carbonLine(stamp: StampView, people: Person[] = seedPeople): string | null {
-  if (!stamp.carbon) return null;
-  const names = [
-    ...stamp.carbon.to.map((id) => people.find((p) => p.id === id)?.name ?? id),
-    ...(stamp.carbon.others ?? []),
-  ];
-  if (names.length === 0) return null;
-  const when = formatTime(stamp.at) || formatShortDate(datePart(stamp.at));
-  return `${names.length === 1 ? "Copy" : "Copies"} to ${listWords(names)}, emailed ${when}.`;
-}
-
 type Ev<K extends FirmEvent["kind"]> = Extract<FirmEvent, { kind: K }>;
 
-// Which page a person reads a kind of row on, for "See it as".
+// Which page a person reads a kind of row on.
 function pageFor(person: PersonId, people: Person[], topic: "requests" | "money" | "costs" | "tasks" | "home"): string {
   const role = people.find((p) => p.id === person)?.role;
   if (role === "client") return topic === "money" ? "/client/payments" : "/client";
@@ -595,7 +592,7 @@ function catalogueName(id: string, catalogue: CatalogueItem[]): string {
 }
 
 /** "Cement, OPC 53 grade, 50 bags". */
-export function lineWords(line: RequestLine, catalogue: CatalogueItem[] = firmCatalogue): string {
+function lineWords(line: RequestLine, catalogue: CatalogueItem[] = firmCatalogue): string {
   return `${catalogueName(line.material, catalogue)}, ${line.sub}, ${line.qty.toLocaleString("en-IN")} ${line.unit}`;
 }
 
@@ -612,18 +609,17 @@ function nextNumber(prefix: string, numbers: string[], width: number): string {
 // `template`, `patch.role`). Events recorded before they did are read from the sentences,
 // whose words are fixed (see components/admin/admin-data.ts).
 
-const ROLE_WORDS: Record<StaffRole, string> = {
-  bd: "Business development",
-  architect: "Architects",
-  site: "Site engineers",
-  finance: "Procurement and finance",
-  admin: "Admin",
-};
+const ROLE_WORDS: Record<StaffRole, string> = STAFF_ROLE_WORDS;
+
+/** What the site team was called in sentences recorded before the role became the Project Manager's. */
+const EARLIER_ROLE_WORDS: Partial<Record<StaffRole, string[]>> = { site: ["Site engineers", "Site team"] };
 
 /** "Moved Ananya Rao from Architects to Site engineers." gives "site". */
 function roleMovedTo(change: string): StaffRole | undefined {
   if (!change.startsWith("Moved ")) return undefined;
-  return (Object.keys(ROLE_WORDS) as StaffRole[]).find((role) => change.endsWith(` to ${ROLE_WORDS[role]}.`));
+  return (Object.keys(ROLE_WORDS) as StaffRole[]).find((role) =>
+    [ROLE_WORDS[role], ...(EARLIER_ROLE_WORDS[role] ?? [])].some((words) => change.endsWith(` to ${words}.`)),
+  );
 }
 
 const UNIT_WORDS: CatalogueUnit[] = ["bags", "kg", "cu ft", "nos", "sq ft", "lengths"];
@@ -662,7 +658,7 @@ function catalogueTargetOf(what: string, itemNamed: (name: string) => CatalogueI
   return undefined;
 }
 
-/** "Changed the Farmhouse template: rate from ₹2,400 to ₹2,500 per sq ft; milestone 3 from 15% to 14%." */
+/** "Changed the Farmhouse template: rate from ₹2,400 to ₹2,500 per sq ft; instalment 3 from 15% to 14%." (Older lines say "milestone".) */
 function applyTemplateWords(t: Template, change: string): void {
   const colon = change.indexOf(": ");
   if (colon < 0) return;
@@ -672,13 +668,13 @@ function applyTemplateWords(t: Template, change: string): void {
     let m: RegExpExecArray | null;
     const row = (n: string) => t.milestones.find((x) => x.n === Number(n));
     if ((m = /^rate from (₹[\d,]+) to (₹[\d,]+) per sq ft$/.exec(part))) t.ratePerSqFt = rupees(m[2]);
-    else if ((m = /^milestone (\d+) from (\d+)% to (\d+)%$/.exec(part))) {
+    else if ((m = /^(?:milestone|instalment) (\d+) from (\d+)% to (\d+)%$/.exec(part))) {
       const r = row(m[1]);
       if (r) r.percent = Number(m[3]);
-    } else if ((m = /^milestone (\d+) named '(.*)'$/.exec(part))) {
+    } else if ((m = /^(?:milestone|instalment) (\d+) named '(.*)'$/.exec(part))) {
       const r = row(m[1]);
       if (r) r.name = m[2];
-    } else if ((m = /^milestone (\d+) covers '(.*)'$/.exec(part))) {
+    } else if ((m = /^(?:milestone|instalment) (\d+) covers '(.*)'$/.exec(part))) {
       const r = row(m[1]);
       if (r) r.covers = m[2];
     }
@@ -859,19 +855,23 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         ].map((row) => ({ ...row, amount: Math.round((value * row.percent) / 100), state: "to-come" as const }));
       }
     }
-    for (const e of of("head.changed")) if (e.projectId === p.id) p.team.head = e.to;
-    for (const e of of("member.added")) {
-      if (!e.sites.includes(p.id)) continue;
-      const list =
-        e.team === "Studio" ? p.team.architects : e.team === "Site" ? p.team.engineers : p.team.procurement;
-      if (!list.includes(e.personId)) list.push(e.personId);
-    }
-    // Architects the Project Head assigned (or who accepted an invitation) and removed.
+    // The team as it stands, every change in the order it was made: the admin's (a new Project
+    // Head, a member added), the Project Head's architects (assigned, or an invitation accepted,
+    // and removed), and a project handed down a line by its head (hierarchy.ts).
     for (const e of events) {
-      if (e.kind === "project.architect-assigned" && e.projectId === p.id && !p.team.architects.includes(e.personId))
-        p.team.architects.push(e.personId);
-      else if (e.kind === "project.architect-removed" && e.projectId === p.id)
-        p.team.architects = p.team.architects.filter((id) => id !== e.personId);
+      if (e.kind === "head.changed") {
+        if (e.projectId === p.id) p.team.head = e.to;
+      } else if (e.kind === "member.added") {
+        if (!e.sites.includes(p.id)) continue;
+        const list = e.team === "Studio" ? p.team.architects : e.team === "Site" ? p.team.engineers : p.team.procurement;
+        if (!list.includes(e.personId)) list.push(e.personId);
+      } else if (e.kind === "project.architect-assigned") {
+        if (e.projectId === p.id && !p.team.architects.includes(e.personId)) p.team.architects.push(e.personId);
+      } else if (e.kind === "project.architect-removed") {
+        if (e.projectId === p.id) p.team.architects = p.team.architects.filter((id) => id !== e.personId);
+      } else if (e.kind === "project.delegated") {
+        if (e.projectId === p.id) applyDelegation(p.team, e);
+      }
     }
     for (const e of of("milestone.revised")) {
       if (e.projectId !== p.id) continue;
@@ -908,7 +908,11 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
   const seedOf = (id: ProjectId) => seeds.find((p) => p.id === id);
   const projectName = (id: ProjectId) => seedOf(id)?.name ?? id;
   const clientWord = (id: ProjectId) => (id === "iyer" || id === "iyer-cottage" ? "Meera" : "client");
-  const procurementFor = (id: ProjectId): PersonId[] => (id === "nair" ? ["imran"] : ["prakash"]);
+  // Who buys for a project: the procurement person the lead put on it, else the lead himself.
+  const procurementFor = (id: ProjectId): PersonId[] => {
+    const team = (seedOf(id)?.team.procurement ?? []).filter((x) => people.find((p) => p.id === x)?.active !== false);
+    return [team.find((x) => x !== PROCUREMENT_LEAD) ?? team[0] ?? PROCUREMENT_LEAD];
+  };
 
   // The catalogue as the admin left it. A deleted line drops out of every choice but still
   // names the old requests that used it.
@@ -967,6 +971,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       queued: !!e.queued,
       sentAt: e.queued ? "" : e.at,
       taskId: e.taskId,
+      fromStage: e.fromStage,
     })),
   ];
   for (const e of events) {
@@ -1108,6 +1113,10 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     return {
       ...r,
       projectName: projectName(r.projectId),
+      projectCode: seedOf(r.projectId)?.code ?? "",
+      raisedByName: people.find((x) => x.id === r.by)?.name ?? r.by,
+      stageName: `Stage ${r.n}`,
+      stageWork: milestoneStage(r.n)?.short ?? "",
       status,
       late: !r.deliveredAt && daysBetween(r.neededBy, TODAY_ISO) > 0,
       // Only the architect recommends changes; a site line never asks for a cost revision.
@@ -1194,6 +1203,8 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     });
   };
   const planViews = new Map<ProjectId, PlanView>();
+  // The weekly site uploads: a stage's newest one gives its percent.
+  const weeklyEntries = progressEntries(events);
 
   const projectViews: ProjectView[] = seeds.map((p) => {
     const amountOf = (n: number) =>
@@ -1203,7 +1214,8 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     const split = p.milestones.length > 0 ? scheduleChangeOf(p.id, events, amountOf) : null;
     if (split) scheduleChanges.push({ ...split, projectId: p.id });
 
-    // The plan as it stands: instalments received, stages the site marked done, task updates and the client's design decisions.
+    // The plan as it stands: instalments received, stages the site marked done, task updates, the
+    // site's weekly figure for a stage and the client's design decisions.
     const rawPlan = planOf(p);
     const paidOn = (n: number): string | null => {
       const seed = p.milestones.find((m) => m.n === n);
@@ -1221,6 +1233,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
             const done = of("stage.done").find((e) => e.projectId === p.id && e.n === n);
             return done ? datePart(done.at) : null;
           },
+          stagePercent: (n) => reportedPercent(weeklyEntries, p.id, n),
           taskUpdate: (taskId) => {
             const update = [...of("site-task.progress")].reverse().find((e) => e.taskId === taskId);
             return update ? { percent: update.percent, at: update.at } : null;
@@ -1423,7 +1436,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
               : "In design"
             : p.phase === "handed-over"
               ? "Handed over"
-              : `Building, milestone ${currentMilestone ?? milestones.filter((m) => builtStates.includes(m.state)).length}`;
+              : `Building, stage ${currentMilestone ?? milestones.filter((m) => builtStates.includes(m.state)).length}`;
     const daysAtStage = daysSince(
       p.phase === "building" ? (underWay?.startedOn ?? underWay?.workStart ?? p.signedOn ?? TODAY_ISO) : (p.invitedAt ?? p.onboardedOn ?? TODAY_ISO),
     );
@@ -1448,7 +1461,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     } else if (underWay) {
       next = {
         n: underWay.n,
-        words: `Milestone ${underWay.n}, ${lowerFirst(milestoneStage(underWay.n)?.short ?? underWay.name)}, ${
+        words: `${stageName(underWay.n)}, ${lowerFirst(milestoneStage(underWay.n)?.short ?? underWay.name)}, ${
           underWay.work === "held" ? "waiting for its instalment" : "under way"
         }`,
       };
@@ -1676,8 +1689,9 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
   // Hours asked for are client requests now (fees.ts), routed to the Project Head; listed here
   // for the older hours screens, `open` until the head decides and the fee is settled.
   const hourRequests = deriveClientRequests(deskEvents(events), (id) => {
-    const seed = seedProjects.find((x) => x.id === id);
-    const head = of("head.changed").filter((e) => e.projectId === id).pop()?.to ?? seed?.team.head;
+    // The Project Head as the team stands now (the admin's change or the Head Architect's hand-down).
+    const seed = seedOf(id) ?? seedProjects.find((x) => x.id === id);
+    const head = seed?.team.head;
     return head ? { head, client: seed?.clients[0] ?? "Client" } : undefined;
   }).filter((r) => r.type === "hours");
   const legacyRequests = [
@@ -1768,7 +1782,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         words: "Sent",
         at: r.at,
         by: r.by,
-        carbon: { to: procurement, href: pageFor(procurement[0], people, "requests"), rowId: key },
+        carbon: { to: procurement },
       });
     const sent = of("request.sent").find((e) => e.no === r.no);
     if (sent)
@@ -1776,7 +1790,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         words: "Sent",
         at: sent.at,
         by: sent.by,
-        carbon: { to: procurement, href: pageFor(procurement[0], people, "requests"), rowId: key },
+        carbon: { to: procurement },
       });
     if (r.seenAt && r.seenBy) stamp(key, { words: "Seen", at: r.seenAt, by: r.seenBy });
     // A PO after which some line is still short is a PO in part; the one that completes
@@ -1789,7 +1803,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         words: complete ? "PO uploaded" : "PO uploaded in part",
         at: po.at,
         by: po.by,
-        carbon: { to: [r.by], href: pageFor(r.by, people, "requests"), rowId: key },
+        carbon: { to: [r.by] },
       });
     }
     if (r.deliveredAt && r.deliveredBy) stamp(key, { words: "Delivered", at: r.deliveredAt, by: r.deliveredBy });
@@ -1803,7 +1817,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
           words: "Stage done",
           at: m.doneOn,
           by: m.doneBy,
-          carbon: { to: [p.team.head], href: pageFor(p.team.head, people, "home"), rowId: key },
+          carbon: { to: [p.team.head] },
         });
       if (m.raisedAt && m.raisedBy) {
         const client = clientsOf(p.id);
@@ -1814,8 +1828,6 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
           carbon: {
             to: [...client.to, "divya"],
             others: client.others,
-            href: client.to.length > 0 ? "/client/payments" : pageFor("divya", people, "money"),
-            rowId: key,
           },
         });
       }
@@ -1825,14 +1837,14 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
           words: "Stage accepted",
           at: m.acceptedAt,
           by: "meera",
-          carbon: { to: [p.team.head, "divya"], href: pageFor(p.team.head, people, "home"), rowId: key },
+          carbon: { to: [p.team.head, "divya"] },
         });
       if (p.id === "iyer" && m.approvedAt)
         stamp(key, {
           words: "Approved",
           at: m.approvedAt,
           by: "meera",
-          carbon: { to: ["divya", p.team.head], href: pageFor("divya", people, "money"), rowId: key },
+          carbon: { to: ["divya", p.team.head] },
         });
       let running = 0;
       for (const r of receipts.filter((x) => x.projectId === p.id && x.n === m.n)) {
@@ -1848,8 +1860,6 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
           carbon: {
             to: [...client.to, p.team.head],
             others: client.others,
-            href: client.to.length > 0 ? "/client/payments" : pageFor(p.team.head, people, "home"),
-            rowId: key,
           },
         });
       }
@@ -1864,7 +1874,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         words: "Assigned",
         at: assigned?.at ?? t.assignedOn,
         by: t.assignedBy,
-        carbon: assigned ? { to: [t.person], href: pageFor(t.person, people, "tasks"), rowId: key } : undefined,
+        carbon: assigned ? { to: [t.person] } : undefined,
       });
     if (t.submittedAt && !events.some((e) => e.kind === "task.submitted" && e.taskId === t.id))
       stamp(key, { words: "Submitted", at: t.submittedAt, by: t.person });
@@ -1881,7 +1891,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         at: e.at,
         by: e.by,
         // A hand-in lands in the reviewer's own register; a decision on the owner's task list.
-        carbon: { to: [to], href: pageFor(to, people, e.kind === "task.submitted" ? "home" : "tasks"), rowId: `task:${t.id}` },
+        carbon: { to: [to] },
       });
     } else if (e.kind === "bill.entered" && e.poNo) {
       stamp(`bill:${e.poNo}`, { words: "Bill entered", at: e.at, by: e.by });
@@ -1894,11 +1904,9 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         at: e.at,
         by: e.by,
         carbon: {
-          // The person whose page the copy opens on comes first: the client, else Prakash.
+          // The client first, then Prakash, then the rest of the team.
           to: [...client.to, ...team.filter((id) => id === "prakash"), ...team.filter((id) => id !== "prakash")],
           others: client.others,
-          href: client.to.length > 0 ? "/client/changes" : pageFor("prakash", people, "home"),
-          rowId,
         },
       };
       stamp(rowId, view);
@@ -1908,7 +1916,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         words: "Split proposed",
         at: e.at,
         by: e.by,
-        carbon: e.projectId === "iyer" ? { to: ["meera"], href: "/client/payments", rowId: `sched:iyer:${e.n}` } : undefined,
+        carbon: e.projectId === "iyer" ? { to: ["meera"] } : undefined,
       };
       stamp(`sched:${e.projectId}:${e.n}`, view);
       const note = registerNotes.find((x) => x.projectId === e.projectId && x.n === e.n);
@@ -1919,7 +1927,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         words: e.status === "approved" ? "Split approved" : "Changes asked",
         at: e.at,
         by: e.by,
-        carbon: { to: [head, "divya"], href: pageFor(head, people, "home"), rowId: `sched:${e.projectId}:${e.n}` },
+        carbon: { to: [head, "divya"] },
       });
     } else if (e.kind === "draft.saved") {
       stamp(`draft:${e.draftId}`, { words: `Step ${e.step} saved`, at: e.at, by: e.by });
@@ -1930,12 +1938,10 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         words: "Workspace opened and invite sent",
         at: e.at,
         by: e.by,
-        // The admin is copied too, so "See it as Shalini" opens the new project on her board.
+        // The admin is copied too, so the new project reaches her board.
         carbon: {
           to: [...new Set<PersonId>([...client.to, ...(head ? [head] : []), "shalini"])],
           others: client.others,
-          href: "/staff/admin",
-          rowId: `invite:${e.projectId}`,
         },
       });
     } else if (e.kind === "invite.resent") {
@@ -1944,14 +1950,14 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         words: "Invite sent again",
         at: e.at,
         by: e.by,
-        carbon: { to: client.to, others: client.others, href: "/staff/bd", rowId: `invite:${e.projectId}` },
+        carbon: { to: client.to, others: client.others },
       });
     } else if (e.kind === "credits.requested") {
       stamp(`hours:${e.id}`, {
         words: "Asked for more hours",
         at: e.at,
         by: e.by,
-        carbon: { to: ["rohan", "shalini"], href: "/staff/bd/hours", rowId: `hours:${e.id}` },
+        carbon: { to: ["rohan", "shalini"] },
       });
     } else if (e.kind === "credits.added") {
       const client = clientsOf(e.addition.projectId);
@@ -1963,8 +1969,6 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         carbon: {
           to: [...client.to, "divya"],
           others: client.others,
-          href: client.to.length > 0 ? "/client/hours" : pageFor("divya", people, "money"),
-          rowId: request?.id ?? `hours:${e.addition.projectId}`,
         },
       };
       if (request) stamp(request.id, view);
@@ -1977,8 +1981,6 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         carbon: {
           to: client.to,
           others: client.others,
-          href: client.to.length > 0 ? "/client/designs" : "/staff/architect/designs",
-          rowId: `design:${e.projectId}:${e.designId}`,
         },
       });
     } else if (e.kind === "design.decided") {
@@ -1990,7 +1992,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         words: e.status === "approved" ? "Approved" : "Changes asked",
         at: e.at,
         by: e.by,
-        carbon: { to, href: pageFor(to[0], people, "home"), rowId: `design:${e.projectId}:${e.designId}` },
+        carbon: { to },
       });
     } else if (e.kind === "change.decided") {
       const revision = seedRevisions.find((r) => r.changeId === e.changeId);
@@ -2000,7 +2002,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         words: e.status === "approved" ? "Approved" : e.status === "changes-asked" ? "Changes asked" : "Declined",
         at: e.at,
         by: e.by,
-        carbon: { to, href: pageFor("vikram", people, "home"), rowId: `rev:${revision.id}` },
+        carbon: { to },
       });
     }
   }
@@ -2050,17 +2052,18 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
 
   function requestRow(r: RequestView, forProcurement: boolean): TurnItem {
     const raiser = personOf(r.by);
-    const status: string[] = [r.status === "Seen" && forProcurement ? "Seen, waiting on a PO" : r.status];
+    // One name per status (New, Seen, PO in part, PO sent, Delivered), as the request's step bar says it.
+    const status: string[] = [requestStatusWords(r.status)];
     if (r.late) status.push("Late for site");
     return withStamps({
       id: `mr:${r.no}`,
       projectId: r.projectId,
       title: `${r.no}, ${r.lineWords[0]}${r.lines.length > 1 ? ` and ${r.lines.length - 1} more` : ""}`,
       sentence: forProcurement
-        ? `${r.projectName}, milestone ${r.n}. ${raiser?.name ?? r.by}, ${raiser?.phone ?? ""}. Needed by ${formatShortDate(r.neededBy)}.${
+        ? `${r.projectCode ? `${r.projectCode} · ` : ""}${r.projectName}, stage ${r.n}. ${raiser?.name ?? r.by}, ${raiser?.phone ?? ""}. Needed by ${formatShortDate(r.neededBy)}.${
             r.stillToOrder ? ` ${r.stillToOrder.charAt(0).toUpperCase()}${r.stillToOrder.slice(1)}.` : ""
           }`
-        : `${r.projectName}, milestone ${r.n}. Needed by ${formatShortDate(r.neededBy)}.${
+        : `${r.projectName}, stage ${r.n}. Needed by ${formatShortDate(r.neededBy)}.${
             r.stillToOrder ? ` ${r.stillToOrder.charAt(0).toUpperCase()}${r.stillToOrder.slice(1)}.` : ""
           }`,
       margin: ageWords(r.days),
@@ -2079,7 +2082,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       id: `pay:${l.projectId}:${l.n}`,
       projectId: l.projectId,
       title: `${l.projectName}, letter ${l.short}`,
-      sentence: `Milestone ${l.n}, approved ${l.approvedAt ? formatShortDate(datePart(l.approvedAt)) : ""}.${
+      sentence: `${instalmentName(l.n)}, approved ${l.approvedAt ? formatShortDate(datePart(l.approvedAt)) : ""}.${
         l.received > 0 ? ` ${inr(l.total - l.received)} still to come.` : ""
       }`,
       margin: l.overdueDays > 0 ? "Overdue" : ageWords(l.days),
@@ -2126,8 +2129,8 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
 
     if (me.role === "site") {
       for (const p of projectViews) {
-        // The senior engineer on a site marks its stages done.
-        if (p.team.engineers[0] !== person) continue;
+        // Whoever may act on the site marks its stages complete: its engineers, and the Project Manager on any site.
+        if (!mayActOnSite(p, me)) continue;
         for (const m of p.milestones) {
           if (m.work !== "in-progress" || !m.siteNote || of("stage.done").some((e) => e.projectId === p.id && e.n === m.n)) continue;
           items.push(
@@ -2162,7 +2165,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
               title: `Raise the demand letter for ${p.name} instalment ${m.n}`,
               sentence: stamped(`pay:${p.id}:${m.n}`, "Stage done")
                 ? `${fallsInWords(m)}, done.`
-                : `Instalment ${m.n}, due week ${m.dueWeek}${m.fallsIn > 0 ? ` of milestone ${m.fallsIn}` : ""}, from ${formatShortDate(
+                : `${instalmentName(m.n)}, due the week of ${formatShortDate(m.dueOn)}${m.fallsIn > 0 ? `, in stage ${m.fallsIn}` : ""}, from ${formatShortDate(
                     datePart(m.doneOn ?? m.dueOn),
                   )}.`,
               margin: ageWords(days),
@@ -2195,7 +2198,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
             withStamps({
               id: `sched:${p.id}:${split.n}`,
               projectId: p.id,
-              title: `${p.clientWord === "Meera" ? "Meera" : "The client"} asked for changes to the split of milestone ${split.n}`,
+              title: `${p.clientWord === "Meera" ? "Meera" : "The client"} asked for changes to the split of instalment ${split.n}`,
               sentence: split.comment ?? "Look again at the two parts.",
               margin: "Today",
               days: 0,
@@ -2214,7 +2217,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
           withStamps({
             id: note.id,
             projectId: note.projectId,
-            title: `Propose a split of ${projectName(note.projectId)} milestone ${note.n}`,
+            title: `Propose a split of ${projectName(note.projectId)} instalment ${note.n}`,
             sentence: note.text,
             margin: ageWords(days),
             days,
@@ -2312,247 +2315,6 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     }
 
     if (me.role === "admin") items.push(...exceptions);
-    return items;
-  }
-
-  function buildWaiting(person: PersonId): TurnItem[] {
-    const me = personOf(person);
-    if (!me) return [];
-    const items: TurnItem[] = [];
-    const withClient = (p: ProjectView, base: Omit<TurnItem, "margin" | "marginSub" | "client" | "stamps">) =>
-      withStamps({ ...base, margin: `With ${p.clientWord}`, marginSub: ageWords(base.days), client: true });
-
-    // Tasks this person handed out that are still being worked on, and their own hand-ins.
-    for (const t of tasks) {
-      if (t.kind !== "work") continue;
-      const open = t.status === "planned" || t.status === "in-progress" || t.status === "revision";
-      if (t.assignedBy === person && t.person !== person && open) {
-        items.push(
-          withStamps({
-            id: `task:${t.id}`,
-            projectId: t.projectId,
-            title: t.title,
-            sentence: `${t.personName}, ${t.projectName}. ${t.due ?? ""}.`.replace(" .", "."),
-            margin: `With ${firstOf(t.person)}`,
-            marginSub: t.due ?? undefined,
-            overdue: t.overdue,
-            days: daysSince(t.assignedOn),
-            href: pageFor(person, people, "tasks"),
-            personal: true,
-          }),
-        );
-      }
-      if (t.person === person && t.status === "submitted") {
-        const days = daysSince(t.submittedAt ?? TODAY_ISO);
-        items.push(
-          withStamps({
-            id: `task:${t.id}`,
-            projectId: t.projectId,
-            title: t.title,
-            sentence:
-              stamped(`task:${t.id}`, "Submitted") || !t.submittedAt
-                ? `${t.projectName}.`
-                : `${t.projectName}. Submitted ${formatStampShort(t.submittedAt)}.`,
-            margin: `With ${firstOf(t.assignedBy)}`,
-            marginSub: ageWords(days),
-            days,
-            href: pageFor(person, people, "tasks"),
-            status: [`With ${firstOf(t.assignedBy)} (submitted)`],
-            personal: true,
-          }),
-        );
-      }
-    }
-
-    if (me.role === "site") {
-      for (const r of requests) {
-        if (r.by !== person) continue;
-        if (r.queued) {
-          items.push(
-            withStamps({
-              id: `mr:${r.no}`,
-              projectId: r.projectId,
-              title: `${r.no}, ${r.lineWords[0]}`,
-              sentence: "Saved on this phone with no signal. It goes out when the signal is back.",
-              margin: "Not sent yet",
-              days: 0,
-              href: `/staff/site/requests/${r.no}`,
-            }),
-          );
-        } else if (r.status === "New" || r.status === "Seen" || r.status === "PO in part") {
-          const row = requestRow(r, false);
-          items.push({ ...row, margin: "With procurement", marginSub: ageWords(r.days), action: undefined });
-        }
-      }
-      for (const p of projectViews) {
-        for (const m of p.milestones) {
-          if (m.state !== "done" || m.doneBy !== person) continue;
-          const days = daysSince(m.doneOn ?? TODAY_ISO);
-          items.push(
-            withStamps({
-              id: `pay:${p.id}:${m.n}`,
-              projectId: p.id,
-              title: `${p.name}, ${lowerFirst(fallsInWords(m))}`,
-              sentence: "Marked done. The Project Head raises the payment next.",
-              margin: `With ${firstOf(p.team.head)}`,
-              marginSub: ageWords(days),
-              days,
-              href: projectLink(p.id),
-            }),
-          );
-        }
-      }
-    }
-
-    if (me.role === "architect") {
-      for (const p of projectViews) {
-        const head = p.team.head === person;
-        if (head) {
-          for (const m of p.milestones) {
-            if (m.state !== "raised") continue;
-            items.push(
-              withClient(p, {
-                id: `pay:${p.id}:${m.n}`,
-                projectId: p.id,
-                title: `${p.name}, milestone ${m.n} payment`,
-                sentence: stamped(`pay:${p.id}:${m.n}`, "Payment raised")
-                  ? `Letter ${letterShort(m.letterNo ?? "")}.`
-                  : `Letter ${letterShort(m.letterNo ?? "")}. Raised ${formatShortDate(datePart(m.raisedAt ?? TODAY_ISO))}.`,
-                days: daysSince(m.raisedAt ?? TODAY_ISO),
-                href: projectLink(p.id),
-                figure: inr(m.total),
-                status: ["Raised"],
-              }),
-            );
-          }
-          for (const r of revisions) {
-            if (r.projectId !== p.id || r.status !== "with-client") continue;
-            items.push(
-              withClient(p, {
-                id: `rev:${r.id}`,
-                projectId: p.id,
-                title: `${r.id}, ${lowerFirst(r.item)}`,
-                sentence: `${r.days} days added.${r.heldUntil ? ` Price held until ${formatShortDate(r.heldUntil)}.` : ""}`,
-                days: daysSince(r.raisedAt),
-                href: projectLink(p.id),
-                figure: `+${inr(r.amount)}`,
-              }),
-            );
-          }
-          const split = scheduleChanges.find((s) => s.projectId === p.id && s.status === "waiting");
-          if (split)
-            items.push(
-              withClient(p, {
-                id: `sched:${p.id}:${split.n}`,
-                projectId: p.id,
-                title: `Milestone ${split.n} in two parts`,
-                sentence: split.reason,
-                days: daysSince(split.at),
-                href: projectLink(p.id),
-              }),
-            );
-        }
-        for (const d of designViews) {
-          if (d.projectId !== p.id || d.status !== "awaiting") continue;
-          if (!head && personOf(person)?.name !== d.by) continue;
-          items.push(
-            withClient(p, {
-              id: `design:${p.id}:${d.designId}`,
-              projectId: p.id,
-              title: `${d.title}, version ${d.version}`,
-              sentence: `${p.name}. Sent ${formatShortDate(datePart(d.sentAt))} by ${d.by}.`,
-              days: d.days,
-              href: "/staff/architect/designs",
-            }),
-          );
-        }
-      }
-    }
-
-    if (me.role === "finance") {
-      for (const r of requests) {
-        if (r.status !== "PO uploaded") continue;
-        if (!(seedOf(r.projectId)?.team.procurement ?? []).includes(person)) continue;
-        const row = requestRow(r, true);
-        items.push({ ...row, margin: "With site", marginSub: ageWords(r.days), action: undefined, overdue: false });
-      }
-      if (me.access.includes("finance")) {
-        for (const l of letters) {
-          if (l.state !== "raised") continue;
-          const p = projectOf(l.projectId);
-          if (!p) continue;
-          items.push(
-            withClient(p, {
-              id: `pay:${l.projectId}:${l.n}`,
-              projectId: l.projectId,
-              title: `${l.projectName}, letter ${l.short}`,
-              sentence: stamped(`pay:${l.projectId}:${l.n}`, "Payment raised")
-                ? `Milestone ${l.n}.`
-                : `Milestone ${l.n}, raised ${formatShortDate(datePart(l.raisedAt))}.`,
-              days: l.days,
-              href: "/staff/finance/money",
-              figure: inr(l.total),
-              status: ["Raised"],
-            }),
-          );
-        }
-      }
-    }
-
-    if (me.role === "bd") {
-      const head = firstOf(BUSINESS_HEAD);
-      // Revised pricing with the client, on the projects this person holds or prepared.
-      for (const r of pricing.api.revisedPricing) {
-        const p = projectOf(r.projectId);
-        if (!p || (p.team.poc !== person && r.preparedBy !== person)) continue;
-        if (r.state === "sent" && r.issuedOn)
-          items.push(
-            withClient(p, {
-              id: `estimate:${p.id}`,
-              projectId: p.id,
-              title: `${p.name}, revised pricing`,
-              sentence: `Issued ${formatShortDate(r.issuedOn)}, valid until ${formatShortDate(r.validUntil ?? r.issuedOn)}.`,
-              days: daysSince(r.issuedOn),
-              href: p.id === "iyer-cottage" ? "/staff/bd/estimate/iyer-cottage" : PRICING_HREF.staff(p.id),
-              figure: inr(r.next.amount),
-            }),
-          );
-        // Sent to the Business Head for approval: with him, for the executive who sent it.
-        else if (r.state === "submitted" && r.submittedAt && r.submittedBy === person) {
-          const days = daysSince(r.submittedAt);
-          items.push(
-            withStamps({
-              id: `estimate:${p.id}`,
-              projectId: p.id,
-              title: `${p.name}, revised pricing`,
-              sentence: `Sent for approval ${formatShortDate(datePart(r.submittedAt))}.`,
-              margin: `With ${head}`,
-              marginSub: ageWords(days),
-              days,
-              href: PRICING_HREF.staff(p.id),
-              figure: inr(r.next.amount),
-            }),
-          );
-        }
-      }
-      // A rate below the sheet on this person's draft, asked and waiting on the Business Head.
-      for (const d of drafts) {
-        const v = d.rateApproval;
-        if (d.by !== person || d.opened || v?.state !== "requested" || !v.request || v.sheetRate === null) continue;
-        items.push(
-          withStamps({
-            id: `rate:${d.id}`,
-            title: `${v.name}, rate`,
-            sentence: `${inr(v.rate)} on the ${inr(v.sheetRate)} sheet. Asked ${formatShortDate(datePart(v.request.at))}.`,
-            margin: `With ${head}`,
-            marginSub: ageWords(v.waitedDays),
-            days: v.waitedDays,
-            href: `/staff/bd/onboard/${d.id}`,
-            figure: `${inr(v.rate)}/sq ft`,
-          }),
-        );
-      }
-    }
     return items;
   }
 
@@ -2693,7 +2455,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       withStamps({
         id: `ex:split:${note.projectId}:${note.n}`,
         projectId: note.projectId,
-        title: `${projectName(note.projectId)}: a split of milestone ${note.n} has waited ${dayCount(days)} for the Project Head.`,
+        title: `${projectName(note.projectId)}: a split of instalment ${note.n} has waited ${dayCount(days)} for the Project Head.`,
         sentence: note.text,
         margin: ageWords(days),
         days,
@@ -2703,7 +2465,6 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
   }
 
   const turnsCache = new Map<PersonId, TurnItem[]>();
-  const waitingCache = new Map<PersonId, TurnItem[]>();
 
   const allNumbers = (prefix: string, list: string[]) => list.filter((no) => no.startsWith(prefix));
 
@@ -2732,6 +2493,16 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       .filter((r) => (side === "client") === (r.by === "meera" || r.by === "arjun"))
       .reduce((latest, r) => (r.at > latest ? r.at : latest), "");
 
+  // ---- The Project Manager's module: the stage board, clocks, stage materials, weekly photos and scores ----
+  const siteApi = deriveSite({
+    events,
+    projects: projectViews,
+    people,
+    payments: (id) => portal.payments.get(id) ?? [],
+    requests,
+    catalogue,
+  });
+
   const core: FirmCore = {
     people,
     projects: projectViews,
@@ -2756,12 +2527,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       if (!turnsCache.has(person)) turnsCache.set(person, order(buildTurns(person)));
       return (turnsCache.get(person) ?? []).filter((item) => inScope(item, scope));
     },
-    waitingOn: (person, scope) => {
-      if (!waitingCache.has(person)) waitingCache.set(person, order(buildWaiting(person)));
-      return (waitingCache.get(person) ?? []).filter((item) => inScope(item, scope));
-    },
     exceptions,
-    onboardedIn: (month) => projectViews.filter((p) => p.phase !== "draft" && (p.onboardedOn ?? "").startsWith(month)),
     receipts,
     designs: designViews,
     scheduleChanges,
@@ -2807,8 +2573,13 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     ...pricing.api,
     ...rates,
     ...drawingsApi,
+    ...siteApi,
+    ...deriveHierarchy(people, projectViews),
   };
-  return { ...core, ...deriveDesk(core, events) };
+  // The Projects page's cards read the finished firm (they count each person's Today rows), so
+  // they are worked out on demand, from the firm itself.
+  const firm: Firm = { ...core, ...deriveDesk(core, events), ...deriveHome(() => firm) };
+  return firm;
 }
 
 function seedThreadReadsFor(id: ProjectId): { by: PersonId; at: string }[] {
@@ -2823,7 +2594,7 @@ export function projectOfDraft(id: DraftId): ProjectId | null {
   return id === "kulkarni" ? "kulkarni" : null;
 }
 
-/** Who a role is viewed as by default. */
+/** Who a role's screens show when the person signed in does not hold that role (demo-store staffViewerOf). */
 export const DEFAULT_VIEWER: Record<StaffRole, PersonId> = {
   bd: "rohan",
   architect: "vikram",
@@ -2831,6 +2602,3 @@ export const DEFAULT_VIEWER: Record<StaffRole, PersonId> = {
   finance: "prakash",
   admin: "shalini",
 };
-
-/** Divya's delegated access, for the people page. */
-export const DELEGATIONS = [{ person: "divya" as PersonId, access: "finance" as const, at: DIVYA_ACCESS_AT, by: "shalini" as PersonId }];

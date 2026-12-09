@@ -16,7 +16,7 @@ import type { Tone } from "@/lib/portal";
 // house drawn as far as it is built) at a fixed 4:3, its name, code and stage. "tile" for a
 // grid, "row" for a list. The whole card is one link.
 
-export type TileBadge = { words: string; tone: Tone };
+type TileBadge = { words: string; tone: Tone };
 
 /** The picture alone, filling a 4:3 box. Decoration: the name beside it says what it is. */
 export function ProjectPicture({

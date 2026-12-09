@@ -15,11 +15,12 @@ import type { StoreyGroup } from "./projection";
 import type { DeskEventBody } from "./bd-data";
 import type { DraftSpecChange, PricingEventBody } from "./pricing-data";
 import type { DrawingEventBody } from "./drawing-data";
+import type { SiteEventBody } from "./site-data";
 import type { SpecId } from "./spec-sheets";
 import { projectCode, type PlanSeed } from "./workflow-plan";
 import { milestoneStage, WORKFLOW_TEMPLATE } from "./workflow-template";
 
-// Fictional data for the whole firm: eight projects, fifteen people, their requests,
+// Fictional data for the whole firm: six projects, fifteen people, their requests,
 // orders, bills, tasks and records. Every person, address, GSTIN, phone and amount is
 // made up. Iyer Residence is built from demo-data.ts so Meera's figures are the same
 // on every screen. Nothing here reads a clock.
@@ -180,7 +181,7 @@ export const people: Person[] = [
     name: "Suresh Gowda",
     first: "Suresh",
     role: "site",
-    title: "Senior site engineer",
+    title: "Project Manager",
     senior: true,
     phone: "+91 98450 04411",
     email: "suresh@poetry.example.com",
@@ -193,7 +194,7 @@ export const people: Person[] = [
     name: "Manjunath K",
     first: "Manjunath",
     role: "site",
-    title: "Junior site engineer",
+    title: "Site engineer",
     senior: false,
     lead: "suresh",
     phone: "+91 98450 04422",
@@ -209,6 +210,7 @@ export const people: Person[] = [
     role: "site",
     title: "Site engineer",
     senior: true,
+    lead: "suresh",
     phone: "+91 98450 04433",
     email: "ravi@poetry.example.com",
     teams: ["Site"],
@@ -233,7 +235,7 @@ export const people: Person[] = [
     name: "Imran Pasha",
     first: "Imran",
     role: "finance",
-    title: "Procurement, Devanahalli sites",
+    title: "Procurement executive",
     senior: false,
     lead: "prakash",
     phone: "+91 98450 05522",
@@ -252,7 +254,7 @@ export const people: Person[] = [
     lead: "prakash",
     phone: "+91 98450 05533",
     email: "divya@poetry.example.com",
-    teams: ["Procurement", "Accounts"],
+    teams: ["Accounts", "Procurement"],
     access: ["finance"],
     active: true,
   },
@@ -270,9 +272,6 @@ export const people: Person[] = [
     active: true,
   },
 ];
-
-/** When Divya was given finance access, for the people page and the log. */
-export const DIVYA_ACCESS_AT = "2026-11-03T15:00";
 
 /**
  * The Business Head: approves a rate below the spec sheet and revised pricing before the client
@@ -292,13 +291,8 @@ export function isBusinessExecutive(person: Pick<Person, "id" | "role"> | null |
 }
 
 /** A senior architect (Vikram Desai, Lakshmi Narayan): an architect the admin marked senior. */
-export function isSeniorArchitect(person: Pick<Person, "role" | "senior"> | null | undefined): boolean {
+function isSeniorArchitect(person: Pick<Person, "role" | "senior"> | null | undefined): boolean {
   return !!person && person.role === "architect" && person.senior;
-}
-
-/** A junior architect (Ananya Rao, Karan Joshi): an architect not marked senior. Sees due dates and delays, never scores. */
-export function isJuniorArchitect(person: Pick<Person, "role" | "senior"> | null | undefined): boolean {
-  return !!person && person.role === "architect" && !person.senior;
 }
 
 /** Who sees architect scores: senior architects and the admin, nobody else. */
@@ -306,13 +300,80 @@ export function seesArchitectScores(person: Pick<Person, "role" | "senior"> | nu
   return isSeniorArchitect(person) || person?.role === "admin";
 }
 
-/** The people a staff role can be viewed as in the demo. Admin is always Shalini. */
-export const ROLE_PEOPLE: Record<StaffRole, PersonId[]> = {
-  bd: ["rohan", "kavya"],
-  architect: ["vikram", "ananya"],
-  site: ["suresh", "manjunath"],
-  finance: ["prakash", "divya"],
-  admin: ["shalini"],
+/**
+ * The Project Manager: runs every site, with the site engineers under him. He may act on any
+ * site; a site engineer acts on the sites he is on (the project's team). One person, named here only.
+ */
+export const PROJECT_MANAGER: PersonId = "suresh";
+
+/** True for the Project Manager (by id or person). */
+export function isProjectManager(person: PersonId | Pick<Person, "id"> | null | undefined): boolean {
+  const id = typeof person === "string" ? person : person?.id;
+  return id === PROJECT_MANAGER;
+}
+
+/** A site engineer: on the site team, and not the Project Manager. */
+export function isSiteEngineer(person: Pick<Person, "id" | "role"> | null | undefined): boolean {
+  return !!person && person.role === "site" && !isProjectManager(person.id);
+}
+
+/** Who sees site delay scores: the Project Manager and the admin, nobody else. A site engineer sees due dates and days late only. */
+export function seesSiteScores(person: Pick<Person, "id" | "role"> | null | undefined): boolean {
+  return !!person && (person.role === "admin" || (person.role === "site" && isProjectManager(person.id)));
+}
+
+/**
+ * Whether a person may act on a site (complete a stage, order material, post the week's photos):
+ * the Project Manager on any site, a site engineer on the sites whose team he is on.
+ */
+export function mayActOnSite(
+  project: { team: { engineers: PersonId[] } } | null | undefined,
+  person: Pick<Person, "id" | "role" | "active"> | null | undefined,
+): boolean {
+  if (!project || !person || !person.active || person.role !== "site") return false;
+  return isProjectManager(person.id) || project.team.engineers.includes(person.id);
+}
+
+/**
+ * The procurement lead: heads the buying, sees every project and hands projects down to the
+ * procurement staff. One person, named here only.
+ */
+export const PROCUREMENT_LEAD: PersonId = "prakash";
+
+/** True for the procurement lead (by id or person). */
+export function isProcurementLead(person: PersonId | Pick<Person, "id"> | null | undefined): boolean {
+  const id = typeof person === "string" ? person : person?.id;
+  return id === PROCUREMENT_LEAD;
+}
+
+/** Accounts: someone in finance with the finance access (the accountant). Accounts cover every project. */
+export function isAccounts(person: Pick<Person, "role" | "access"> | null | undefined): boolean {
+  return !!person && person.role === "finance" && person.access.includes("finance");
+}
+
+/** Procurement staff: in finance, under the procurement lead, and not accounts. They see the projects given to them. */
+export function isProcurementStaff(person: Pick<Person, "id" | "role" | "access"> | null | undefined): boolean {
+  return !!person && person.role === "finance" && !isProcurementLead(person.id) && !isAccounts(person);
+}
+
+/** The site role in words: the role is the Project Manager's; the people under him are site engineers. */
+export const SITE_ROLE_WORDS = {
+  /** The role, as a screen names it: "Project Manager". */
+  role: "Project Manager",
+  /** The team in a list of teams. */
+  team: "Site team",
+  /** One of the people under the Project Manager. */
+  engineer: "Site engineer",
+  engineers: "Site engineers",
+} as const;
+
+/** A staff role in words, for a heading or a list of teams. */
+export const STAFF_ROLE_WORDS: Record<StaffRole, string> = {
+  bd: "Business development",
+  architect: "Architects",
+  site: SITE_ROLE_WORDS.role,
+  finance: "Procurement and accounts",
+  admin: "Admin",
 };
 
 // ---- Category templates (sample, to be confirmed by Poetry) ----
@@ -356,7 +417,7 @@ const workflowMilestones: TemplateMilestone[] = WORKFLOW_TEMPLATE.instalments
     const stage = milestoneStage(i.n);
     return {
       n: i.n,
-      name: stage?.short ?? `Milestone ${i.n}`,
+      name: stage?.short ?? `Stage ${i.n}`,
       covers: (stage?.tasks ?? [])
         .filter((t) => t.track === "engineering")
         .map((t) => t.name)
@@ -366,7 +427,6 @@ const workflowMilestones: TemplateMilestone[] = WORKFLOW_TEMPLATE.instalments
   });
 const cityVillaMilestones = workflowMilestones;
 const farmhouseMilestones = workflowMilestones;
-
 
 export const templates: Template[] = [
   { id: "city-villa", name: "City villa", ratePerSqFt: 2600, signUpPercent: 5, milestones: cityVillaMilestones, partB: PART_B },
@@ -544,7 +604,7 @@ export const vendors: Vendor[] = [
 
 // ---- Projects ----
 
-export type ProjectId = "iyer" | "iyer-cottage" | "nair" | "dsouza" | "bhat" | "fernandes" | "sharma" | "kulkarni";
+export type ProjectId = "iyer" | "iyer-cottage" | "bhat" | "fernandes" | "sharma" | "kulkarni";
 
 /**
  * A payment row's money state. Row 0 is the sign-up advance; row n (1 to 10) is instalment n,
@@ -701,9 +761,7 @@ const iyerRows: MilestoneSeed[] = iyerMilestones.map((m) => ({
 const SITES: Record<ProjectId, { layout: string; plotNo: string }> = {
   iyer: { layout: iyerProject.layout, plotNo: iyerProject.plotNo },
   fernandes: { layout: "CFS", plotNo: "501" },
-  nair: { layout: "AVF", plotNo: "48" },
   bhat: { layout: "JN4", plotNo: "18" },
-  dsouza: { layout: "GGL", plotNo: "12" },
   "iyer-cottage": { layout: "NHF", plotNo: "112" },
   sharma: { layout: "NDN", plotNo: "31A" },
   kulkarni: { layout: "HGF", plotNo: "23" },
@@ -802,112 +860,6 @@ export const projects: ProjectSeed[] = [
     },
   },
   {
-    id: "nair",
-    ...siteOf("nair", "Anil Nair"),
-    name: "Nair Farmhouse",
-    category: "farmhouse",
-    place: "Devanahalli",
-    address: "Avathi village, Devanahalli 562110",
-    maps: mapsLink(13.246, 77.712),
-    lat: 13.246,
-    lng: 77.712,
-    clients: ["Anil Nair", "Priya Nair"],
-    clientEmail: "anil.nair@example.com",
-    clientSignedInOn: "2026-01-27",
-    invitedAt: "2026-01-26T12:00",
-    builtUpArea: 4200,
-    ratePerSqFt: 2400,
-    plotPerimeter: 610,
-    plotArea: 21780,
-    signedOn: "2026-01-26",
-    onboardedOn: "2026-01-26",
-    onboardedBy: "rohan",
-    originalValue: 10080000,
-    revisions: [],
-    team: {
-      poc: "kavya",
-      head: "vikram",
-      architects: ["ananya", "karan"],
-      engineers: ["suresh", "manjunath"],
-      procurement: ["imran", "prakash"],
-    },
-    handoff: "Priya decides finishes and Anil decides money. Their bank releases in two parts per stage.",
-    phase: "building",
-    // Construction milestone 8 (plastering) under way; instalment 9 falls due next week.
-    milestones: schedule("farmhouse", 10080000, {
-      0: { state: "paid", paidOn: "2026-01-28" },
-      ...paidRows({
-        1: ["2026-03-16", "2026-03-19"],
-        2: ["2026-05-04", "2026-05-12"],
-        3: ["2026-06-01", "2026-06-05"],
-        4: ["2026-06-15", "2026-06-24"],
-        5: ["2026-07-13", "2026-07-17"],
-        6: ["2026-07-27", "2026-08-05"],
-        7: ["2026-08-31", "2026-09-04"],
-        8: ["2026-09-14", "2026-09-24"],
-      }),
-    }),
-    billsBefore: { 0: 410000, 1: 960000, 2: 1040000, 3: 1230000, 4: 810000, 5: 750000, 6: 690000, 7: 640000, 8: 420000 },
-    plan: {
-      preStart: "2026-01-26",
-      constructionStart: "2026-03-16",
-      generatedAt: "2026-01-26T12:30",
-      generatedBy: "shalini",
-      progress: {
-        doneThrough: "m7",
-        tasks: { "m8-plastering": { percent: 75, startedOn: "2026-09-28" } },
-      },
-    },
-  },
-  {
-    id: "dsouza",
-    ...siteOf("dsouza", "Ryan D'Souza"),
-    name: "D'Souza Villa",
-    category: "city-villa",
-    place: "Sarjapur Road",
-    address: "Sarjapur Road, Bengaluru 560035",
-    maps: mapsLink(12.901, 77.687),
-    lat: 12.901,
-    lng: 77.687,
-    clients: ["Ryan D'Souza", "Leah D'Souza"],
-    clientEmail: "ryan.dsouza@example.com",
-    clientSignedInOn: "2026-07-14",
-    invitedAt: "2026-07-13T12:00",
-    builtUpArea: 2950,
-    ratePerSqFt: 2600,
-    plotPerimeter: 220,
-    plotArea: 2400,
-    signedOn: "2026-07-13",
-    onboardedOn: "2026-07-13",
-    onboardedBy: "rohan",
-    originalValue: 7670000,
-    revisions: [],
-    team: { poc: "rohan", head: "lakshmi", architects: ["ananya", "karan"], engineers: ["ravi"], procurement: ["prakash"] },
-    handoff: "Leah works from home and wants the study away from the road.",
-    phase: "building",
-    // Construction milestone 2 (ground floor block work) under way.
-    milestones: schedule("city-villa", 7670000, {
-      0: { state: "paid", paidOn: "2026-07-15" },
-      1: {
-        state: "paid",
-        doneOn: "2026-08-31",
-        raisedAt: "2026-08-31T11:00",
-        raisedBy: "lakshmi",
-        approvedAt: "2026-09-01T20:00",
-        letterNo: "PD/DL/2026-27/0026",
-        paidOn: "2026-09-03",
-      },
-      2: { state: "paid", doneOn: "2026-10-19", paidOn: "2026-10-27" },
-    }),
-    billsBefore: { 0: 290000, 1: 920000 },
-    plan: {
-      preStart: "2026-07-13",
-      generatedAt: "2026-07-13T12:30",
-      generatedBy: "shalini",
-      progress: { doneThrough: "m1", tasks: { "m2-gf-blocks": { percent: 40, startedOn: "2026-11-02" } } },
-    },
-  },
-  {
     id: "bhat",
     ...siteOf("bhat", "Sunil Bhat"),
     name: "Bhat Residence",
@@ -930,10 +882,13 @@ export const projects: ProjectSeed[] = [
     onboardedBy: "rohan",
     originalValue: 7020000,
     revisions: [],
-    team: { poc: "kavya", head: "lakshmi", architects: ["karan"], engineers: ["ravi"], procurement: ["prakash"] },
+    team: { poc: "kavya", head: "lakshmi", architects: ["karan"], engineers: ["ravi", "manjunath"], procurement: ["imran", "prakash"] },
     handoff: "Loaded at launch.",
     phase: "building",
-    // Construction milestone 5 (first floor roof slab) under way; instalment 6 part paid by the bank.
+    // The late site. Stage 4 (first floor block work) is still open past its 28 days: it opened on
+    // 11 Oct when stage 3 was complete (instalment 4 had come in on 6 Oct), so it was due on 8 Nov.
+    // The payments ran on by the calendar: instalment 5 is in, so stage 5 waits only on stage 4;
+    // instalment 6 is part paid by the bank.
     milestones: schedule("city-villa", 7020000, {
       0: { state: "paid", paidOn: "2026-05-13" },
       ...paidRows({
@@ -958,7 +913,13 @@ export const projects: ProjectSeed[] = [
       preStart: "2026-05-11",
       generatedAt: "2026-05-11T12:30",
       generatedBy: "shalini",
-      progress: { doneThrough: "m4", tasks: { "m5-ff-slab": { percent: 50, startedOn: "2026-11-02" } } },
+      progress: {
+        doneThrough: "m3",
+        tasks: {
+          "m4-ff-blocks": { percent: 65, startedOn: "2026-10-12" },
+          "m4-door-frames": { percent: 50, startedOn: "2026-10-19" },
+        },
+      },
     },
   },
   {
@@ -1112,7 +1073,7 @@ export const seedReceipts: Receipt[] = [
 /** Bills entered before the demo, one row per milestone. */
 export const EARLIER_BILLS = "Earlier bills, entered before 1 Nov 2026";
 
-export type BillSeed = {
+type BillSeed = {
   id: string;
   projectId: ProjectId;
   n: number;
@@ -1201,9 +1162,11 @@ export type RequestSeed = {
   deliveredBy?: PersonId;
   /** The site task the material is for (see portal-data.ts). */
   taskId?: string;
+  /** Ordered from the open stage's own material list (site-data.ts), not the full request form. */
+  fromStage?: boolean;
 };
 
-export type PoLine = { lineId: string; qty: number; rate: number; gstPercent: number };
+type PoLine = { lineId: string; qty: number; rate: number; gstPercent: number };
 
 export type PoSeed = {
   no: string;
@@ -1221,22 +1184,6 @@ export type PoSeed = {
 };
 
 export const seedRequests: RequestSeed[] = [
-  {
-    no: "MR-2026-0124",
-    projectId: "nair",
-    n: 8,
-    by: "suresh",
-    at: "2026-10-28T08:20",
-    neededBy: "2026-11-03",
-    lines: [
-      { id: "0124-1", material: "aggregate", sub: "20 mm", qty: 1000, unit: "cu ft", outsideEstimate: false },
-      { id: "0124-2", material: "sand", sub: "P-sand for plastering", qty: 800, unit: "cu ft", outsideEstimate: false },
-    ],
-    seenAt: "2026-10-28T11:00",
-    seenBy: "prakash",
-    deliveredAt: "2026-11-04T09:30",
-    deliveredBy: "suresh",
-  },
   {
     no: "MR-2026-0127",
     projectId: "iyer",
@@ -1262,19 +1209,6 @@ export const seedRequests: RequestSeed[] = [
     ],
     seenAt: "2026-10-29T14:00",
     seenBy: "prakash",
-  },
-  {
-    no: "MR-2026-0133",
-    projectId: "dsouza",
-    n: 2,
-    by: "ravi",
-    at: "2026-10-31T08:45",
-    neededBy: "2026-11-06",
-    lines: [{ id: "0133-1", material: "blocks", sub: "4 inch", qty: 2375, unit: "nos", outsideEstimate: false }],
-    seenAt: "2026-10-31T12:30",
-    seenBy: "prakash",
-    deliveredAt: "2026-11-06T10:15",
-    deliveredBy: "ravi",
   },
   {
     no: "MR-2026-0136",
@@ -1304,63 +1238,18 @@ export const seedRequests: RequestSeed[] = [
     deliveredBy: "suresh",
   },
   {
-    no: "MR-2026-0139",
-    projectId: "dsouza",
-    n: 2,
-    by: "ravi",
-    at: "2026-11-08T08:30",
-    neededBy: "2026-11-13",
-    lines: [{ id: "0139-1", material: "blocks", sub: "6 inch", qty: 3000, unit: "nos", outsideEstimate: false }],
-  },
-  {
-    no: "MR-2026-0140",
-    projectId: "nair",
-    n: 9,
-    by: "suresh",
-    at: "2026-11-09T09:05",
-    neededBy: "2026-11-30",
-    lines: [
-      { id: "0140-1", material: "tiles", sub: "Vitrified 600 × 600 mm", qty: 3800, unit: "sq ft", outsideEstimate: false },
-      {
-        id: "0140-2",
-        material: "tiles",
-        sub: "Anti-skid 300 × 300 mm",
-        qty: 420,
-        unit: "sq ft",
-        outsideEstimate: false,
-        note: "for the pool deck",
-      },
-    ],
-    seenAt: "2026-11-10T11:00",
-    seenBy: "imran",
-  },
-  {
     no: "MR-2026-0141",
     projectId: "bhat",
-    n: 5,
+    n: 4,
     by: "ravi",
-    at: "2026-11-10T16:15",
-    neededBy: "2026-11-16",
-    lines: [{ id: "0141-1", material: "conduit", sub: "25 mm", qty: 180, unit: "lengths", outsideEstimate: false }],
+    at: "2026-11-08T16:15",
+    neededBy: "2026-11-17",
+    lines: [{ id: "0141-1", material: "blocks", sub: "6 inch", qty: 1500, unit: "nos", outsideEstimate: false }],
+    taskId: "bhat-m4-ff-blocks",
   },
 ];
 
 export const seedPos: PoSeed[] = [
-  {
-    no: "PO-2026-0402",
-    requestNo: "MR-2026-0124",
-    projectId: "nair",
-    n: 8,
-    vendorId: "v04",
-    at: "2026-10-29T12:00",
-    by: "prakash",
-    lines: [
-      { lineId: "0124-1", qty: 1000, rate: 58, gstPercent: 18 },
-      { lineId: "0124-2", qty: 800, rate: 65, gstPercent: 18 },
-    ],
-    file: "PO-2026-0402.pdf (sample)",
-    billIn: "2026-11-06",
-  },
   {
     no: "PO-2026-0409",
     requestNo: "MR-2026-0127",
@@ -1383,17 +1272,6 @@ export const seedPos: PoSeed[] = [
     by: "prakash",
     lines: [{ lineId: "0130-1", qty: 2500, rate: 60, gstPercent: 18 }],
     file: "PO-2026-0412.pdf (sample)",
-  },
-  {
-    no: "PO-2026-0415",
-    requestNo: "MR-2026-0133",
-    projectId: "dsouza",
-    n: 2,
-    vendorId: "v06",
-    at: "2026-11-01T10:30",
-    by: "prakash",
-    lines: [{ lineId: "0133-1", qty: 2375, rate: 40, gstPercent: 18 }],
-    file: "PO-2026-0415.pdf (sample)",
   },
   {
     no: "PO-2026-0418",
@@ -1432,7 +1310,7 @@ export const REQUEST_NUMBERS: string[] = [
 
 // ---- Cost revisions, the cottage estimate and register notes ----
 
-export type RevisionSeed = {
+type RevisionSeed = {
   id: string;
   projectId: ProjectId;
   item: string;
@@ -1493,21 +1371,7 @@ export const seedRevisions: RevisionSeed[] = [
   },
 ];
 
-/**
- * @deprecated Site lines are no longer flagged as outside the estimate, so nothing asks for
- * this prefill any more. Kept only so older screens compile.
- */
-export const revisionToRaise = {
-  projectId: "nair" as ProjectId,
-  requestNo: "MR-2026-0140",
-  lineId: "0140-2",
-  item: "Anti-skid tiles for the pool deck, 420 sq ft",
-  amount: 36500,
-  days: 3,
-  specSheet: "S-412, pool deck finishes (sample file)",
-};
-
-export type RegisterNote = {
+type RegisterNote = {
   id: string;
   projectId: ProjectId;
   /** Whose register it sits in. */
@@ -1529,42 +1393,6 @@ export const registerNotes: RegisterNote[] = [
     text: "Rohan noted on 9 Nov that Meera's bank releases instalment 6 in two parts.",
   },
 ];
-
-/** The reason the client sees for splitting Iyer milestone 5. */
-export const SPLIT_REASON = "Your bank releases this stage in two parts.";
-
-/**
- * The cottage's revised pricing as fixed figures, for older screens. The live record is the
- * general one (pricing-data.ts seedPricingEvents, firm.revisedPricingFor("iyer-cottage")),
- * which works out the same figures.
- */
-export const cottageEstimate = {
-  projectId: "iyer-cottage" as ProjectId,
-  issuedOn: "2026-11-11",
-  validUntil: "2026-11-26",
-  partA: { area: 1850, rate: 2400, amount: 4440000 },
-  addOns: [{ name: "Rainwater harvesting tank", amount: 120000 }],
-  /** Part A plus add-ons, before GST. */
-  amount: 4560000,
-  gst: 820800,
-  total: 5380800,
-  partB: {
-    note: "Billed as that work happens, to be confirmed by Poetry",
-    items: [
-      { name: "Compound wall, gate and setback", formula: "420 ft × ₹2,000 + ₹3,00,000", amount: 1140000 },
-      { name: "Underground sump", formula: "₹1,50,000", amount: 150000 },
-    ],
-    amount: 1290000,
-    gst: 232200,
-    total: 1522200,
-  },
-  grandTotal: 6903000,
-  /** On ₹45,60,000, the agreed split. The sign-up was paid on the old amount; the gap sits in instalment 1. */
-  schedule: [216000, 696000, 684000, 456000, 456000, 456000, 364800, 364800, 364800, 364800, 136800],
-  gapNote: "The sign-up was paid on the old amount. The ₹12,000 gap (5% of ₹2,40,000) goes into instalment 1.",
-  addendum: "Addendum 1 to your agreement for Iyer Farm Cottage, dated 11 Nov 2026",
-  emailed: ["lakshmi", "prakash", "shalini"] as PersonId[],
-};
 
 // ---- Tasks and the time log ----
 
@@ -1595,11 +1423,11 @@ export type TimeEntry = {
 };
 
 const ANANYA: Record<string, Pick<TaskSeed, "projectId" | "dueAt" | "submittedAt" | "acceptedAt" | "short">> = {
-  t1: { projectId: "dsouza", dueAt: "2026-11-11T18:00" },
+  t1: { projectId: "iyer", dueAt: "2026-11-11T18:00" },
   t2: { projectId: "iyer", dueAt: "2026-11-13T12:00" },
   t3: { projectId: "iyer", dueAt: "2026-11-10T18:00", short: "staircase railing detail" },
   t4: {
-    projectId: "nair",
+    projectId: "iyer",
     dueAt: "2026-11-10T18:00",
     submittedAt: "2026-11-10T17:40",
     short: "compound wall elevation",
@@ -1671,15 +1499,15 @@ export const seedTasks: TaskSeed[] = [
   },
   {
     id: "t8",
-    title: "Flooring check visit",
-    project: "Nair Farmhouse",
+    title: "Block work check visit",
+    project: "Iyer Residence",
     deliverable: "Site note in the thread",
     assignedBy: "shalini",
     assignedOn: "2026-11-10",
     status: "planned",
     loggedHours: 0,
     person: "vikram",
-    projectId: "nair",
+    projectId: "iyer",
     kind: "work",
     dueAt: "2026-11-13T17:00",
   },
@@ -1713,23 +1541,21 @@ export const seedTasks: TaskSeed[] = [
   },
   {
     id: "m2",
-    title: "Measure the tiling area, Nair verandah",
-    project: "Nair Farmhouse",
+    title: "Measure the door frame openings, first floor",
+    project: "Iyer Residence",
     deliverable: "Measurement sheet (PDF)",
     assignedBy: "suresh",
     assignedOn: "2026-11-06",
     status: "submitted",
     loggedHours: 3,
     person: "manjunath",
-    projectId: "nair",
+    projectId: "iyer",
     kind: "work",
     dueAt: "2026-11-10T18:00",
     submittedAt: "2026-11-10T16:20",
-    short: "tiling measurement",
+    short: "door frame measurement",
   },
   consultation("c-iyer", "iyer", "Iyer Residence", "vikram"),
-  consultation("c-nair", "nair", "Nair Farmhouse", "vikram"),
-  consultation("c-dsouza", "dsouza", "D'Souza Villa", "lakshmi"),
   consultation("c-cottage", "iyer-cottage", "Iyer Farm Cottage", "lakshmi"),
 ];
 
@@ -1743,17 +1569,17 @@ export const seedTime: TimeEntry[] = [
       ["ananya", "t5", "iyer", "2026-11-04", 1.5],
       ["ananya", "t3", "iyer", "2026-11-04", 1.5],
       ["ananya", "t3", "iyer", "2026-11-05", 2],
-      ["ananya", "t4", "nair", "2026-11-06", 2],
-      ["ananya", "t4", "nair", "2026-11-09", 2],
-      ["ananya", "t1", "dsouza", "2026-11-10", 1],
-      ["ananya", "t1", "dsouza", "2026-11-11", 1],
+      ["ananya", "t4", "iyer", "2026-11-06", 2],
+      ["ananya", "t4", "iyer", "2026-11-09", 2],
+      ["ananya", "t1", "iyer", "2026-11-10", 1],
+      ["ananya", "t1", "iyer", "2026-11-11", 1],
       ["karan", "t6", "iyer-cottage", "2026-11-09", 1.5],
       ["karan", "t6", "iyer-cottage", "2026-11-10", 1.5],
       ["suresh", "s1", "iyer", "2026-11-10", 1],
       ["manjunath", "m1", "iyer", "2026-11-09", 0.5],
       ["manjunath", "m1", "iyer", "2026-11-10", 1],
-      ["manjunath", "m2", "nair", "2026-11-06", 1.5],
-      ["manjunath", "m2", "nair", "2026-11-10", 1.5],
+      ["manjunath", "m2", "iyer", "2026-11-06", 1.5],
+      ["manjunath", "m2", "iyer", "2026-11-10", 1.5],
     ] as [PersonId, string, ProjectId, string, number][]
   ).map(([person, taskId, projectId, date, hours], i) => ({
     id: `te${i + 1}`,
@@ -1836,7 +1662,7 @@ export const performance: PerformanceRow[] = [
   },
 ];
 
-export type CourseBlock = {
+type CourseBlock = {
   title: string;
   projectId: ProjectId;
   assigned: string;
@@ -1851,30 +1677,25 @@ export type CourseBlock = {
 export const courses: Partial<Record<PersonId, CourseBlock[]>> = {
   ananya: [
     { title: "Terrace plan, first version", projectId: "iyer", assigned: "2026-10-16", due: "2026-10-23", accepted: "2026-10-23", revisions: 1, lateDays: 0 },
-    { title: "Ground floor plan, version 2", projectId: "dsouza", assigned: "2026-10-20", due: "2026-10-28", accepted: "2026-10-27", revisions: 0, lateDays: 0 },
-    { title: "Verandah column detail", projectId: "nair", assigned: "2026-10-14", due: "2026-10-20", accepted: "2026-10-24", revisions: 2, lateDays: 4 },
+    { title: "Ground floor door schedule", projectId: "iyer", assigned: "2026-10-20", due: "2026-10-28", accepted: "2026-10-27", revisions: 0, lateDays: 0 },
+    { title: "Portico column detail", projectId: "iyer", assigned: "2026-10-14", due: "2026-10-20", accepted: "2026-10-24", revisions: 2, lateDays: 4 },
     { title: "Kitchen specification, first version", projectId: "iyer", assigned: "2026-10-28", due: "2026-11-04", accepted: "2026-11-05", revisions: 1, lateDays: 1 },
     { title: "Second floor and terrace plan, second version", projectId: "iyer", assigned: "2026-11-02", due: "2026-11-09", accepted: "2026-11-09", revisions: 0, lateDays: 0 },
   ],
   karan: [
-    { title: "Roof truss layout", projectId: "nair", assigned: "2026-10-12", due: "2026-10-19", accepted: "2026-10-26", revisions: 2, lateDays: 7 },
+    { title: "Roof truss layout", projectId: "iyer-cottage", assigned: "2026-10-12", due: "2026-10-19", accepted: "2026-10-26", revisions: 2, lateDays: 7 },
     { title: "Farm cottage concept plan", projectId: "iyer-cottage", assigned: "2026-10-13", due: "2026-10-23", accepted: "2026-10-29", revisions: 2, lateDays: 6 },
-    { title: "Staircase section", projectId: "dsouza", assigned: "2026-10-19", due: "2026-10-26", accepted: "2026-10-26", revisions: 0, lateDays: 0 },
-    { title: "Electrical layout, ground floor", projectId: "dsouza", assigned: "2026-10-27", due: "2026-11-02", accepted: "2026-11-04", revisions: 1, lateDays: 2 },
-    { title: "Kitchen elevation", projectId: "nair", assigned: "2026-11-02", due: "2026-11-06", accepted: "2026-11-10", revisions: 1, lateDays: 4 },
+    { title: "Staircase section", projectId: "bhat", assigned: "2026-10-19", due: "2026-10-26", accepted: "2026-10-26", revisions: 0, lateDays: 0 },
+    { title: "Electrical layout, ground floor", projectId: "bhat", assigned: "2026-10-27", due: "2026-11-02", accepted: "2026-11-04", revisions: 1, lateDays: 2 },
+    { title: "Kitchen elevation", projectId: "iyer-cottage", assigned: "2026-11-02", due: "2026-11-06", accepted: "2026-11-10", revisions: 1, lateDays: 4 },
   ],
 };
-
-/** The plain finding for Vikram's team page. */
-export const TEAM_FINDING = "Karan is late on 4 of his last 5 tasks, mostly farmhouses.";
 
 // ---- Advisory hours ----
 
 export type Pool = { granted: number; used: number };
 
-export type Credits = { projectId: ProjectId; before: Pool; during: Pool; constructionStarted: boolean };
-
-export type CreditRequest = { id: string; projectId: ProjectId; by: string; hours: number; at: string };
+type Credits = { projectId: ProjectId; before: Pool; during: Pool; constructionStarted: boolean };
 
 export type CreditAddition = {
   id: string;
@@ -1899,18 +1720,10 @@ export const seedCredits: Credits[] = [
     constructionStarted: true,
   },
   { projectId: "iyer-cottage", before: { granted: 12, used: 4.5 }, during: { granted: 8, used: 0 }, constructionStarted: false },
-  { projectId: "nair", before: { granted: 12, used: 12 }, during: { granted: 8, used: 7.5 }, constructionStarted: true },
-  { projectId: "dsouza", before: { granted: 12, used: 10 }, during: { granted: 8, used: 1.5 }, constructionStarted: true },
   { projectId: "bhat", before: { granted: 12, used: 12 }, during: { granted: 8, used: 12.5 }, constructionStarted: true },
   { projectId: "fernandes", before: { granted: 12, used: 12 }, during: { granted: 8, used: 8 }, constructionStarted: true },
   { projectId: "sharma", before: { granted: 12, used: 0 }, during: { granted: 8, used: 0 }, constructionStarted: false },
 ];
-
-/**
- * @deprecated Hours asked for are client requests now, routed to the Project Head, not BD:
- * Priya Nair's 4 hours is `req-nair-1` in bd-data.ts `seedDeskEvents`.
- */
-export const seedCreditRequests: CreditRequest[] = [];
 
 export const seedAdditions: CreditAddition[] = [
   {
@@ -1927,11 +1740,6 @@ export const seedAdditions: CreditAddition[] = [
   },
 ];
 
-/**
- * @deprecated Hours are charged at the admin's architect fee now: `firm.feeRule.ratePerHour`
- * (seed `SEED_FEE_RULE` in bd-data.ts, ₹3,500 an hour plus GST). Kept for the older hours screens.
- */
-export const HOUR_PRICE = 5000;
 /** Low means this many hours or fewer left in the current pool. */
 export const LOW_HOURS = 3;
 
@@ -2047,26 +1855,6 @@ export const seedPosts: Post[] = [
     storey: "first",
     kind: "post",
   },
-  {
-    id: "p9",
-    projectId: "nair",
-    by: "imran",
-    at: "2026-11-10T11:00",
-    text: "Tiles request seen. Getting quotes from Tile Mart and one more.",
-    photos: [],
-    storey: null,
-    kind: "post",
-  },
-  {
-    id: "p10",
-    projectId: "nair",
-    by: "suresh",
-    at: "2026-11-10T17:10",
-    text: "External plaster done on the east and north faces. West face next.",
-    photos: ["sand"],
-    storey: null,
-    kind: "post",
-  },
 ];
 
 // ---- Approval log and audit trail (seed) ----
@@ -2120,7 +1908,7 @@ export const seedLog: LogEntry[] = [
     kind: "staff",
     action: "Uploaded PO-2026-0418 for MR-2026-0136, 500 of 850 kg.",
   },
-  { id: "l18", at: "2026-10-25T17:30", by: "suresh", projectId: "iyer", kind: "staff", action: "Marked Iyer Residence milestone 3 done, with 3 photos." },
+  { id: "l18", at: "2026-10-25T17:30", by: "suresh", projectId: "iyer", kind: "staff", action: "Marked Iyer Residence stage 3 complete, with 3 photos." },
   {
     id: "l19",
     at: "2026-11-09T10:15",
@@ -2154,7 +1942,6 @@ export const seedLog: LogEntry[] = [
     kind: "staff",
     action: "Recorded ₹5,90,000 from the bank for Bhat Residence letter 0033.",
   },
-  { id: "l23", at: "2026-11-10T11:00", by: "imran", projectId: "nair", kind: "staff", action: "Marked MR-2026-0140 seen." },
   {
     id: "l24",
     at: "2026-09-14T15:20",
@@ -2175,7 +1962,7 @@ export const seedLog: LogEntry[] = [
 
 // ---- Designs on other projects (summary rows for staff) ----
 
-export type DesignSummary = {
+type DesignSummary = {
   projectId: ProjectId;
   designId: string;
   title: string;
@@ -2187,12 +1974,12 @@ export type DesignSummary = {
 
 export const designSummaries: DesignSummary[] = [
   {
-    projectId: "dsouza",
-    designId: "m2-grill",
-    title: "Window & skylight grill",
-    version: 2,
+    projectId: "bhat",
+    designId: "m4-door-frames",
+    title: "Door frames",
+    version: 1,
     sentAt: "2026-11-02T16:00",
-    by: "ananya",
+    by: "karan",
     status: "awaiting",
   },
 ];
@@ -2222,7 +2009,7 @@ export type DraftStep1 = {
   name?: string;
 };
 
-export type DraftStep2 = {
+type DraftStep2 = {
   /** Set from the spec (SpecSheet.category); still saved for older steps that have no spec. */
   category: CategoryId;
   /** Built-up area, sq ft. */
@@ -2240,7 +2027,7 @@ export type DraftStep2 = {
   lineOverrides?: DraftSpecChange[];
 };
 
-export type DraftStep3 = {
+type DraftStep3 = {
   agreementFile?: string;
   signedOn?: string;
   scheduleApproved?: boolean;
@@ -2250,7 +2037,7 @@ export type DraftStep3 = {
   signUp?: { amount: number; on: string; reference: string };
 };
 
-export type DraftStep4 = {
+type DraftStep4 = {
   poc?: PersonId;
   head?: PersonId;
   architects?: PersonId[];
@@ -2345,7 +2132,11 @@ export const emailRules: { event: string; to: string }[] = [
   { event: "Client approves or asks for changes on a design", to: "The Project Head and the uploading architect" },
   { event: "Payment raised", to: "The client" },
   { event: "Client accepts a stage or approves a payment", to: "The Project Head and the accountant" },
-  { event: "Material request raised", to: "Procurement for that site, with project, material and quantity" },
+  { event: "Material request raised", to: "Procurement for that site and the procurement lead, with the project code, stage, engineer, material and quantity" },
+  { event: "Instalment received", to: "The site's engineers and the Project Manager: the stage it opens is open" },
+  { event: "Stage marked complete", to: "The Project Head and the accountant: the next instalment is due" },
+  { event: "Weekly site photos posted", to: "The client" },
+  { event: "Saturday morning: weekly site photos due", to: "The site's engineers. The Project Manager when a week is missed" },
   { event: "Cost revision raised", to: "Everyone on the project, client included" },
   { event: "Rate below the spec sheet, or revised pricing, for approval", to: "The Business Head" },
   { event: "Revised pricing sent", to: "The client" },
@@ -2377,7 +2168,7 @@ export type DeletedTarget =
   | { kind: "vendor"; vendorId: string }
   | { kind: "bill"; billId: string };
 
-export type EventBody =
+type EventBody =
   | {
       kind: "request.raised";
       no: string;
@@ -2388,6 +2179,8 @@ export type EventBody =
       queued?: boolean;
       /** The site task the material is for. */
       taskId?: string;
+      /** Ordered from the open stage's own material list. `n` is that stage. */
+      fromStage?: boolean;
     }
   | { kind: "request.sent"; no: string }
   | { kind: "request.seen"; no: string }
@@ -2492,12 +2285,11 @@ export type EventBody =
   // ---- Spec sheets and revised pricing (pricing-data.ts) ----
   | PricingEventBody
   // ---- Drawings: uploads, receipts, flags and the admin's lists (drawing-data.ts) ----
-  | DrawingEventBody;
+  | DrawingEventBody
+  | SiteEventBody;
 
 /** One entry in the record. `id` is "e1", "e2", ... in order; `at` comes from stampNow(). */
 export type FirmEvent = EventBody & { id: string; at: string; by: PersonId };
 
 /** What a writer passes: the event without its id and time, which the store adds. */
 export type NewEvent = EventBody & { by: PersonId };
-
-export type EventKind = FirmEvent["kind"];

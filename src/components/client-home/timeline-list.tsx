@@ -10,8 +10,11 @@ import type { ProjectId } from "@/lib/firm-data";
 import { formatDate, formatShortDate } from "@/lib/format";
 import type { TimelineInstalment, TimelineStage, TimelineView } from "@/lib/portal";
 import { requestAnchor, stageAnchor } from "@/lib/project-routes";
+import type { ClientWeek } from "@/lib/site-stages";
 import type { StageKey, StageRequests } from "@/lib/stage-requests";
+import { dateRangeWords, instalmentName, stageFigure } from "@/lib/words";
 import { CheckIcon } from "./icons";
+import { StageWeeks } from "./stage-weeks";
 import {
   addedLabel,
   Diamond,
@@ -24,13 +27,14 @@ import {
   weekSpan,
 } from "./week-gantt";
 
-// Her stage list: one row per workflow stage with its weeks, the instalment that opens it (a
-// brick pill with its due week until the project reaches that week, plain after; phones only,
+// Her stage list: one row per workflow stage with its dates, the instalment that opens it (a
+// brick pill with its due week's date until the project reaches that week, plain after; phones only,
 // the week chart above shows them from 768 px), and its expected finish. A stage opens on tap:
-// the requests she raised inside it with where each stands (and a cost to approve), and
-// "Request a change" while the stage is not finished. The stage in hand starts open. What is
-// already finished folds into one line each (before construction, milestones done) and opens
-// on tap, so the list stays short. A link to "#stage-m5" or "#request-<id>" opens that stage.
+// the weeks the site posted while it was built (photos, how far, remarks), the requests she
+// raised inside it with where each stands (and a cost to approve), and "Request a change"
+// while the stage is not finished. The stage in hand starts open. What is already finished
+// folds into one line each (before construction, stages done) and opens on tap, so the list
+// stays short. A link to "#stage-m5" or "#request-<id>" opens that stage.
 
 function subscribeHash(onChange: () => void) {
   window.addEventListener("hashchange", onChange);
@@ -54,7 +58,7 @@ function Pins({ list }: { list: TimelineInstalment[] }) {
   return (
     <span className="inline-flex items-center gap-2 md:hidden">
       {list.map((i) => {
-        const short = i.n === 0 ? "Sign-up" : `Inst. ${i.n}`;
+        const short = instalmentName(i.n);
         return instalmentAhead(i) ? (
           <span key={i.n} className="wk-due-pill" title={`${i.label} · ${i.status}`}>
             <span aria-hidden="true">
@@ -72,6 +76,20 @@ function Pins({ list }: { list: TimelineInstalment[] }) {
           </span>
         );
       })}
+    </span>
+  );
+}
+
+/** The weeks posted in a stage, as a camera and a count. */
+function WeeksChip({ n }: { n: number }) {
+  if (n === 0) return null;
+  return (
+    <span className="glass-chip gap-1.5">
+      <svg viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinejoin="round" aria-hidden="true" focusable="false">
+        <path d="M2.8 6.5h3.4l1.5-2.2h4.6l1.5 2.2h3.4v9.6H2.8z M10 13.6a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4z" />
+      </svg>
+      <span className="figure">{n}</span>
+      <span className="sr-only">{n === 1 ? "week of site photos" : "weeks of site photos"}</span>
     </span>
   );
 }
@@ -98,6 +116,7 @@ function Row({
   lockedFirst,
   added,
   group,
+  weeks,
   open,
   onToggle,
   asking,
@@ -109,6 +128,8 @@ function Row({
   /** Days her changes add here, printed in brick. */
   added: number;
   group: StageRequests | undefined;
+  /** The weeks the site posted for this stage, newest first. */
+  weeks: ClientWeek[];
   open: boolean;
   onToggle: () => void;
   asking: Asking | null;
@@ -116,7 +137,7 @@ function Row({
 }) {
   const state = stage.state;
   const canAsk = !!asking?.mayAsk && !!group?.canRequest;
-  const openable = !!asking && !!group && (group.requests.length > 0 || canAsk);
+  const openable = weeks.length > 0 || (!!asking && !!group && (group.requests.length > 0 || canAsk));
   const panelId = `stage-panel-${stage.id}`;
   const body = (
     <>
@@ -145,7 +166,10 @@ function Row({
           </span>
         )}
         {lockedFirst && stage.milestone && <span className="text-13 text-ink-soft">After instalment {stage.milestone}</span>}
-        <RequestChip group={group} />
+        <span className="flex flex-wrap items-center justify-end gap-1">
+          <WeeksChip n={weeks.length} />
+          <RequestChip group={group} />
+        </span>
       </span>
     </>
   );
@@ -162,7 +186,7 @@ function Row({
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
           onClick={onToggle}
-          className="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 text-left"
+          className="grid min-h-11 w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 text-left"
         >
           {body}
           <svg
@@ -181,13 +205,20 @@ function Row({
           <div className="wk-mini flex-1" aria-hidden="true">
             <span style={{ transform: `scaleX(${stage.percent / 100})` }} />
           </div>
-          <span className="figure text-13 text-ink">{stage.percent}%</span>
+          <span className="figure text-13 text-ink">
+            {stage.milestone !== null ? stageFigure(stage.milestone, stage.percent) : `${stage.percent}%`}
+          </span>
         </div>
       )}
-      {openable && open && asking && group && (
-        <div id={panelId} className="grid gap-2 pt-1 sm:pl-[34px]">
-          <RequestRows requests={group.requests} label={`Your requests in ${stage.short}`} focusId={asking.focusId} />
-          {canAsk && <StageChangeAsk projectId={asking.projectId} stage={stage.id} stageName={stage.short} />}
+      {openable && open && (
+        <div id={panelId} className="grid gap-3 pt-1 sm:pl-[34px]">
+          <StageWeeks weeks={weeks} stageName={stage.short} />
+          {asking && group && (
+            <div className="grid gap-2">
+              <RequestRows requests={group.requests} label={`Your requests in ${stage.short}`} focusId={asking.focusId} />
+              {canAsk && <StageChangeAsk projectId={asking.projectId} stage={stage.id} stageName={stage.short} />}
+            </div>
+          )}
         </div>
       )}
     </li>
@@ -233,10 +264,13 @@ function Folded({
 export function TimelineList({
   timeline,
   requests,
+  weeks = [],
   projectId,
   mayAsk = false,
 }: {
   timeline: TimelineView;
+  /** The weeks the site posted for her (firm.clientWeekly), newest first: each shows inside its stage. */
+  weeks?: ClientWeek[];
   /** Her requests by stage (firm.requestsByStage): each stage then opens to them and to "Request a change". */
   requests?: StageRequests[];
   projectId?: ProjectId;
@@ -273,6 +307,7 @@ export function TimelineList({
       lockedFirst={stage.id === firstLocked}
       added={addedLabel(stages, stages.indexOf(stage))}
       group={groupOf(stage.id)}
+      weeks={stage.milestone === null ? [] : weeks.filter((w) => w.stage === stage.milestone)}
       open={isOpen(stage.id)}
       onToggle={() => setToggled((t) => ({ ...t, [stage.id]: !isOpen(stage.id) }))}
       asking={asking}
@@ -287,7 +322,7 @@ export function TimelineList({
   const build = stages.filter((s) => s.phase === "construction");
   const close = stages.filter((s) => s.phase === "close-out");
   const preDone = pre.every((s) => s.state === "done");
-  // Milestones finished from the start fold into one line once there are two or more.
+  // Stages finished from the start fold into one line once there are two or more.
   const doneCount = build.findIndex((s) => s.state !== "done");
   const builtRun = doneCount === -1 ? build.length : doneCount;
   const folded = builtRun >= 2 ? build.slice(0, builtRun) : [];
@@ -316,7 +351,7 @@ export function TimelineList({
         {preDone ? (
           <Folded
             title="Before construction"
-            weeks={`P1–P${pre[pre.length - 1]?.toWeek ?? 8}`}
+            weeks={dateRangeWords(pre[0].expectedStart, pre[pre.length - 1].doneOn ?? pre[pre.length - 1].expectedEnd)}
             count={pre.length}
             startOpen={holds(pre)}
           >
@@ -327,8 +362,8 @@ export function TimelineList({
         )}
         {folded.length > 0 && (
           <Folded
-            title={`Milestones 1–${folded.length}`}
-            weeks={`W${folded[0].fromWeek}–${folded[folded.length - 1].toWeek}`}
+            title={`Stages 1–${folded.length}`}
+            weeks={dateRangeWords(folded[0].expectedStart, folded[folded.length - 1].doneOn ?? folded[folded.length - 1].expectedEnd)}
             count={folded.length}
             startOpen={holds(folded)}
           >

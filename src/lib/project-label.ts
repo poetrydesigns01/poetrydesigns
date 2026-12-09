@@ -11,7 +11,7 @@ import type { ProjectSeed, StaffRole } from "./firm-data";
 type Named = Pick<ProjectSeed, "name" | "code">;
 
 /** Whether a viewer knows projects by their code: business development. */
-export function knowsProjectsByCode(role: StaffRole | "client" | null | undefined): boolean {
+function knowsProjectsByCode(role: StaffRole | "client" | null | undefined): boolean {
   return role === "bd";
 }
 

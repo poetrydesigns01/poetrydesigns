@@ -5,7 +5,6 @@
 
 import Link from "next/link";
 import { useId, useState, type FormEvent, type Ref } from "react";
-import { Empty, Panel } from "@/components/admin/glass-kit";
 import { Chip, ChipGroup, field } from "@/components/register/chips";
 import { Field } from "@/components/register/field";
 import { usePause } from "@/components/register/recording-pause";
@@ -34,45 +33,6 @@ export function requestTitle(r: ClientRequestView): string {
   if (r.type !== "hours") return r.title;
   const n = r.hours ?? 0;
   return `${n} more ${n === 1 ? "hour" : "hours"}`;
-}
-
-export function ClientRequests({
-  requests,
-  title = "Client requests",
-  showProject = false,
-  empty = "No requests",
-  id,
-}: {
-  requests: ClientRequestView[];
-  title?: string;
-  /** On the desk, where rows come from several projects (each row then names its stage too). */
-  showProject?: boolean;
-  empty?: string;
-  id?: string;
-}) {
-  const waiting = requests.filter((r) => r.waitingOn === "head").length;
-  // Those waiting on the head first, the longest wait at the top; then the rest as they came.
-  const rows = [
-    ...requests.filter((r) => r.waitingOn === "head").sort((a, b) => (a.waitingSince ?? "").localeCompare(b.waitingSince ?? "")),
-    ...requests.filter((r) => r.waitingOn !== "head"),
-  ];
-  return (
-    <Panel
-      id={id}
-      title={title}
-      aside={waiting > 0 ? <StatusChip tone="waiting">{`${waiting} to decide`}</StatusChip> : undefined}
-    >
-      {requests.length === 0 ? (
-        <Empty>{empty}</Empty>
-      ) : (
-        <ul className="grid gap-1">
-          {rows.map((r) => (
-            <RequestRow key={r.id} r={r} showProject={showProject} showStage={showProject} />
-          ))}
-        </ul>
-      )}
-    </Panel>
-  );
 }
 
 /**

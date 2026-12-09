@@ -12,6 +12,7 @@ import { useFirm, useViewer } from "@/lib/demo-store";
 import { estimate, estimateInputFor, type EstimateInput } from "@/lib/estimate";
 import type { ProjectId } from "@/lib/firm-data";
 import { formatDate, inr } from "@/lib/format";
+import { postFirst } from "@/lib/posts";
 
 // One estimate on an A4 sheet that prints alone, with a side column from 1024 px: the
 // figures (Kulkarni Eco Home's draft only) and the grand total. The figures tried here are
@@ -38,7 +39,7 @@ export function EstimatePage({ id }: { id: ProjectId }) {
   const rate = input?.rate ?? 0;
   const last = draft?.rateApproval?.steps.findLast((s) => s.specId === specId && s.rate === rate);
   const held = sheetRate !== null && rate > 0 && rate < sheetRate && last?.kind !== "approved" && !firm.isBusinessHead(me.id);
-  const head = firm.person(firm.businessHead)?.first ?? "Rohan";
+  const head = postFirst(firm, "businessHead");
   const heldLine =
     last?.kind === "requested"
       ? `Held until ${head} approves the ${inr(rate)} rate.`

@@ -63,7 +63,7 @@ export function chargedHours(type: ClientRequestBody["type"], hours: number, rul
   return type === "design-change" ? Math.max(h, rule.minChangeHours) : h;
 }
 
-export type ClientRequestStatus =
+type ClientRequestStatus =
   | "with-head"
   | "declined"
   | "fee-with-client"
@@ -73,7 +73,7 @@ export type ClientRequestStatus =
   | "paid"
   | "waived";
 
-export const REQUEST_STATUS_WORDS: Record<ClientRequestStatus, string> = {
+const REQUEST_STATUS_WORDS: Record<ClientRequestStatus, string> = {
   "with-head": "With Project Head",
   declined: "Declined",
   "fee-with-client": "Fee with client",
@@ -113,7 +113,7 @@ export type FeeView = FeeQuote & {
   reference?: string;
 };
 
-export type EscalationView = {
+type EscalationView = {
   to: PersonId;
   by: PersonId;
   at: string;
@@ -128,7 +128,7 @@ export type EscalationView = {
 export type ClientRequestView = Omit<ClientRequestBody, "stage"> & {
   /** The stage it was raised inside: as the client named it, or the stage in hand that day for an older one. */
   stage: StageKey;
-  /** "Milestone 5". */
+  /** "Stage 5". */
   stageName: string;
   /** "First floor roof slab". */
   stageShort: string;

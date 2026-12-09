@@ -50,10 +50,6 @@ async function InviteFromParams({ params }: { params: Promise<{ token: string }>
         </div>
 
         <InviteForm opens={invite.opens} />
-
-        <p className="border-t border-ink/10 pt-3 text-13 text-ink-soft">
-          Nothing is checked here. Opening your home signs you in as Meera.
-        </p>
       </section>
     </div>
   );

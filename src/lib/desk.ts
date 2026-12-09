@@ -12,6 +12,8 @@ import {
   type ClientRequestType,
   type FeeQuote,
   type FeeRule,
+  type LeadSource,
+  type ProspectLevel,
 } from "./bd-data";
 import { TODAY } from "./demo-data";
 import {
@@ -35,12 +37,14 @@ import {
   type PersonId,
   type ProjectId,
 } from "./firm-data";
-import { addDays, datePart, daysBetween, inr } from "./format";
+import { addDays, datePart, daysBetween, formatShortDate, formatTime, inr } from "./format";
 import { DRAWING_HREF, DUE_SOON_DAYS, RECTIFY_DAYS } from "./drawing-schedule";
 import type { DrawingWaitRow } from "./drawings";
 import { PRICING_HREF } from "./pricing";
 import type { Tone } from "./portal";
 import { PROJECT_HREF } from "./project-routes";
+import { SITE_HREF } from "./site-stages";
+import { TODAY_HREF } from "./staff-routes";
 import {
   currentStageOf,
   groupRequestsByStage,
@@ -50,6 +54,7 @@ import {
   type StageKey,
   type StageRequests,
 } from "./stage-requests";
+import { leadsHeadline, requestStatusWords, stageName } from "./words";
 import {
   addMonths,
   deriveProspects,
@@ -84,13 +89,9 @@ export const DESK_HREF = {
       ? "/staff/site/tasks"
       : role === "architect"
         ? "/staff/architect/tasks"
-        : role === "admin"
-          ? "/staff/admin"
-          : role === "bd"
-            ? "/staff/bd"
-            : role === "finance"
-              ? "/staff/finance"
-              : "/client",
+        : role === "admin" || role === "bd" || role === "finance"
+          ? TODAY_HREF[role]
+          : "/client",
   siteStage: (id: ProjectId) => `/staff/site/stage?project=${id}`,
   client: "/client",
   clientRequests: "/client/hours",
@@ -104,7 +105,7 @@ export const DESK_HREF = {
 /** under 2 days normal; 2 to 4 days waiting; 5+ days or past a due date urgent. */
 export type WaitTier = "normal" | "waiting" | "urgent";
 
-export const WAIT_DAYS = { waiting: 2, urgent: 5 };
+const WAIT_DAYS = { waiting: 2, urgent: 5 };
 
 /** Whole days from `since` (a date or a stamp) to TODAY, never below 0. */
 export function waitedDaysOf(since: string, today: string = TODAY): number {
@@ -119,7 +120,7 @@ export function tierOf(waitedDays: number, due?: string | null, today: string = 
   return "normal";
 }
 
-export type AttentionKind =
+type AttentionKind =
   | "approval"
   | "task"
   | "review"
@@ -172,7 +173,7 @@ export function sortAttention(items: AttentionItem[]): AttentionItem[] {
   return [...items].sort((a, b) => TIER_RANK[a.tier] - TIER_RANK[b.tier] || a.since.localeCompare(b.since) || a.id.localeCompare(b.id));
 }
 
-export type ProjectAttention = {
+type ProjectAttention = {
   projectId: ProjectId;
   project: ProjectView;
   reasons: { kind: "held" | "late" | "overdue" | "nps" | "escalation" | "waiting"; words: string; tone: Tone }[];
@@ -185,20 +186,20 @@ export type ProjectAttention = {
 
 export type NpsBand = "promoter" | "passive" | "detractor";
 
-export type NpsAnswer = {
+type NpsAnswer = {
   id: string;
   projectId: ProjectId;
   score: number;
   comment?: string;
   milestone: number;
-  /** "Milestone 3", "Design approved", "Handover". */
+  /** "Stage 3", "Design approved", "Handover". */
   point: string;
   at: string;
   by: PersonId;
   band: NpsBand;
 };
 
-export type NpsSummary = {
+type NpsSummary = {
   /** Promoters % minus detractors %, -100 to 100; null with no answers. */
   nps: number | null;
   count: number;
@@ -207,20 +208,20 @@ export type NpsSummary = {
   detractors: number;
 };
 
-export type NpsTrendPoint = { month: string; nps: number | null; count: number };
+type NpsTrendPoint = { month: string; nps: number | null; count: number };
 
 /**
  * One project's answers. A project has one client, so it has no NPS of its own: show the latest
  * score (what the measure counts) and the earlier ones as history.
  */
-export type ProjectNps = {
+type ProjectNps = {
   projectId: ProjectId;
   latest: NpsAnswer | null;
   /** Newest first. */
   answers: NpsAnswer[];
 };
 
-export type PersonNps = NpsSummary & {
+type PersonNps = NpsSummary & {
   personId: PersonId;
   /** The latest answer of each of their clients, newest first. */
   latest: NpsAnswer[];
@@ -228,14 +229,14 @@ export type PersonNps = NpsSummary & {
   trend: NpsTrendPoint[];
 };
 
-export type NpsAsk = { projectId: ProjectId; milestone: number; point: string; since: string };
+type NpsAsk = { projectId: ProjectId; milestone: number; point: string; since: string };
 
-export function bandOf(score: number): NpsBand {
+function bandOf(score: number): NpsBand {
   return score >= 9 ? "promoter" : score <= 6 ? "detractor" : "passive";
 }
 
 /** Promoters % minus detractors %, rounded; null when there are no scores. */
-export function npsOf(scores: number[]): NpsSummary {
+function npsOf(scores: number[]): NpsSummary {
   const promoters = scores.filter((s) => s >= 9).length;
   const detractors = scores.filter((s) => s <= 6).length;
   const count = scores.length;
@@ -248,8 +249,8 @@ export function npsOf(scores: number[]): NpsSummary {
   };
 }
 
-export function npsPointWords(milestone: number): string {
-  return milestone === NPS_DESIGN ? "Design approved" : milestone === NPS_HANDOVER ? "Handover" : `Milestone ${milestone}`;
+function npsPointWords(milestone: number): string {
+  return milestone === NPS_DESIGN ? "Design approved" : milestone === NPS_HANDOVER ? "Handover" : `Stage ${milestone}`;
 }
 
 // ---- Engagement and appraisals ----
@@ -260,9 +261,9 @@ export function replyWords(hours: number | null): string {
   return hours >= 48 ? `${Math.round(hours / 24)} d` : `${Math.round(hours * 10) / 10} h`;
 }
 
-export type ReplyPair = { projectId: ProjectId; from: string; at: string; repliedBy: PersonId | null; repliedAt: string | null };
+type ReplyPair = { projectId: ProjectId; from: string; at: string; repliedBy: PersonId | null; repliedAt: string | null };
 
-export type Engagement = {
+type Engagement = {
   personId: PersonId;
   /** Client messages this person answered. */
   replies: number;
@@ -326,9 +327,9 @@ export type ArchitectMember = {
   note?: string;
 };
 
-export type ArchitectTeam = { projectId: ProjectId; head: PersonId; members: ArchitectMember[] };
+type ArchitectTeam = { projectId: ProjectId; head: PersonId; members: ArchitectMember[] };
 
-export type ArchitectInvite = { projectId: ProjectId; personId: PersonId; by: PersonId; at: string; note?: string };
+type ArchitectInvite = { projectId: ProjectId; personId: PersonId; by: PersonId; at: string; note?: string };
 
 export type ArchitectStrengths = {
   personId: PersonId;
@@ -361,15 +362,90 @@ export type ProjectThumbnail =
   | { kind: "upload"; src: string; setAt: string; setBy: PersonId }
   | { kind: "drawing"; category: CategoryId };
 
-/** A project's stage as one chip: "Milestone 4", "Design", "Held", "Handed over", "Onboarding". */
+/** A project's stage as one chip: "Stage 4", "Design", "Held", "Handed over", "Onboarding". */
 export function projectStageChip(p: ProjectView): { words: string; tone: Tone } {
   if (p.phase === "handed-over") return { words: "Handed over", tone: "done" };
   if (p.phase === "draft") return { words: "Onboarding", tone: "locked" };
   const held = p.plan?.stages.find((s) => s.state === "held");
   if (held) return { words: "Held", tone: "late" };
-  if (p.currentMilestone) return { words: `Milestone ${p.currentMilestone}`, tone: "progress" };
+  if (p.currentMilestone) return { words: `Stage ${p.currentMilestone}`, tone: "progress" };
   if (p.phase === "invited") return { words: "Invited", tone: "waiting" };
   return { words: "Design", tone: "progress" };
+}
+
+// ---- Leads: the top of business development's first page ----
+
+/** One row of the lead strip: a new lead nobody has called, or a follow-up that has fallen due. */
+export type LeadRow = {
+  /** The prospect's id ("pr-14"). */
+  id: string;
+  /** The Today row its holder has for it: "prospect:pr-14". */
+  attentionId: string;
+  kind: "new" | "follow-up";
+  /** The plot owner: "Tanvi Shetty". */
+  name: string;
+  source: LeadSource;
+  /** The source chip's word: "Facebook". */
+  sourceWords: string;
+  /** "Kengeri". */
+  place: string;
+  /** One short line. New: "Villa · 30 x 40 ft · Kengeri". Follow-up: "Level 2 · 27 days quiet". */
+  detail: string;
+  phone: string;
+  level: ProspectLevel;
+  /** "Level 2". */
+  levelLabel: string;
+  /** New: when it came in. Follow-up: the day the follow-up fell due. */
+  since: string;
+  waitedDays: number;
+  /** New: "Today, 8:05 am", "Yesterday, 9:14 pm", "9 Nov, 7:05 pm". Follow-up: "Due today", "4 days overdue". */
+  whenWords: string;
+  tier: WaitTier;
+  /** The BD person who holds it. */
+  advisor: PersonId;
+  advisorName: string;
+  advisorFirst: string;
+  /** The viewer holds it: theirs to call. False for an executive's lead on the Business Head's list. */
+  own: boolean;
+  /** The viewer may log a contact with it (demo.logLeadContact): its holder, or the Business Head. */
+  canContact: boolean;
+  /** Who the Business Head may give this new lead to (demo.assignLead); empty for anyone else and for a follow-up. */
+  assignTo: { personId: PersonId; name: string; first: string; title: string }[];
+  /** Its page in Under discussion. */
+  href: string;
+};
+
+/**
+ * What heads business development's first page (Poetry, 7 Dec): only new leads and prospect
+ * follow-ups. A new lead is active, at level 0, with no contact logged and no level move; it
+ * stops being new at the first contact logged or the first level move (ProspectView.isNew).
+ * A follow-up is due after PROSPECT_IDLE_DAYS with no level change and no contact. The Business
+ * Head sees every new lead (his own first) and may give one to an executive; an executive sees
+ * her own. Follow-ups are always the person's own.
+ */
+export type LeadInbox = {
+  personId: PersonId;
+  /** The Business Head: sees every new lead and may assign. */
+  head: boolean;
+  /** New leads, the viewer's own first, then the longest waiting first. */
+  newLeads: LeadRow[];
+  /** Follow-ups due, the longest overdue first. */
+  followUps: LeadRow[];
+  /** newLeads + followUps: the headline's figure. */
+  count: number;
+  /** How many of them the viewer holds (the rest are executives' new leads the Business Head sees). */
+  own: number;
+  urgent: number;
+  /** "7 leads and follow-ups, Rohan", "5 new leads, Kavya", or "No new leads, Rohan". Never "waiting on you": Today owns those words. */
+  headline: string;
+};
+
+/** When a lead came in, against the demo's day: "Today, 8:05 am", "Yesterday, 9:14 pm", "9 Nov, 7:05 pm". */
+export function arrivedWords(at: string, today: string = TODAY): string {
+  const days = daysBetween(datePart(at), today);
+  const day = days === 0 ? "Today" : days === 1 ? "Yesterday" : formatShortDate(datePart(at));
+  const time = formatTime(at);
+  return time ? `${day}, ${time}` : day;
 }
 
 // ---- The API ----
@@ -382,6 +458,12 @@ export type DeskApi = {
   prospect: (id: string) => ProspectView | undefined;
   /** A BD person's prospects (as advisor), newest first. */
   prospectsFor: (person: PersonId) => ProspectView[];
+  /** New leads and follow-ups due for a BD person: the top of BD's first page, and its headline's count. Empty for anyone else. */
+  leadInbox: (person: PersonId) => LeadInbox;
+  /** May `by` give this lead to `to`: the Business Head, a new lead, someone else in business development. */
+  canAssignLead: (prospectId: string, to: PersonId, by: PersonId) => boolean;
+  /** May `by` log a contact with this lead: its holder or the Business Head, while it is under discussion. */
+  canContactLead: (prospectId: string, by: PersonId) => boolean;
   /** Per the duplicate rule: who holds this phone or email, and since when; null when free. */
   findDuplicate: (phone: string, email: string, at?: string, except?: string) => DuplicateView | null;
   nextProspectId: string;
@@ -406,8 +488,6 @@ export type DeskApi = {
   canRaiseRequest: (projectId: ProjectId, person: PersonId, stage?: StageKey) => boolean;
   /** The stage a new request goes into when none is named: the plan's stage in hand. */
   requestStageNow: (projectId: ProjectId) => StageKey;
-  /** Requests on the projects this person heads, open first. */
-  requestsForHead: (person: PersonId) => ClientRequestView[];
   /** Requests escalated to this person (BD), open first. */
   escalationsFor: (person: PersonId) => ClientRequestView[];
   feesFor: (projectId: ProjectId) => FeeView[];
@@ -420,14 +500,12 @@ export type DeskApi = {
   /** The whole firm, over every client's latest answer. */
   npsFirm: NpsSummary;
   engagement: (person: PersonId) => Engagement;
-  approvalRecords: (person: PersonId) => ApprovalRecord[];
   appraisal: (person: PersonId, period?: { from: string; to: string; label?: string }) => Appraisal;
   /** Everything waiting on a person, urgent first then oldest. */
   attentionFor: (person: PersonId) => AttentionItem[];
   /** Their projects that need attention, worst first. */
   projectsNeedingAttention: (person: PersonId) => ProjectAttention[];
   architectTeam: (projectId: ProjectId) => ArchitectTeam;
-  invitesFor: (person: PersonId) => ArchitectInvite[];
   architectStrengths: (person: PersonId) => ArchitectStrengths;
   /** Junior architects ranked for a project, best fit first (seniors and the head left out). */
   suggestArchitects: (projectId: ProjectId) => ArchitectSuggestion[];
@@ -524,6 +602,79 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
   const nextProspectId = `pr-${String(
     prospects.reduce((max, p) => Math.max(max, Number(p.id.replace(/\D/g, "")) || 0), 0) + 1,
   ).padStart(2, "0")}`;
+
+  // ---- Leads: new ones nobody has called, and follow-ups due ----
+  const bdPeople = core.people.filter((p) => p.role === "bd" && p.active);
+  const canAssignLead = (prospectId: string, to: PersonId, by: PersonId): boolean => {
+    const p = prospects.find((x) => x.id === prospectId);
+    return !!p && p.isNew && core.isBusinessHead(by) && p.advisor !== to && bdPeople.some((x) => x.id === to);
+  };
+  const canContactLead = (prospectId: string, by: PersonId): boolean => {
+    const p = prospects.find((x) => x.id === prospectId);
+    return !!p && p.status === "active" && personOf(by)?.role === "bd" && (p.advisor === by || core.isBusinessHead(by));
+  };
+  const ASSET_SHORT = { villa: "Villa", farmhouse: "Farmhouse", commercial: "Commercial", resort: "Resort" } as const;
+  const leadRow = (p: ProspectView, viewer: PersonId, kind: LeadRow["kind"]): LeadRow => {
+    const since = kind === "new" ? p.registeredAt : p.followUpOn;
+    const waitedDays = waitedDaysOf(since);
+    const head = core.isBusinessHead(viewer);
+    return {
+      id: p.id,
+      attentionId: `prospect:${p.id}`,
+      kind,
+      name: p.owner,
+      source: p.source,
+      sourceWords: p.sourceWords,
+      place: p.locality,
+      detail:
+        kind === "new"
+          ? [ASSET_SHORT[p.assetClass], p.plotDimensions, p.locality].filter(Boolean).join(" · ")
+          : `${p.levelLabel} · ${p.quietDays} days quiet`,
+      phone: p.phone,
+      level: p.level,
+      levelLabel: p.levelLabel,
+      since,
+      waitedDays,
+      whenWords: kind === "new" ? arrivedWords(p.registeredAt) : waitedDays === 0 ? "Due today" : `${waitedDays} ${waitedDays === 1 ? "day" : "days"} overdue`,
+      tier: tierOf(waitedDays),
+      advisor: p.advisor,
+      advisorName: nameOf(p.advisor),
+      advisorFirst: firstOf(p.advisor),
+      own: p.advisor === viewer,
+      canContact: canContactLead(p.id, viewer),
+      assignTo:
+        kind === "new" && head
+          ? bdPeople.filter((x) => x.id !== p.advisor).map((x) => ({ personId: x.id, name: x.name, first: x.first, title: x.title }))
+          : [],
+      href: DESK_HREF.prospect(p.id),
+    };
+  };
+  const leadInbox = (person: PersonId): LeadInbox => {
+    const me = personOf(person);
+    const head = core.isBusinessHead(person);
+    const first = me?.first ?? "";
+    if (me?.role !== "bd") return { personId: person, head: false, newLeads: [], followUps: [], count: 0, own: 0, urgent: 0, headline: leadsHeadline(0, 0, first) };
+    const active = prospects.filter((p) => p.status === "active");
+    const newLeads = active
+      .filter((p) => p.isNew && (head || p.advisor === person))
+      .map((p) => leadRow(p, person, "new"))
+      .sort((a, b) => Number(b.own) - Number(a.own) || a.since.localeCompare(b.since) || a.id.localeCompare(b.id));
+    const followUps = active
+      .filter((p) => p.followUpDue && p.advisor === person)
+      .map((p) => leadRow(p, person, "follow-up"))
+      .sort((a, b) => a.since.localeCompare(b.since) || a.id.localeCompare(b.id));
+    const rows = [...newLeads, ...followUps];
+    return {
+      personId: person,
+      head,
+      newLeads,
+      followUps,
+      count: rows.length,
+      own: rows.filter((r) => r.own).length,
+      urgent: rows.filter((r) => r.tier === "urgent").length,
+      headline: leadsHeadline(newLeads.length, followUps.length, first),
+    };
+  };
 
   // ---- Client requests and fees ----
   const feeRule = feeRuleOf(events);
@@ -941,11 +1092,32 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
       // Revisions uploaded for their projects, to receive in the app before the work they open.
       for (const d of core.siteDrawingsFor(person).toReceive)
         push(item({ id: `drawing-receive:${d.id}:${d.rev}`, kind: "drawing", what: `Receive ${d.sheet} rev ${d.rev}`, detail: d.title, projectId: d.projectId, since: d.uploadedAt ?? TODAY, href: DRAWING_HREF.siteProject(d.projectId), action: "Receive", approval: false }));
+      // The stage board and the weekly photos, for every site this person may act on: a site
+      // engineer's own sites, and every site for the Project Manager (a row about a site he is not
+      // on names its engineer). A stage just opened, a stage past its days, a stage at 100% still
+      // to mark complete, and the Saturday photos once they are due or late.
+      for (const p of core.sitesFor(person)) {
+        const open = core.stageBoard(p.id)?.open ?? null;
+        const who = p.team.engineers.includes(person) ? "" : p.team.engineers.map(firstOf).join(", ");
+        const tag = (words: string) => (who ? `${who} · ${words}` : words);
+        const href = SITE_HREF.stage(p.id);
+        if (open && !open.begun && open.startedOn)
+          push(item({ id: `stage-open:${p.id}:${open.n}`, kind: "site", what: `Stage ${open.n} open`, detail: tag(open.openedBy === "payment" ? `Payment received · ${open.work}` : open.work), projectId: p.id, since: open.startedOn, href, action: "Open", approval: false }));
+        if (open?.late && open.dueOn)
+          push(item({ id: `stage-late:${p.id}:${open.n}`, kind: "site", what: `Stage ${open.n}, ${open.clockWords}`, detail: tag(`${open.work} · due ${formatShortDate(open.dueOn)}`), projectId: p.id, since: open.dueOn, due: open.dueOn, href, action: "Open", approval: false, overdue: true }));
+        if (open && open.percent >= 100)
+          push(item({ id: `stage:${p.id}:${open.n}`, kind: "site", what: `Mark stage ${open.n} complete`, detail: tag(open.work), projectId: p.id, since: open.dueOn && open.dueOn < TODAY ? open.dueOn : TODAY, href, action: "Complete", approval: false }));
+        const weekly = core.weeklyProgress(p.id);
+        if ((weekly.state === "due" || weekly.state === "late") && weekly.dueOn)
+          push(item({ id: `photos:${p.id}:${weekly.dueOn}`, kind: "site", what: "Post the week's photos", detail: tag(weekly.dueWords), projectId: p.id, since: weekly.dueOn, due: weekly.dueOn, href: SITE_HREF.progress(p.id), action: "Post", approval: false, overdue: weekly.state === "late" }));
+      }
     }
 
     if (me.role === "architect" || me.role === "site") {
       for (const t of core.planTasksFor(person)) {
         if (!t.late || t.state === "done" || t.state === "locked" || t.track === "payment") continue;
+        // On site a construction stage has its own clock and one row (above), not one a task.
+        if (me.role === "site" && t.milestone !== null) continue;
         push(item({ id: `plan:${t.id}`, kind: "site", what: t.name, detail: `${t.daysLate} d late`, projectId: t.projectId, since: t.plannedStart, due: t.plannedEnd, href: me.role === "site" ? DESK_HREF.siteStage(t.projectId) : DESK_HREF.project(t.projectId), approval: false }));
       }
     }
@@ -959,13 +1131,24 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
           push(item({ id: `fee:${r.id}`, kind: "fee", what: `Bill ${r.title.toLowerCase()}`, projectId: r.projectId, since: r.fee.approvedAt ?? r.raisedAt, href: DESK_HREF.financeMoney, action: "Bill", figure: inr(r.fee.total), approval: true }));
     }
 
+    // A new material request reaches the procurement lead as well as the site's own procurement
+    // person (whose row, with its buttons, comes from the register below). Accounts do not get
+    // request rows (step 1, D6): the accountant's Today is money in, letters and bills.
+    if (me.role === "finance" && !me.access.includes("finance")) {
+      for (const r of core.requestsReaching(person)) {
+        if (r.status !== "New" || r.procurement.includes(person) || (projectOf(r.projectId)?.team.procurement ?? []).includes(person)) continue;
+        push(item({ id: `mr:${r.no}`, kind: "material", what: `${r.no}, ${r.lineWords[0]}${r.lines.length > 1 ? ` and ${r.lines.length - 1} more` : ""}`, detail: `${requestStatusWords(r.status)} · ${stageName(r.n)} · ${firstOf(r.by)}`, projectId: r.projectId, since: r.sentAt || r.at, href: SITE_HREF.financeRequest(r.no), action: "Open", approval: false }));
+      }
+    }
+
     if (me.role === "bd") {
       for (const p of prospects) {
         if (p.advisor !== person || p.status !== "active") continue;
+        // The same two kinds the lead strip lists (leadInbox): a follow-up due, or a new lead nobody has called.
         if (p.followUpDue)
-          push(item({ id: `prospect:${p.id}`, kind: "prospect", what: `Follow up ${p.owner}`, detail: `${p.levelLabel}, ${p.idleDays} d quiet`, since: p.followUpOn, href: DESK_HREF.prospect(p.id), action: "Call", approval: false }));
+          push(item({ id: `prospect:${p.id}`, kind: "prospect", what: `Follow up ${p.owner}`, detail: `${p.levelLabel}, ${p.quietDays} d quiet`, since: p.followUpOn, href: DESK_HREF.prospect(p.id), action: "Call", approval: false }));
         else if (toCall(p))
-          push(item({ id: `prospect:${p.id}`, kind: "prospect", what: `Call ${p.owner}`, detail: "New enquiry", since: p.registeredAt, href: DESK_HREF.prospect(p.id), action: "Call", approval: false }));
+          push(item({ id: `prospect:${p.id}`, kind: "prospect", what: `Call ${p.owner}`, detail: `New lead · ${p.sourceWords}`, since: p.registeredAt, href: DESK_HREF.prospect(p.id), action: "Call", approval: false }));
       }
       for (const r of clientRequests)
         if (r.escalation?.open && r.escalation.to === person)
@@ -1021,6 +1204,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
       let since = addDays(TODAY, -t.days);
       let kind: AttentionKind = "approval";
       let approval = false;
+      let detail = t.status?.[0];
       // A raised letter the client says she has paid is already on the list as "Confirm".
       const letter = /^pay:([^:]+):(\d+)$/.exec(t.id);
       if (letter && has(`confirm:${letter[1]}:${letter[2]}`)) continue;
@@ -1030,6 +1214,8 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
         if (r) since = r.pos.length === 0 && r.sentAt ? r.sentAt : addDays(TODAY, -r.days);
         kind = "material";
         approval = r?.status === "New";
+        // The tag procurement reads: the stage and the engineer (the project's code is on the row).
+        if (r) detail = `${detail ?? requestStatusWords(r.status)} · ${stageName(r.n)} · ${firstOf(r.by)}`;
       } else if (t.id.startsWith("draft:")) {
         const d = core.drafts.find((x) => `draft:${x.id}` === t.id);
         // A rate to ask about or rework on this draft is already on the list.
@@ -1056,7 +1242,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
       } else if (t.id.startsWith("task:")) {
         kind = "task";
       }
-      push(item({ id: t.id, kind, what: t.title, detail: t.status?.[0], projectId: t.projectId, since, href: t.action?.href ?? t.href, action: t.action?.label, figure: t.figure, approval, overdue: t.overdue }));
+      push(item({ id: t.id, kind, what: t.title, detail, projectId: t.projectId, since, href: t.action?.href ?? t.href, action: t.action?.label, figure: t.figure, approval, overdue: t.overdue }));
     }
     return out;
   }
@@ -1073,11 +1259,9 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
     const me = personOf(person);
     if (!me) return [];
     if (me.role === "client" || CLIENT_IDS.has(person)) return live.filter((p) => CLIENT_PROJECTS.includes(p.id));
-    if (me.role === "admin") return live;
-    if (me.role === "bd") return live.filter((p) => advisorOf(p.id) === person);
-    if (me.role === "architect") return live.filter((p) => p.team.head === person || p.team.architects.includes(person));
-    if (me.role === "site") return live.filter((p) => p.team.engineers.includes(person));
-    return me.access.includes("finance") ? live : live.filter((p) => p.team.procurement.includes(person));
+    // The projects the person holds (hierarchy.ts): every opened one for the head of a line,
+    // accounts and the admin; for anyone else the ones given to them.
+    return core.assignedProjects(me.role, person);
   };
 
   const projectsNeedingAttention = (person: PersonId): ProjectAttention[] => {
@@ -1110,7 +1294,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
           reasons.push({ kind: "overdue", words: `${s.instalmentLabel} overdue`, tone: "late" });
         }
         const latest = latestAnswer(p.id);
-        if (latest && latest.band === "detractor") reasons.push({ kind: "nps", words: `NPS ${latest.score}`, tone: "late" });
+        if (latest && latest.band === "detractor") reasons.push({ kind: "nps", words: `Scored ${latest.score}`, tone: "late" });
         const escalated = clientRequests.filter((r) => r.projectId === p.id && r.escalation?.open);
         if (escalated.length > 0) {
           worst = Math.max(worst, ...escalated.map((r) => waitedDaysOf(r.escalation?.at ?? TODAY)));
@@ -1188,6 +1372,9 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
     prospects,
     prospect: (id) => prospects.find((p) => p.id === id),
     prospectsFor: (person) => prospects.filter((p) => p.advisor === person),
+    leadInbox,
+    canAssignLead,
+    canContactLead,
     findDuplicate,
     nextProspectId,
     advisorOf,
@@ -1211,7 +1398,6 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
     isClientOf,
     canRaiseRequest,
     requestStageNow,
-    requestsForHead: (person) => openFirst(clientRequests.filter((r) => r.head === person)),
     escalationsFor,
     feesFor: (projectId) => clientRequests.filter((r) => r.projectId === projectId && r.fee).map((r) => r.fee as FeeView),
     nextFeeInvoiceNo: nextFeeInvoiceNo(clientRequests),
@@ -1221,12 +1407,10 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
     npsAsk,
     npsFirm,
     engagement,
-    approvalRecords,
     appraisal,
     attentionFor,
     projectsNeedingAttention,
     architectTeam,
-    invitesFor: (person) => openInvites.filter((x) => x.personId === person),
     architectStrengths,
     suggestArchitects,
     thumbnail,

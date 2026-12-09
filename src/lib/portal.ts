@@ -4,7 +4,8 @@
 import { TODAY } from "./demo-data";
 import type { ProjectView, RequestView } from "./firm";
 import type { CatalogueItem, FirmEvent, Person, PersonId, Post, ProjectId, Receipt } from "./firm-data";
-import { addDays, datePart, daysBetween } from "./format";
+import { addDays, datePart, daysBetween, formatShortDate } from "./format";
+import { requestStatusWords, stageName } from "./words";
 import {
   changeStartsAt,
   DESIGN_STAGES,
@@ -60,13 +61,13 @@ export type Tone = "done" | "waiting" | "late" | "locked" | "progress";
  * due: demand letter raised, waiting for the client. client-paid: the client marked it paid.
  * paid: finance confirmed the money in full. Milestone n cannot start until instalment n is paid.
  */
-export type PaymentState = "locked" | "open" | "in-progress" | "work-done" | "due" | "client-paid" | "paid";
+type PaymentState = "locked" | "open" | "in-progress" | "work-done" | "due" | "client-paid" | "paid";
 
 export type PaymentStageView = {
   projectId: ProjectId;
   /** 0 is the sign-up advance; 1 to 10 the instalments. */
   n: number;
-  /** "Sign-up", "Stage 3". */
+  /** "Sign-up", "Instalment 3" (money is named by its instalment; the same as instalmentLabel). */
   label: string;
   /** "Sign-up", "Instalment 3". */
   instalmentLabel: string;
@@ -95,7 +96,7 @@ export type PaymentStageView = {
   /** The week it falls due in: construction week (pre-construction week for the sign-up). */
   dueWeek: number;
   dueClock: WorkflowClock;
-  /** "Week 18", or "Week 1 before construction" for the sign-up. */
+  /** "Week of 9 Nov": the week it is now expected in, as a date; "By 16 Nov" (the letter's due date) once its letter is raised. */
   dueWeekLabel: string;
   /** Monday of the due week, as planned. */
   plannedDueDate: string;
@@ -105,7 +106,7 @@ export type PaymentStageView = {
   plannedDate: string;
   /** The construction milestone it falls due inside; 0 when before construction. */
   milestone: number;
-  /** "Milestone 4", or "Final Approval & Mobilization" / "Sign-up" before construction. */
+  /** "Stage 4", or "Final Approval & Mobilization" / "Sign-up" before construction. */
   milestoneName: string;
   /** The construction milestone that cannot start until it is received; null for the sign-up. */
   unlocks: number | null;
@@ -134,7 +135,7 @@ export type PaymentStageView = {
 
 // ---- Timeline ----
 
-export type TimelineChange = {
+type TimelineChange = {
   id: string;
   title: string;
   days: number;
@@ -145,11 +146,11 @@ export type TimelineChange = {
   inPlan?: boolean;
 };
 
-export type TimelineRow = {
+type TimelineRow = {
   /** 0 is everything before construction (sign-up to project initiation); 1 to 10 the milestones. */
   n: number;
   name: string;
-  /** "Milestone 4" or "Before construction". */
+  /** "Stage 4" or "Before construction". */
   label: string;
   fromWeek: number;
   toWeek: number;
@@ -195,11 +196,13 @@ export type TimelineStage = {
   doneOn?: string;
 };
 
-export type TimelineWeek = {
+type TimelineWeek = {
   clock: WorkflowClock;
   week: number;
-  /** "P3" before construction, "W18" during it. */
+  /** The week as a date, its Monday: "16 Nov" (no week codes, step 1 D5). */
   label: string;
+  /** @deprecated The old code ("P3", "W18"): never show it; kept for keys and checks only. */
+  code: string;
   start: string;
   end: string;
   /** The demo's today falls in it. */
@@ -226,6 +229,8 @@ export type TimelineInstalment = {
   /** Monday and Sunday of the expected due week: where its bar on the plan ends. */
   dueStart: string;
   dueEnd: string;
+  /** The letter's due date once its letter is raised (the date Payments and the letter say); null before. */
+  dueDate: string | null;
   /**
    * The project has reached its expected due week (or the money is already asked for or in). Until
    * then the plan draws it as a red bar from construction week 1, as Poetry's schedule
@@ -325,7 +330,7 @@ export type DesignStageView = {
 
 // ---- Chat ----
 
-export type Tick = "sent" | "delivered" | "read";
+type Tick = "sent" | "delivered" | "read";
 
 export type ChatPost = Post & {
   side: "client" | "team" | "system";
@@ -339,7 +344,7 @@ export type ChatPost = Post & {
 
 // ---- Site tasks ----
 
-export type MaterialStatus = "to-request" | "in-procurement" | "po-sent" | "delivered";
+type MaterialStatus = "to-request" | "in-procurement" | "po-sent" | "delivered";
 
 export type TaskMaterialView = {
   key: string;
@@ -350,7 +355,7 @@ export type TaskMaterialView = {
   qty: number;
   unit: string;
   status: MaterialStatus;
-  /** "To request", "In procurement", "PO sent", "Delivered". */
+  /** "Not sent", then the request's own status words: "New", "Seen", "PO in part", "PO sent", "Delivered". */
   statusWords: string;
   tone: Tone;
   requestNo?: string;
@@ -388,7 +393,7 @@ export type WorkOrderView = {
  */
 export type TaskDrawingView = DrawingView;
 
-export type TaskBlocker = { kind: "drawing" | "material" | "client" | "payment"; label: string; days: number };
+type TaskBlocker = { kind: "drawing" | "material" | "client" | "payment"; label: string; days: number };
 
 export type SiteTaskView = {
   /** The plan task id: `${projectId}-${templateId}`. */
@@ -410,8 +415,13 @@ export type SiteTaskView = {
   steps?: string[];
   stepsDone?: number;
   state: "not-started" | "in-progress" | "done";
-  /** Its milestone's instalment is not received, so it cannot start. */
+  /**
+   * It cannot start: its milestone's instalment is not received, or (site work) the stage before
+   * is not marked complete yet. Only the site's open stage takes work.
+   */
   locked: boolean;
+  /** Why, in words, when locked: "Instalment 5 not in", "Opens when stage 4 is complete". */
+  lockWords: string | null;
   /** Past its planned end and not finished. */
   late: boolean;
   /** A design task the client still has to approve. */
@@ -430,20 +440,26 @@ export type SiteTaskView = {
 
 export type SiteMilestoneView = {
   projectId: ProjectId;
-  /** The construction milestone, 1 to 10. */
+  /** The construction stage, 1 to 10. */
   n: number;
-  /** "Milestone 5". */
+  /** "Stage 5". */
   name: string;
   /** "First floor roof slab". */
   short: string;
   plannedStart: string;
   plannedEnd: string;
-  /** Its own instalment (n) is not received. */
+  /** It is not the site's open stage: its own instalment (n) is not received, or the stage before is not marked complete. */
   locked: boolean;
-  /** The instalment that must be received first, when locked (the same n). */
+  /** The instalment that must be received first, when that is what holds it (the same n). */
   blockedBy: number | null;
-  /** Average of the tasks' progress. */
+  /** The stage that must be marked complete first (the next milestone always waits on the one in hand); null for the one in hand. */
+  waitsOn: number | null;
+  /** Why, in words, when locked: "Instalment 5 not in", "Opens when stage 4 is complete", "Opens after stage 4 and instalment 5". */
+  lockWords: string | null;
+  /** The site's own figure from its newest weekly upload for the milestone, when there is one (`reported`); else the average of the tasks' progress. */
   percent: number;
+  /** The percent is the weekly upload's figure. */
+  reported: boolean;
   /** Design and engineering tasks of the milestone, from the workflow. */
   tasks: SiteTaskView[];
   /** No site work begun and its first site task waits on drawings: the milestone cannot start. */
@@ -474,7 +490,7 @@ export function checkLeadTime(
 // ---- Design item versions (also read by firm.ts for the plan) ----
 
 /** A design item's versions: the seed's, or the plan's when it has no seed, with this tab's uploads, views and decisions. */
-export function designVersions(
+function designVersions(
   projectId: ProjectId,
   id: string,
   base: DesignItemVersionSeed[],
@@ -502,7 +518,7 @@ export function designVersions(
 }
 
 /** The seeded design item of a project, if any. */
-export function designSeedOf(projectId: ProjectId, id: string): DesignItemSeed | undefined {
+function designSeedOf(projectId: ProjectId, id: string): DesignItemSeed | undefined {
   return seedDesignItems.find((d) => d.projectId === projectId && d.id === id);
 }
 
@@ -524,7 +540,7 @@ export function seededDesignState(
 
 // ---- The derivation ----
 
-export type PortalInput = {
+type PortalInput = {
   events: FirmEvent[];
   projects: ProjectView[];
   requests: RequestView[];
@@ -541,7 +557,7 @@ export type PortalInput = {
   drawings: Pick<DrawingsApi, "drawings" | "drawingGate" | "siteDrawings">;
 };
 
-export type Portal = {
+type Portal = {
   payments: Map<ProjectId, PaymentStageView[]>;
   timelines: Map<ProjectId, TimelineView>;
   designStages: Map<ProjectId, DesignStageView[]>;
@@ -689,13 +705,13 @@ export function derivePortal(input: PortalInput): Portal {
     for (let w = 1; w < WORKFLOW_TEMPLATE.overlap.pre; w++) {
       const start = weekStart(plan, "pre", w);
       const end = weekEnd(plan, "pre", w);
-      weeks.push({ clock: "pre", week: w, label: `P${w}`, start, end, current: isNow(start, end) });
+      weeks.push({ clock: "pre", week: w, label: formatShortDate(start), code: `P${w}`, start, end, current: isNow(start, end) });
     }
     const lastWeek = Math.max(...WORKFLOW_TEMPLATE.stages.filter((s) => s.clock === "construction").map((s) => s.to));
     for (let w = 1; w <= lastWeek; w++) {
       const start = weekStart(plan, "construction", w);
       const end = weekEnd(plan, "construction", w);
-      weeks.push({ clock: "construction", week: w, label: `W${w}`, start, end, current: isNow(start, end) });
+      weeks.push({ clock: "construction", week: w, label: formatShortDate(start), code: `W${w}`, start, end, current: isNow(start, end) });
     }
 
     const handover = stages[stages.length - 1];
@@ -797,7 +813,8 @@ export function derivePortal(input: PortalInput): Portal {
       list.push({
         projectId: p.id,
         n: m.n,
-        label: m.n === 0 ? "Sign-up" : `Stage ${m.n}`,
+        // Money is named by its instalment (glossary): "Sign-up", "Instalment 3". The stage it opens is `unlocks`.
+        label: m.n === 0 ? "Sign-up" : `Instalment ${m.n}`,
         instalmentLabel: inst?.label ?? (m.n === 0 ? "Sign-up" : `Instalment ${m.n}`),
         name: m.name,
         amount: m.amount,
@@ -813,16 +830,14 @@ export function derivePortal(input: PortalInput): Portal {
           m.fallsInDoneOn && m.fallsInDoneOn <= (letterRaisedAt ? datePart(letterRaisedAt) : TODAY) ? m.fallsInDoneOn : undefined,
         dueWeek: inst?.week ?? 1,
         dueClock: inst?.clock ?? "pre",
-        // The week the instalment is now expected in: a client change can move it later.
-        dueWeekLabel:
-          inst?.clock === "construction"
-            ? `Week ${plan ? Math.max(inst.week, constructionWeekOf(plan, expectedDueDate)) : inst.week}`
-            : `Week ${inst?.week ?? 1} before construction`,
+        // The week the instalment is now expected in, as a date (no week codes): a client change can move it later.
+        // Once its letter is raised the letter's due date is the one date every screen says ("By 16 Nov").
+        dueWeekLabel: dueDate ? `By ${formatShortDate(dueDate)}` : `Week of ${formatShortDate(mondayOf(expectedDueDate))}`,
         plannedDueDate,
         expectedDueDate,
         plannedDate: expectedDueDate,
         milestone: fallsIn,
-        milestoneName: fallsIn > 0 ? `Milestone ${fallsIn}` : inst ? workflowStage(inst.fallsIn).name : "Sign-up",
+        milestoneName: fallsIn > 0 ? stageName(fallsIn) : inst ? workflowStage(inst.fallsIn).name : "Sign-up",
         unlocks,
         dueDate,
         overdueDays,
@@ -862,6 +877,7 @@ export function derivePortal(input: PortalInput): Portal {
           percent: instalmentOf(s.n)?.percent ?? 0,
           dueStart,
           dueEnd: addDays(dueStart, 6),
+          dueDate: s.dueDate,
           reached:
             TODAY >= dueStart ||
             s.state === "work-done" ||
@@ -1068,7 +1084,7 @@ export function derivePortal(input: PortalInput): Portal {
         unit: line.unit,
         status,
         statusWords:
-          status === "delivered" ? "Delivered" : status === "po-sent" ? "PO sent" : status === "to-request" ? "Not sent" : "In procurement",
+          status === "delivered" ? "Delivered" : status === "po-sent" ? "PO sent" : status === "to-request" ? "Not sent" : requestStatusWords(r.status),
         tone: status === "delivered" ? "done" : status === "po-sent" ? "progress" : "waiting",
         requestNo: r.no,
         poNos: pos.map((po) => po.no),
@@ -1085,7 +1101,7 @@ export function derivePortal(input: PortalInput): Portal {
   const siteTaskOf = (p: ProjectView, task: PlanTaskView, design: DesignItemView | undefined): SiteTaskView => {
     const seed = seedSiteTasks.find((t) => t.id === task.id);
     const refs = seed?.requests ?? [];
-    // "MR-2026-0140#0140-2" links one line of a request; a bare number links every line.
+    // "MR-2026-0136#0136-2" links one line of a request; a bare number links every line.
     const linked = [
       ...refs.flatMap((ref) => {
         const [no, lineId] = ref.split("#");
@@ -1167,6 +1183,7 @@ export function derivePortal(input: PortalInput): Portal {
       stepsDone: update?.stepsDone ?? seed?.stepsDone,
       state: task.state === "done" ? "done" : percent > 0 || task.state === "in-progress" ? "in-progress" : "not-started",
       locked: task.state === "locked",
+      lockWords: task.state === "locked" && task.milestone !== null ? `Instalment ${task.milestone} not in` : null,
       late: task.late,
       waitingForClient,
       materials,
@@ -1184,11 +1201,22 @@ export function derivePortal(input: PortalInput): Portal {
     const plan = plans.get(p.id);
     if (!plan || plan.currentMilestone === null || p.phase !== "building") continue;
     const items = designStages.get(p.id)?.flatMap((s) => s.items) ?? [];
-    const milestoneView = (stage: PlanStageView): SiteMilestoneView => {
+    // `waitsOn`: the stage that has to be marked complete before this one opens (the next
+    // milestone waits on the one in hand). Its site work stays locked until then, whatever is paid.
+    const milestoneView = (stage: PlanStageView, waitsOn: number | null = null): SiteMilestoneView => {
       const n = stage.milestone ?? 0;
+      const lockWords =
+        waitsOn !== null
+          ? stage.locked
+            ? `Opens after stage ${waitsOn} and instalment ${n}`
+            : `Opens when stage ${waitsOn} is complete`
+          : stage.locked
+            ? `Instalment ${n} not in`
+            : null;
       const tasks = stage.tasks
         .filter((t) => t.track === "engineering" || t.track === "design")
-        .map((t) => siteTaskOf(p, t, items.find((i) => i.id === t.templateId)));
+        .map((t) => siteTaskOf(p, t, items.find((i) => i.id === t.templateId)))
+        .map((t) => (waitsOn !== null && t.track === "engineering" ? { ...t, locked: true, lockWords } : t));
       const stageInfo = milestoneStage(n);
       const site = tasks.filter((t) => t.track === "engineering");
       const begun = site.some((t) => t.state !== "not-started");
@@ -1200,9 +1228,12 @@ export function derivePortal(input: PortalInput): Portal {
         short: stageInfo?.short ?? stage.short,
         plannedStart: stage.plannedStart,
         plannedEnd: stage.plannedEnd,
-        locked: stage.locked,
+        locked: stage.locked || waitsOn !== null,
         blockedBy: stage.locked ? n : null,
-        percent: tasks.length > 0 ? Math.round(sum(tasks.map((t) => t.percent)) / tasks.length) : 0,
+        waitsOn,
+        lockWords,
+        percent: stage.reported ? stage.percent : tasks.length > 0 ? Math.round(sum(tasks.map((t) => t.percent)) / tasks.length) : 0,
+        reported: stage.reported,
         tasks,
         gated: !begun && !!firstGate?.gated,
         gate: firstGate,
@@ -1211,7 +1242,7 @@ export function derivePortal(input: PortalInput): Portal {
     const current = plan.stages.find((s) => s.milestone === plan.currentMilestone);
     if (!current) continue;
     const nextStage = plan.stages.find((s) => s.milestone === (plan.currentMilestone ?? 0) + 1);
-    sites.set(p.id, { ...milestoneView(current), next: nextStage ? milestoneView(nextStage) : null });
+    sites.set(p.id, { ...milestoneView(current), next: nextStage ? milestoneView(nextStage, current.milestone) : null });
   }
 
   return {

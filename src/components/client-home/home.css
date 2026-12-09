@@ -34,17 +34,6 @@
   animation: thermo-rise 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* A tick where each milestone ends, placed from the plan's weeks. */
-.thermo-tick {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 1.5px;
-  margin-bottom: -0.75px;
-  background: rgb(255 252 247 / 0.75);
-  pointer-events: none;
-}
-
 .thermo-bulb {
   position: relative;
   width: var(--thermo-bulb);
@@ -323,15 +312,6 @@
   display: grid;
   place-items: center;
   transform: translate(-50%, -50%);
-}
-
-.wk-pin {
-  position: absolute;
-  top: 2px;
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  transform: translateX(-50%);
 }
 
 .wk-key {

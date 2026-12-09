@@ -5,11 +5,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { viewerIdOf } from "@/components/register/project-switch";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
-import { ScoreRing, useShowsScores } from "@/components/score/score-kit";
+import { ScoreRing, useShowsScores, useShowsSiteScores, type RingScore } from "@/components/score/score-kit";
 import { NpsScore } from "@/components/shared/nps-score";
-import { useFirm } from "@/lib/demo-store";
+import { useDemo, useFirm } from "@/lib/demo-store";
 import type { Appraisal } from "@/lib/desk";
 import { performance, templateOf, type PerformanceRow } from "@/lib/firm-data";
 import { GlassTable, Initials, Meter, Panel, Segments, StatCard, StatRow } from "./glass-kit";
@@ -27,9 +28,10 @@ import {
 
 // Appraisals: for each person on the staff over a period, the approvals they handled and how
 // long each waited on them (the average and the worst), what is overdue on them now, and for
-// business development and the Project Heads, client feedback (NPS, with its count). Sorted
-// by the delay by default; each name opens a printable report. The juniors' task record
-// follows.
+// business development and the Project Heads, client feedback (NPS, with its count). The
+// Score column is the drawing score of an architect and the delay score of the site team (the
+// Project Manager and his site engineers), each named under its ring. Sorted by the delay by
+// default; each name opens a printable report. The juniors' task record follows.
 
 type Key = "tasks" | "onTimePercent" | "late" | "avgRevisions";
 
@@ -45,10 +47,24 @@ function Delay({ days }: { days: number | null }) {
   return <span className={`figure ${days >= SLOW_DAYS ? "late-text" : "font-normal"}`}>{daysWords(days)}</span>;
 }
 
+/** A score ring with what it scores beside it: "Drawings", "Site delays". */
+function ScoreCell({ score, words, label }: { score: RingScore; words: string; label: string }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <ScoreRing score={score} size="sm" label={label} />
+      <span className="text-13 font-normal leading-tight text-ink-soft">{words}</span>
+    </span>
+  );
+}
+
 export function PerformancePage() {
   const firm = useFirm();
+  const demo = useDemo();
+  const admin = viewerIdOf("admin", demo.session);
   // Architect scores: the admin's own screen, but never for a junior architect signed in on it.
-  const seesScores = useShowsScores("shalini");
+  const seesScores = useShowsScores(admin);
+  // Site delay scores: the same, never for a site engineer signed in on it.
+  const seesSiteScores = useShowsSiteScores(admin);
   const [periodId, setPeriodId] = useState<PeriodId>("cycle");
   const [teamSort, setTeamSort] = useState<TeamSort>("delay");
   const [sort, setSort] = useState<Key>("tasks");
@@ -77,12 +93,12 @@ export function PerformancePage() {
         <StatRow cols={4} label="The team">
           <StatCard label="Approvals handled" value={handled} icon="check" />
           <StatCard
-            label="Average delay"
+            label="Days to answer an approval"
             value={daysWords(avgDelay)}
             icon="clock"
             tone={avgDelay !== null && avgDelay >= SLOW_DAYS ? "late" : undefined}
           />
-          <StatCard label="Urgent now" value={urgentNow} icon="alert" tone={urgentNow > 0 ? "late" : undefined} />
+          <StatCard label="Urgent across the team" value={urgentNow} icon="alert" tone={urgentNow > 0 ? "late" : undefined} />
           <StatCard
             label="Client NPS"
             value={nps.nps === null ? "–" : nps.nps > 0 ? `+${nps.nps}` : nps.nps}
@@ -156,15 +172,16 @@ export function PerformancePage() {
                   ),
               },
               {
-                label: "Drawings",
-                width: "w-28",
-                phone: false,
-                cell: (a) =>
-                  seesScores && firm.person(a.personId)?.role === "architect" ? (
-                    <ScoreRing score={firm.architectScore(a.personId)} size="sm" />
-                  ) : (
-                    <span className="font-normal text-ink-soft">–</span>
-                  ),
+                label: "Score",
+                width: "w-36",
+                cell: (a) => {
+                  const role = firm.person(a.personId)?.role;
+                  if (seesScores && role === "architect")
+                    return <ScoreCell score={firm.architectScore(a.personId)} words="Drawings" label="Drawing score" />;
+                  const delays = seesSiteScores && role === "site" ? firm.siteScoreFor(admin, a.personId) : null;
+                  if (delays && delays.sites > 0) return <ScoreCell score={delays} words="Site delays" label="Delay score" />;
+                  return <span className="font-normal text-ink-soft">–</span>;
+                },
               },
               {
                 label: "NPS",

@@ -28,14 +28,17 @@ import {
   taskTone,
   type Summary,
 } from "./site-kit";
-import { milestoneLine } from "./milestone";
+import { stageLine } from "./milestone";
 import { TaskDetail, TaskFlags } from "./task-card";
 import "./site.css";
+import { EmptyCard } from "@/components/shared/empty-card";
+import { emptyProjects } from "@/lib/empty-words";
 
-// The plan's site tasks: the milestone in hand, then the next one (locked until its
-// instalment is in). One row per task with its dates, progress and the state of its
-// materials, crews and drawings; a row opens in place for updates and requests. Above them,
-// the tasks given to him one by one (handed in here) and his juniors' hand-ins to review.
+// The plan's site tasks: the open stage, then the next one (locked until this stage is
+// complete and its instalment is in). One row per task with its dates, progress and the
+// state of its materials, crews and drawings; a row opens in place for updates and requests.
+// Above them, the tasks given to him one by one (handed in here) and his site engineers'
+// hand-ins to review.
 
 type Filter = "all" | "mine" | "late" | "done" | PersonId;
 
@@ -126,7 +129,7 @@ function Row({ task, person, ownerName }: { task: SiteTaskView; person: PersonId
   );
 }
 
-/** One milestone's rows under its name, with a lock while its instalment is not in. */
+/** One stage's rows under its name, with a lock while it is not the open stage. */
 function Group({
   m,
   tasks,
@@ -147,17 +150,20 @@ function Group({
         <h2 id={id} className="flex min-w-0 items-center gap-2 text-17 font-semibold text-ink">
           {m.locked && <Icon name="lock" className="size-4.5 shrink-0 text-brass-deep" />}
           <span className="truncate">
-            {next ? `Next · ${m.name}` : m.name}
+            {next ? `Next · Stage ${m.n}` : `Stage ${m.n}`}
             <span className="font-normal text-ink-soft"> · {m.short}</span>
           </span>
         </h2>
         {m.locked ? (
           <StatusChip tone="locked">
             Locked
-            <span className="sr-only">, {lockWords(m.blockedBy)}</span>
+            <span className="sr-only">, {m.lockWords ?? lockWords(m.blockedBy)}</span>
           </StatusChip>
         ) : (
-          <StatusChip tone="progress">{m.percent}%</StatusChip>
+          <StatusChip tone="progress">
+            <span className="sr-only">{`Stage ${m.n}: `}</span>
+            {m.percent}%
+          </StatusChip>
         )}
       </div>
       <div aria-hidden="true" className={`hidden gap-3 px-4 pt-1 pb-1.5 xl:grid ${COLS}`}>
@@ -217,13 +223,24 @@ export function SiteTasks() {
   const firm = useFirm();
   const me = useViewer("site");
   const scope = useScope("site");
-  const projectId: ProjectId = scope === "all" ? "iyer" : scope;
-  const stage = firm.siteStage(projectId);
+  const projectId: ProjectId | null = scope === "all" ? null : scope;
+  const holds = projectId !== null && firm.holdsProject(projectId, me.id);
+  const stage = holds && projectId ? firm.siteStage(projectId) : null;
   const juniors = firm.people.filter((p) => p.lead === me.id && p.role === "site");
   // Until he picks one, a senior sees every open task and a junior his own. The viewer is
   // read from the tab's state after the first paint, so the default is worked out here.
   const [picked, setFilter] = useState<Filter | null>(null);
   const filter: Filter = picked ?? (me.senior ? "all" : "mine");
+
+  // No site yet: who assigns the first one, read from the posts (step 1).
+  if (!holds || !projectId) {
+    return (
+      <div className="site-screen">
+        <StaffBoard place="Tasks" headline="No tasks yet" chip={false} />
+        <EmptyCard {...emptyProjects(firm, "site", me.id)} />
+      </div>
+    );
+  }
 
   if (!stage) {
     return (
@@ -256,7 +273,7 @@ export function SiteTasks() {
 
   return (
     <div className="site-screen">
-      <StaffBoard place="Tasks" headline={stage.short} state={milestoneLine(stage)} />
+      <StaffBoard place="Tasks" headline={stage.short} state={stageLine(stage)} />
 
       <YourWork person={me.id} projectId={projectId} />
 
@@ -264,7 +281,10 @@ export function SiteTasks() {
         label="Show"
         value={filter}
         onChange={setFilter}
-        options={options.map((o) => ({ ...o, count: all.filter(test(o.id)).length }))}
+        options={options
+          .map((o) => ({ ...o, count: all.filter(test(o.id)).length }))
+          // A chip that counts nothing is left out, unless it is the one picked.
+          .filter((o) => o.count > 0 || o.id === filter || o.id === "all")}
       />
 
       <Group m={stage} tasks={current} person={me.id} nameOf={nameOf} />

@@ -12,7 +12,7 @@ import type { SpecLineStatus } from "@/lib/spec-sheets";
 // Onboarding uses them for one client's sheet; Setup uses them for the master sheets.
 // Nothing here writes to the record: each editor decides what a save does.
 
-export const STATUS_WORDS: Record<SpecLineStatus, string> = { included: "Included", extra: "Extra", nt: "NT" };
+const STATUS_WORDS: Record<SpecLineStatus, string> = { included: "Included", extra: "Extra", nt: "NT" };
 
 /** A line's quiet pencil: a 44 px round target with no words, named for the screen reader. */
 export const ICON_ACTION =
@@ -25,7 +25,7 @@ const STATUS_OPTIONS: { id: SpecLineStatus; label: string }[] = [
 ];
 
 /** Only a line outside the rate carries a tag, so the sheet stays quiet. */
-export function StatusTag({ status }: { status: SpecLineStatus }) {
+function StatusTag({ status }: { status: SpecLineStatus }) {
   if (status === "included") return null;
   return <span className="glass-chip">{STATUS_WORDS[status]}</span>;
 }

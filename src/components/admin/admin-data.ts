@@ -2,15 +2,7 @@
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
 import { TODAY } from "@/lib/demo-data";
-import {
-  ageWords,
-  daysSince,
-  type CatalogueLine,
-  type Firm,
-  type ProjectView,
-  type StampView,
-  type TurnItem,
-} from "@/lib/firm";
+import type { CatalogueLine, Firm, ProjectView, StampView } from "@/lib/firm";
 import type {
   CatalogueUnit,
   FirmEvent,
@@ -21,7 +13,8 @@ import type {
   Template,
 } from "@/lib/firm-data";
 import { WEEK } from "@/lib/firm-data";
-import { datePart, formatDate, formatShortDate, inr, inrSigned, listWords, percent } from "@/lib/format";
+import { datePart, formatDate, formatShortDate, inr } from "@/lib/format";
+import { FINANCE_AREA } from "@/lib/words";
 
 // The admin's view of the firm, worked out from the same store as every other screen. The
 // record keeps admin changes as plain sentences ("Added '4 inch' to Solid blocks in the
@@ -34,28 +27,10 @@ function eventsOf<K extends FirmEvent["kind"]>(events: FirmEvent[], kind: K): Ev
   return events.filter((e): e is Ev<K> => e.kind === kind);
 }
 
-/** Stamps newest first; two from the same minute keep their order. */
-export function newestFirstStamps(stamps: StampView[]): StampView[] {
-  return stamps
-    .map((stamp, index) => ({ stamp, index }))
-    .sort((a, b) => b.stamp.at.localeCompare(a.stamp.at) || a.index - b.index)
-    .map(({ stamp }) => stamp);
-}
-
 /** Who struck a line out, when, and why. */
-export type Struck = { at: string; by: PersonId; reason: string };
+type Struck = { at: string; by: PersonId; reason: string };
 
 // ---- Projects and money ----
-
-/**
- * A project's money as everyone sees it. The firm already leaves a deleted bill out of
- * spent, costs and cash, and counts its order as committed again, so the figures are read
- * straight from the project.
- */
-export type Money = Pick<
-  ProjectView,
-  "workDone" | "workDonePercent" | "costs" | "committed" | "spent" | "received" | "margin" | "marginPercent" | "cash"
->;
 
 /** A date as the record says it: "10 Nov", or "10 Nov 2025" when it is from another year. */
 export function dayWords(iso: string): string {
@@ -63,178 +38,9 @@ export function dayWords(iso: string): string {
   return day.slice(0, 4) === TODAY.slice(0, 4) ? formatShortDate(day) : formatDate(day);
 }
 
-/** Losing money first, then short of cash, then the rest, each worst first; drafts and designs last. */
-export function worstFirst<T extends { p: ProjectView }>(rows: T[]): T[] {
-  const rank = ({ p }: T) =>
-    p.margin === null ? 3 : p.phase === "handed-over" ? 2 : p.margin < 0 ? 0 : p.cash < 0 ? 1 : 2;
-  const depth = ({ p }: T) => (p.margin !== null && p.margin < 0 ? p.margin : p.cash);
-  return [...rows].sort((a, b) => rank(a) - rank(b) || depth(a) - depth(b));
-}
-
-/** The words column of the profit view. */
-export function healthWords(p: Pick<ProjectView, "phase">, money: Money): string {
-  if (p.phase === "draft") return "Draft";
-  if (p.phase === "handed-over") return "Handed over";
-  if (money.margin === null) return "In design";
-  if (money.margin < 0) return "Losing money on the work done";
-  if (money.cash < 0) return "Profitable on paper, short of cash";
-  return "Healthy";
-}
-
-const NBSP = String.fromCharCode(0xa0);
-const MINUS = String.fromCharCode(0x2212);
-const JOINER = String.fromCharCode(0x2060);
-
-/** A project's stage as the staff screens show it: "Milestone 4" rather than "Building, milestone 4". */
+/** A project's stage as the staff screens show it: "Stage 4" rather than "Building, stage 4". */
 export function stageChip(p: Pick<ProjectView, "stageWords">): string {
-  return p.stageWords.replace(/^Building, (milestone|stage) /i, "Milestone ").replace(/^In design, /i, "");
-}
-
-/** One short sentence of the money: "Stage 6. Margin so far 19%. Cash −₹6,64,000." */
-export function moneyLine(p: ProjectView, money: Money): string {
-  const margin =
-    money.margin === null ? "No margin until building starts." : `Margin so far ${percent(money.marginPercent ?? 0)}.`;
-  // A word joiner keeps the minus sign on the same line as its figure.
-  return `${stageChip(p)}. ${margin} Cash${NBSP}${inrSigned(money.cash).replace(MINUS, MINUS + JOINER)}.`;
-}
-
-/** Instalment numbers in words: "Instalment 5", "Instalments 4 and 5". */
-function milestonesWords(ns: number[]): string {
-  return ns.length === 1 ? `Instalment ${ns[0]}` : `Instalments ${listWords(ns.map(String))}`;
-}
-
-/**
- * The sentence that joins the figures on the Money tab: "Profitable on paper, short of cash
- * by ₹6,64,000. Instalments 4 and 5 have waited for the bank since 20 Sep and 22 Oct."
- */
-export function joiningSentence(p: ProjectView, money: Money, firm: Firm): string {
-  const health = healthWords(p, money);
-  let first: string;
-  if (health === "In design") first = "In design. The margin is worked out once building starts.";
-  else if (health === "Handed over")
-    first = `Handed over${p.handedOverOn ? ` on ${dayWords(p.handedOverOn)}` : ""}, with a margin of ${inrSigned(money.margin ?? 0)}.`;
-  else if (health === "Losing money on the work done")
-    first = `Losing money on the work done: costs so far are ${inr(-(money.margin ?? 0))} above the work's value.${
-      p.costNote ? ` ${p.costNote}` : ""
-    }`;
-  else if (health === "Profitable on paper, short of cash")
-    first = `Profitable on paper, short of cash by ${inr(-money.cash)}.`;
-  else first = `Healthy, with ${inr(money.cash)} in hand.`;
-
-  const letters = firm.letters.filter((l) => l.projectId === p.id);
-  const bank = letters.filter((l) => l.state === "approved" && l.approvedAt);
-  const part = letters.filter((l) => l.state === "part-paid");
-  const raised = letters.filter((l) => l.state === "raised");
-  const after: string[] = [];
-  if (bank.length > 0)
-    after.push(
-      `${milestonesWords(bank.map((l) => l.n))} ${bank.length === 1 ? "has" : "have"} waited for the bank since ${listWords(
-        bank.map((l) => dayWords(l.approvedAt ?? "")),
-      )}.`,
-    );
-  for (const l of part) after.push(`Instalment ${l.n} is part paid; ${inr(l.total - l.received)} is still to come.`);
-  for (const l of raised) after.push(`Instalment ${l.n} is with ${p.clientWord === "Meera" ? "Meera" : "the client"}.`);
-  return [first, ...after].join(" ");
-}
-
-/** Whose turn a project's next step is, for the turn margin of its row. */
-export function projectTurn(p: ProjectView, firm: Firm): { margin: string; marginSub?: string; client?: boolean } {
-  if (p.phase === "draft") return { margin: "Draft" };
-  if (p.phase === "handed-over") return { margin: "Handed over" };
-  const open = p.milestones.find((m) => m.state === "raised" || m.state === "approved" || m.state === "part-paid");
-  if (open?.state === "raised")
-    return { margin: `With ${p.clientWord}`, marginSub: ageWords(daysSince(open.raisedAt ?? TODAY)), client: true };
-  if (open)
-    return { margin: "With the bank", marginSub: ageWords(daysSince(open.approvedAt ?? open.raisedAt ?? TODAY)) };
-  if (p.phase === "building") return { margin: "With site", marginSub: ageWords(p.daysAtStage) };
-  const head = firm.person(p.team.head);
-  return { margin: `With ${head?.first ?? "the studio"}`, marginSub: ageWords(p.daysAtStage) };
-}
-
-// ---- The admin's exceptions ----
-
-export type ExceptionRow = {
-  item: TurnItem;
-  margin: string;
-  marginSub?: string;
-  client?: boolean;
-  action: string;
-  href: string;
-  /** The row the action's page should outline, for a request. */
-  focus?: string;
-};
-
-/**
- * What the admin does with an exception: who holds it (the turn margin) and the one page to
- * open. Every page is the project's own record, so the admin never lands on another role's
- * screen under another person's name.
- */
-export function exceptionRow(item: TurnItem, firm: Firm): ExceptionRow {
-  const [, kind, ...rest] = item.id.split(":");
-  const projectId = item.projectId;
-  const p = projectId ? firm.project(projectId) : undefined;
-  const base = projectId ? `/staff/projects/${projectId}` : "/staff/admin/projects";
-  const days = item.days > 0 ? ageWords(item.days) : undefined;
-  const withFirst = (id: PersonId | undefined) => `With ${(id && firm.person(id)?.first) ?? "the office"}`;
-
-  if (kind === "cash" || kind === "letter")
-    return { item, margin: withFirst("divya"), marginSub: days, action: "Open the money", href: `${base}/money` };
-  if (kind === "margin")
-    return { item, margin: withFirst(p?.team.head), marginSub: days, action: "Open the money", href: `${base}/money` };
-  if (kind === "unseen") {
-    const no = rest.join(":");
-    const request = firm.requests.find((r) => r.no === no);
-    return {
-      item,
-      margin: withFirst(request?.procurement[0]),
-      marginSub: days,
-      action: "Open the request",
-      href: `${base}/materials`,
-      focus: `mr:${no}`,
-    };
-  }
-  if (kind === "client" && rest[0] === "pay")
-    return {
-      item,
-      margin: item.margin,
-      marginSub: item.marginSub,
-      client: true,
-      action: "Open the money",
-      href: `${base}/money`,
-    };
-  if (kind === "client" && rest[0] === "rev")
-    return {
-      item,
-      margin: withFirst(p?.team.head),
-      marginSub: days,
-      action: "Open the stages",
-      href: `${base}/stages#revision`,
-    };
-  if (kind === "client")
-    return {
-      item,
-      margin: item.margin,
-      marginSub: item.marginSub,
-      client: true,
-      action: "Open the drawing list",
-      href: `${base}/designs`,
-    };
-  if (kind === "split")
-    return {
-      item,
-      margin: withFirst(p?.team.head),
-      marginSub: days,
-      action: "Open the stages",
-      href: `${base}/stages#revision`,
-    };
-  return {
-    item,
-    margin: item.margin,
-    marginSub: item.marginSub,
-    client: item.client,
-    action: "Open the project",
-    href: base,
-  };
+  return p.stageWords.replace(/^Building, (milestone|stage) /i, "Stage ").replace(/^In design, /i, "");
 }
 
 // ---- People ----
@@ -242,8 +48,9 @@ export function exceptionRow(item: TurnItem, firm: Firm): ExceptionRow {
 export const ROLE_GROUP: Record<Person["role"], string> = {
   bd: "Business development",
   architect: "Architects",
-  site: "Site engineers",
-  finance: "Procurement and finance",
+  // The Project Manager and the site engineers under him.
+  site: "Site team",
+  finance: FINANCE_AREA,
   admin: "Admin",
   client: "Clients",
 };

@@ -12,8 +12,9 @@ import { formatShortDate, formatStampShort } from "@/lib/format";
 import { DeliveredButton } from "./rows";
 import { FactRow, Icon, PanelHead, RequestSteps, procurementDays, requestStatus, requestTitle, taskOfRequest } from "./site-kit";
 import "./site.css";
+import { stageTitle } from "@/lib/words";
 
-// One request as the site engineer follows it: four steps with their dates, how long
+// One request as the site follows it: four steps with their dates, how long
 // procurement took, each line with its PO and the vendor's number, and the delivery mark.
 
 export function RequestDetail({ no }: { no: string }) {
@@ -52,7 +53,7 @@ export function RequestDetail({ no }: { no: string }) {
                 {request.late && !delivered && <StatusChip tone="late">Late for site</StatusChip>}
               </div>
               <p className="text-15 text-ink">
-                {ordered ? "PO in " : "Waiting "}
+                {ordered ? "PO took " : "Waiting "}
                 <span className={`font-semibold tabular-nums ${!ordered && days > 3 ? "late-text" : ""}`}>{days} d</span>
               </p>
             </div>
@@ -106,15 +107,18 @@ export function RequestDetail({ no }: { no: string }) {
 
         <section className="glass grid gap-1 p-2 sm:p-3" aria-label="Details">
           <dl className="grid gap-0.5">
-            <FactRow label="Project">{request.projectName}</FactRow>
-            <FactRow label="Milestone">{request.n}</FactRow>
+            <FactRow label="Project">
+              {request.projectName}
+              {request.projectCode && <span className="text-13 text-ink-soft"> · {request.projectCode}</span>}
+            </FactRow>
+            <FactRow label="Stage">{stageTitle(request.n, request.stageWork || undefined)}</FactRow>
             <FactRow label="Task">
               {task ? (
                 <Link href="/staff/site/tasks" className="link -my-2 inline-flex min-h-11 items-center">
                   {task.title}
                 </Link>
               ) : (
-                "—"
+                "None"
               )}
             </FactRow>
             <FactRow label="Needed by">{formatShortDate(request.neededBy)}</FactRow>

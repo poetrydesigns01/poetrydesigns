@@ -17,7 +17,7 @@ import type { SpecId, SpecLine, SpecLineStatus } from "./spec-sheets";
 // ---- A client's own version of a line ----
 
 /** A line changed for one client: what they get instead of the sheet's words. */
-export type SpecChange = {
+type SpecChange = {
   lineId: string;
   spec: string;
   /** Only when the item itself is renamed. */
@@ -53,7 +53,7 @@ export type RevisedAddOnInput = {
   amount?: number;
 };
 
-export type RevisedPresetInfo = {
+type RevisedPresetInfo = {
   id: RevisedPreset;
   name: string;
   /** A few words under the name; the figure comes from the rack rate (rackRateWords). */
@@ -242,11 +242,11 @@ export const PRICING_KINDS = new Set<string>([
 ] satisfies PricingEventKind[]);
 
 /** A seed fact in event form: the same derivation reads it and the tab's events. */
-export type SeedPricingEvent = PricingEventBody & { id: string; at: string; by: PersonId };
+type SeedPricingEvent = PricingEventBody & { id: string; at: string; by: PersonId };
 
 // ---- Which spec each seeded project was signed on ----
 
-export type ProjectSpecSeed = {
+type ProjectSpecSeed = {
   specId: SpecId;
   /** Lines changed for this client before the demo. */
   changes?: (SpecChange & { by: PersonId; at: string })[];
@@ -278,8 +278,6 @@ export const PROJECT_SPECS: Record<ProjectId, ProjectSpecSeed> = {
     ],
   },
   "iyer-cottage": { specId: "farmhouse" },
-  nair: { specId: "farmhouse" },
-  dsouza: { specId: "cb8" },
   bhat: { specId: "cb8" },
   fernandes: { specId: "cb8" },
   sharma: { specId: "cb6" },

@@ -30,7 +30,7 @@ export function plotNumber(value: string): string {
   return value.trim().replace(/\s+/g, "").replace(/[^A-Za-z0-9/-]/g, "").toUpperCase().slice(0, 8);
 }
 
-/** The customer's initials, upper case: "Neeraj Kumar" gives "NK", "Ryan D'Souza" gives "RD". */
+/** The customer's initials, upper case: "Neeraj Kumar" gives "NK", "Sunil Bhat" gives "SB". */
 export function customerInitials(name: string): string {
   return name
     .replace(/[^A-Za-z\s]/g, "")
@@ -136,7 +136,7 @@ export type PlanTeam = {
   site: PersonId;
 };
 
-export type PlanTask = {
+type PlanTask = {
   /** `${projectId}-${templateId}`. */
   id: string;
   projectId: ProjectId;
@@ -176,7 +176,7 @@ export type ProjectPlan = PlanAnchors & {
 };
 
 /** The person a role falls to on a team; design-track architect work goes to the designer. */
-export function personForRole(team: PlanTeam, role: WorkflowRole, track: WorkflowTrack): PersonId | null {
+function personForRole(team: PlanTeam, role: WorkflowRole, track: WorkflowTrack): PersonId | null {
   if (role === "client") return team.client;
   if (role === "architect") return track === "design" ? team.designer : team.architect;
   return team[role];
@@ -265,7 +265,7 @@ export function instalmentDate(anchors: PlanAnchors, n: number): string {
  * later stages are at the percent in `tasks`, else not started. Payment tasks and client
  * approvals follow the money and the design items, not this.
  */
-export type PlanProgressSeed = {
+type PlanProgressSeed = {
   doneThrough: WorkflowStageId | null;
   /** Days the finished work ran behind plan. */
   slipDays?: number;
@@ -285,14 +285,14 @@ export type PlanSeed = {
 };
 
 /** The order of the stages, for "done through" comparisons. */
-export function stageIndex(id: WorkflowStageId): number {
+function stageIndex(id: WorkflowStageId): number {
   return WORKFLOW_TEMPLATE.stages.findIndex((s) => s.id === id);
 }
 
 // ---- Where a plan stands ----
 
 /** locked: a construction task whose milestone's instalment is not received yet. */
-export type PlanTaskState = "done" | "in-progress" | "not-started" | "locked";
+type PlanTaskState = "done" | "in-progress" | "not-started" | "locked";
 
 export type PlanTaskView = PlanTask & {
   state: PlanTaskState;
@@ -325,8 +325,14 @@ export type PlanStageView = {
   state: PlanStageState;
   startedOn?: string;
   doneOn?: string;
-  /** Average of the stage's work tasks (payment tasks left out); 0 for a construction milestone until work on site begins. */
+  /**
+   * A construction milestone: the newest weekly upload's figure for it, when there is one
+   * (`reported`); else the average of the stage's work tasks (payment tasks left out), 0 until
+   * work on site begins. 100 once done. Other stages: the average of their work tasks.
+   */
   percent: number;
+  /** The percent is the site's own figure from its newest weekly upload for this milestone. */
+  reported: boolean;
   /** The instalment that must be received before it starts (milestones 1 to 10). */
   instalment: number | null;
   /** A construction milestone whose instalment is not received yet. */
@@ -351,19 +357,27 @@ export type PlanView = Omit<ProjectPlan, "tasks"> & {
   todayPreWeek: number;
 };
 
-export type PlanFacts = {
+type PlanFacts = {
   today: string;
   /** When instalment n (0 is the sign-up) was received in full, or null. */
   paidOn: (n: number) => string | null;
   /** When the site marked construction milestone n done (event stage.done), or null. */
   stageDoneOn: (milestone: number) => string | null;
+  /** The newest weekly upload's percent for construction milestone n (event progress.posted, or seeded), or null with none. */
+  stagePercent?: (milestone: number) => number | null;
   /** The newest site update on a plan task (event site-task.progress), or null. */
   taskUpdate: (planTaskId: string) => { percent: number; at: string } | null;
   /** A client design item's standing, when the project has one for the task. */
   designOf: (templateId: string) => { state: "done" | "in-progress" | "not-started"; doneOn?: string; startedOn?: string } | null;
 };
 
-/** Every task's state, every stage's state and the milestone in hand. Pure. */
+/**
+ * Every task's state, every stage's state and the milestone in hand. Pure.
+ *
+ * A construction milestone is done when the site marks it complete (stage.done), or the seed
+ * says it was (`doneThrough`). Its tasks all reaching 100% does not close it: the engineer
+ * closes a stage, and only then does the next one fall due and open.
+ */
 export function planProgress(plan: ProjectPlan, progress: PlanProgressSeed | undefined, facts: PlanFacts): PlanView {
   const doneUpTo = progress?.doneThrough ? stageIndex(progress.doneThrough) : -1;
   const slip = progress?.slipDays ?? 0;
@@ -403,7 +417,12 @@ export function planProgress(plan: ProjectPlan, progress: PlanProgressSeed | und
     const mine = tasks.filter((t) => t.stage === s.id);
     const work = mine.filter((t) => t.track !== "payment");
     const counted = work.length > 0 ? work : mine;
-    const allDone = mine.length > 0 && mine.every((t) => t.state === "done");
+    const tasksDone = mine.length > 0 && mine.every((t) => t.state === "done");
+    // A milestone the site marked complete is done, whatever a selection in it still waits for;
+    // one it has not marked is not, even with every task at 100% (the seed's finished stages aside).
+    const marked = s.milestone !== null ? facts.stageDoneOn(s.milestone) : null;
+    const seeded = stageIndex(s.id) <= doneUpTo;
+    const allDone = s.milestone !== null ? !!marked || (seeded && tasksDone) : tasksDone;
     const started = mine.some((t) => t.state === "done" || t.state === "in-progress");
     // Only work on site makes a construction milestone under way or opens its lock: a drawing
     // or selection may be prepared ahead of its milestone while the instalment is unpaid.
@@ -414,11 +433,13 @@ export function planProgress(plan: ProjectPlan, progress: PlanProgressSeed | und
       .filter((d): d is string => !!d)
       .sort()[0];
     const doneOn = allDone
-      ? mine
+      ? (marked ??
+        mine
           .map((t) => t.doneOn ?? t.plannedEnd)
           .sort()
-          .pop()
+          .pop())
       : undefined;
+    const reportedPercent = s.milestone !== null && !allDone ? (facts.stagePercent?.(s.milestone) ?? null) : null;
     const instalment = s.milestone;
     const gateOpen = instalment === null || !!facts.paidOn(instalment);
     const dates = stageDates(plan, s.id);
@@ -449,9 +470,14 @@ export function planProgress(plan: ProjectPlan, progress: PlanProgressSeed | und
       // A construction milestone shows no progress until work on site begins, so a drawing
       // prepared ahead does not count as building.
       percent:
-        s.milestone !== null && !allDone && !workStarted
-          ? 0
-          : Math.round(counted.reduce((total, t) => total + t.percent, 0) / Math.max(1, counted.length)),
+        s.milestone !== null && allDone
+          ? 100
+          : reportedPercent !== null
+            ? Math.max(0, Math.min(100, Math.round(reportedPercent)))
+            : s.milestone !== null && !workStarted
+              ? 0
+              : Math.round(counted.reduce((total, t) => total + t.percent, 0) / Math.max(1, counted.length)),
+      reported: reportedPercent !== null,
       instalment,
       locked,
       checkWeek: s.checkWeek ?? null,

@@ -10,8 +10,10 @@ import { Brand } from "@/components/brand";
 import { Settle } from "@/components/settle";
 import { SignOutButton } from "@/components/sign-out";
 import { useDemo, useFirm } from "@/lib/demo-store";
-import type { StaffRole } from "@/lib/firm-data";
+import type { Person, StaffRole } from "@/lib/firm-data";
 import { countWord } from "@/lib/format";
+import { financeThirdPlace } from "@/lib/posts";
+import { HOME_HREF, HOME_LABEL, STAFF_ROOT, TODAY_HREF, TODAY_LABEL } from "@/lib/staff-routes";
 import { placeItems, todayItems } from "@/lib/today-count";
 import { PersonMenu } from "./person-menu";
 import { scopeFor, viewerIdOf } from "./project-switch";
@@ -21,46 +23,59 @@ import { PauseBar, PauseProvider } from "./recording-pause";
 // the places and a foot. On a phone the rail goes; each page's board is the top of the
 // screen and a tab bar of at most four places runs along the bottom. The shell also holds
 // the one pause provider for every staff screen.
+//
+// Every role's first place is Projects (the page signing in opens: the projects the person
+// holds, as pictures) and its second is Today, which a project's card opens. The addresses are
+// lib/staff-routes.ts'. Never read a place by its position: use homePlace and todayPlace.
 
 /**
  * `short` is the tab bar's word on phones under 430 px, where four tabs share the width.
  * `everyProject`: the page lists every project whatever the project switch says, so its
- * count does too.
+ * count does too. `home` marks the role's Projects page (it carries no count) and `today` its
+ * Today (it counts the rows its board lists).
  */
-export type Place = { label: string; href: string; leads?: boolean; short?: string; everyProject?: boolean };
-
-const ROOT: Record<StaffRole, string> = {
-  bd: "/staff/bd",
-  architect: "/staff/architect",
-  site: "/staff/site",
-  finance: "/staff/finance",
-  admin: "/staff/admin",
+type Place = {
+  label: string;
+  href: string;
+  leads?: boolean;
+  short?: string;
+  everyProject?: boolean;
+  home?: boolean;
+  today?: boolean;
 };
 
-/** The places in each role's rail, in order. `leads` places show to seniors only. */
-export const PLACES: Record<StaffRole, Place[]> = {
+const ROOT = STAFF_ROOT;
+
+const home = (role: StaffRole): Place => ({ label: HOME_LABEL, href: HOME_HREF[role], everyProject: true, home: true });
+const today = (role: StaffRole): Place => ({ label: TODAY_LABEL, href: TODAY_HREF[role], today: true });
+
+/** The places in each role's rail, in order: Projects, Today, then the role's lists. `leads` places show to seniors only. */
+const PLACES: Record<StaffRole, Place[]> = {
   bd: [
-    { label: "Today", href: "/staff/bd" },
-    { label: "Under discussion", short: "Leads", href: "/staff/bd/prospects", everyProject: true },
-    { label: "Onboarding", short: "Onboard", href: "/staff/bd/onboard", everyProject: true },
-    { label: "Projects", href: "/staff/bd/projects", everyProject: true },
+    home("bd"),
+    today("bd"),
+    { label: "Under discussion", href: "/staff/bd/prospects", everyProject: true },
+    { label: "Onboarding", href: "/staff/bd/onboard", everyProject: true },
     { label: "Escalations", href: "/staff/bd/hours" },
   ],
   architect: [
-    { label: "Today", href: "/staff/architect" },
+    home("architect"),
+    today("architect"),
     { label: "Designs", href: "/staff/architect/designs", everyProject: true },
     { label: "Tasks", href: "/staff/architect/tasks" },
     { label: "Team", href: "/staff/architect/team", leads: true, everyProject: true },
   ],
   site: [
-    { label: "Today", href: "/staff/site" },
-    { label: "Request", href: "/staff/site/request" },
+    home("site"),
+    today("site"),
+    // Material is ordered inside the open stage on Today; there is no separate Request place.
     { label: "Tasks", href: "/staff/site/tasks" },
     { label: "Drawings", href: "/staff/site/drawings" },
     { label: "My requests", href: "/staff/site/requests", everyProject: true },
   ],
   finance: [
-    { label: "Today", href: "/staff/finance" },
+    home("finance"),
+    today("finance"),
     { label: "Requests", href: "/staff/finance/requests" },
     { label: "Money in", href: "/staff/finance/money" },
     { label: "Money out", href: "/staff/finance/costs" },
@@ -68,8 +83,8 @@ export const PLACES: Record<StaffRole, Place[]> = {
     { label: "Team", href: "/staff/finance/team", leads: true, everyProject: true },
   ],
   admin: [
-    { label: "Today", href: "/staff/admin" },
-    { label: "Projects", href: "/staff/admin/projects", everyProject: true },
+    home("admin"),
+    today("admin"),
     { label: "People", href: "/staff/admin/people", everyProject: true },
     { label: "Leads", href: "/staff/admin/leads", everyProject: true },
     { label: "Setup", href: "/staff/admin/setup", everyProject: true },
@@ -77,6 +92,11 @@ export const PLACES: Record<StaffRole, Place[]> = {
     { label: "Performance", href: "/staff/admin/performance", everyProject: true },
   ],
 };
+
+/** A role's Today: what a project's card opens, and where a project record links back to. */
+export function todayPlace(role: StaffRole): Place {
+  return PLACES[role].find((place) => place.today) ?? today(role);
+}
 
 const ROLES = Object.keys(ROOT) as StaffRole[];
 
@@ -86,7 +106,7 @@ function under(path: string, href: string): boolean {
 }
 
 /** The role a path belongs to, or null for shared staff routes such as a project record. */
-export function roleOfPath(pathname: string): StaffRole | null {
+function roleOfPath(pathname: string): StaffRole | null {
   return ROLES.find((role) => under(pathname, ROOT[role])) ?? null;
 }
 
@@ -107,17 +127,35 @@ export function useStaffRole(): StaffRole {
 const ALIASES: { prefix: string; href: string }[] = [{ prefix: "/staff/bd/estimate", href: "/staff/bd/onboard" }];
 
 /**
- * The active place: a list place the path lies under (or is an alias of), else Today for the
- * role's own routes. A shared project record lights the role's Projects place, or its first.
+ * The active place: a place the path lies under (Projects, a list, or the place a page is an
+ * alias of), else Today for the rest of the role's own routes. A shared project record lights
+ * the role's Projects place.
  */
 function activeHref(pathname: string, role: StaffRole, places: Place[]): string | null {
   const alias = ALIASES.find((a) => under(pathname, a.prefix));
   if (alias && places.some((place) => place.href === alias.href)) return alias.href;
-  const list = places.slice(1).find((place) => under(pathname, place.href));
+  // Today's address is the role's whole area, so it is tried last.
+  const list = places.find((place) => !place.today && under(pathname, place.href));
   if (list) return list.href;
-  if (under(pathname, ROOT[role])) return ROOT[role];
-  if (under(pathname, "/staff/projects")) return (places.find((place) => place.label === "Projects") ?? places[0])?.href ?? null;
+  if (under(pathname, ROOT[role])) return places.find((place) => place.today)?.href ?? null;
+  if (under(pathname, "/staff/projects")) return (places.find((place) => place.home) ?? places[0])?.href ?? null;
   return null;
+}
+
+/**
+ * The phone's tab bar: Projects, Today and one more place, then More for the rest, in rail
+ * order. A role with only four places shows all four. In finance the third place follows the
+ * person's side (step 1, D7): Money in for the accountant, Requests for procurement.
+ */
+function phoneTabs(role: StaffRole, places: Place[], person: Pick<Person, "role" | "access"> | null): { tabs: Place[]; more: Place[] } {
+  if (places.length <= 4) return { tabs: places, more: [] };
+  let order = places;
+  if (role === "finance") {
+    const third = financeThirdPlace(person);
+    const at = places.findIndex((place) => place.href === third);
+    if (at > 2) order = [...places.slice(0, 2), places[at], ...places.filter((_, i) => i >= 2 && i !== at)];
+  }
+  return { tabs: order.slice(0, 3), more: order.slice(3) };
 }
 
 /** "Requests, four waiting" for the screen reader; the ring shows the figure. */
@@ -214,10 +252,11 @@ export function StaffShell({ children }: { children: ReactNode }) {
     if (own) setLastRole(own);
   }, [own, setLastRole]);
 
-  // "See it as" outlines one row for the visit it starts. The shell stays mounted between
-  // staff screens, so it clears the choice once the path is no longer the one it points to.
-  // It runs on a change of path only and reads the latest choice through a ref, so setting a
-  // new one before the navigation lands does not clear it.
+  // A link that picks a row (the architect desk's, to Designs) outlines it for the visit it
+  // starts. The shell stays mounted between staff screens, so it clears the choice once the
+  // path is no longer the one it points to. It runs on a change of path only and reads the
+  // latest choice through a ref, so setting a new one before the navigation lands does not
+  // clear it.
   const focus = useRef({ row: demo.focusRow, clear: () => demo.setFocusRow(null) });
   useLayoutEffect(() => {
     focus.current = { row: demo.focusRow, clear: () => demo.setFocusRow(null) };
@@ -227,26 +266,34 @@ export function StaffShell({ children }: { children: ReactNode }) {
     if (row && row.href.split(/[?#]/)[0] !== pathname) clear();
   }, [pathname]);
 
-  const personId = viewerIdOf(role, demo.viewers, demo.session);
+  const personId = viewerIdOf(role, demo.session);
   const person = firm.person(personId);
   const places = PLACES[role].filter((place) => !place.leads || person?.senior);
   const active = activeHref(pathname, role, places);
-  const scope = scopeFor(role, personId, demo.scope, firm);
-  const today = todayItems(firm, role, personId, scope);
+  const chosen = scopeFor(role, personId, demo.scope, firm);
+  // On the Projects page no project is chosen yet, so the rail counts every project the
+  // person holds: its Today figure is then the sum of the badges on the cards (plus the rows
+  // with no project), not the figure of whichever project was opened last.
+  const scope = pathname === HOME_HREF[role] ? "all" : chosen;
+  const waiting = todayItems(firm, role, personId, scope);
 
-  // Today counts the rows its board lists. A list place counts the Today rows that open on it
-  // or on a page that belongs to it, for the project its page shows.
-  const countOf = (place: Place, index: number) =>
-    index === 0
-      ? today.length
-      : placeItems(firm, role, personId, place.everyProject ? "all" : scope, [
-          place.href,
-          ...ALIASES.filter((a) => a.href === place.href).map((a) => a.prefix),
-        ]).length;
+  // Today counts the rows its board lists. Projects carries no count: each card says its own.
+  // A list place counts the Today rows that open on it or on a page that belongs to it, for
+  // the project its page shows.
+  const countOf = (place: Place) =>
+    place.today
+      ? waiting.length
+      : place.home
+        ? 0
+        : placeItems(firm, role, personId, place.everyProject ? "all" : scope, [
+            place.href,
+            ...ALIASES.filter((a) => a.href === place.href).map((a) => a.prefix),
+          ]).length;
 
-  const tabs = places.length === 4 ? places : places.slice(0, 3);
-  const more = places.length === 4 ? [] : places.slice(3);
-  const siteBar = pathname === "/staff/site";
+  // The phone's tab bar holds four: Projects, Today and the next place, then More for the rest
+  // (or the fourth place itself when a role has only four). In finance the third tab is the
+  // person's own side: Money in for the accountant, Requests for procurement.
+  const { tabs, more } = phoneTabs(role, places, person ?? null);
 
   return (
     <StaffRoleContext value={role}>
@@ -256,7 +303,6 @@ export function StaffShell({ children }: { children: ReactNode }) {
         <Settle>
           <div
             className="staff-shell glass-world"
-            data-site-bar={siteBar ? "" : undefined}
             data-site={role === "site" ? "" : undefined}
           >
             <aside className="staff-rail">
@@ -270,7 +316,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
               </div>
               <nav aria-label="Places" className="mt-4">
                 <ul>
-                  {places.map((place, index) => (
+                  {places.map((place) => (
                     <li key={place.href}>
                       <Link
                         href={place.href}
@@ -278,7 +324,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
                         aria-current={place.href === active ? "page" : undefined}
                       >
                         <span>{place.label}</span>
-                        <Count n={countOf(place, index)} ring="rail-count" />
+                        <Count n={countOf(place)} ring="rail-count" />
                       </Link>
                     </li>
                   ))}
@@ -303,12 +349,6 @@ export function StaffShell({ children }: { children: ReactNode }) {
 
             <main className="staff-main">{children}</main>
 
-            {siteBar && (
-              <Link href="/staff/site/request" className="site-bar no-print">
-                Request material
-              </Link>
-            )}
-
             <nav aria-label="Places" className="staff-tabs no-print">
               {tabs.map((place) => (
                 <Link
@@ -323,9 +363,11 @@ export function StaffShell({ children }: { children: ReactNode }) {
                       <span className="truncate min-[430px]:hidden">{place.short}</span>
                     </>
                   ) : (
-                    <span className="truncate">{place.label}</span>
+                    // The tab says the place's own name (D5: the same words as the page title),
+                    // on two lines when four tabs share a phone's width.
+                    <span className="line-clamp-2 text-center">{place.label}</span>
                   )}
-                  <Count n={countOf(place, places.indexOf(place))} ring="tab-count" />
+                  <Count n={countOf(place)} ring="tab-count" />
                 </Link>
               ))}
               {/* The guide and signing out are in the person menu at the top of the board, so a

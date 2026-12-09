@@ -13,7 +13,7 @@ import { useDemo, useFirm } from "@/lib/demo-store";
 import { inr } from "@/lib/format";
 
 // Payments: the sign-up and instalments 1 to 10 on Poetry's workflow. Each instalment opens
-// only once the one before it is received, and the milestone it unlocks waits for it:
+// only once the one before it is received, and the stage it opens waits for it:
 // demand letter raised, the client says "Payment made", finance confirms receipt.
 
 export default function PaymentsPage() {

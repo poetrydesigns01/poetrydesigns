@@ -84,9 +84,9 @@ export type WorkflowTask = {
 
 export type WorkflowStage = {
   id: WorkflowStageId;
-  /** 1 to 10 for the construction milestones, else null. */
+  /** 1 to 10 for the construction stages, else null. */
   milestone: number | null;
-  /** "Milestone 4", "Planning & Design". */
+  /** "Stage 4", "Planning & Design": as people read it (the glossary's "Stage 1" to "Stage 10"). */
   name: string;
   /** The work in plain words, from the stage's tasks: "First floor block work". */
   short: string;
@@ -103,7 +103,7 @@ export type WorkflowStage = {
   tasks: WorkflowTask[];
 };
 
-export type WorkflowInstalment = {
+type WorkflowInstalment = {
   /** 0 is the sign-up advance; 1 to 10 the instalments. */
   n: number;
   /** "Sign-up", "Instalment 3". */
@@ -151,9 +151,9 @@ function task(
   return { id, name, track, manager, support, clientApproves: false, ...extra };
 }
 
-/** A payment task: "Receipt of Milestone 4", managed by Accounts & Finance. */
+/** A payment task: "Instalment 4 received", managed by Accounts. Instalment n opens stage n. */
 function receipt(n: number): WorkflowTask {
-  return task(`m${n}-receipt`, `Receipt of Milestone ${n}`, "payment", F, [], { instalment: n });
+  return task(`m${n}-receipt`, `Instalment ${n} received`, "payment", F, [], { instalment: n });
 }
 
 /**
@@ -237,7 +237,7 @@ export const WORKFLOW_TEMPLATE: WorkflowTemplate = {
         task("fa-post-structure", "Design & cost approval - Post structure", "approval", A, [], { clientApproves: true }),
         task("fa-bom", "BOM", "approval", A, []),
         task("fa-estimate", "Revised pricing", "approval", F, [B], { clientApproves: true }),
-        task("fa-advance", "Receipt of mobilization advance (Milestone 1)", "payment", F, [B], { instalment: 1 }),
+        task("fa-advance", "Instalment 1 received (mobilisation advance)", "payment", F, [B], { instalment: 1 }),
       ],
     },
     {
@@ -261,7 +261,7 @@ export const WORKFLOW_TEMPLATE: WorkflowTemplate = {
     {
       id: "m1",
       milestone: 1,
-      name: "Milestone 1",
+      name: "Stage 1",
       short: "Footing and plinth",
       phase: "construction",
       clock: "construction",
@@ -280,7 +280,7 @@ export const WORKFLOW_TEMPLATE: WorkflowTemplate = {
     {
       id: "m2",
       milestone: 2,
-      name: "Milestone 2",
+      name: "Stage 2",
       short: "Ground floor block work",
       phase: "construction",
       clock: "construction",
@@ -292,7 +292,7 @@ export const WORKFLOW_TEMPLATE: WorkflowTemplate = {
     {
       id: "m3",
       milestone: 3,
-      name: "Milestone 3",
+      name: "Stage 3",
       short: "Ground floor roof slab",
       phase: "construction",
       clock: "construction",
@@ -304,7 +304,7 @@ export const WORKFLOW_TEMPLATE: WorkflowTemplate = {
     {
       id: "m4",
       milestone: 4,
-      name: "Milestone 4",
+      name: "Stage 4",
       short: "First floor block work",
       phase: "construction",
       clock: "construction",
@@ -316,7 +316,7 @@ export const WORKFLOW_TEMPLATE: WorkflowTemplate = {
     {
       id: "m5",
       milestone: 5,
-      name: "Milestone 5",
+      name: "Stage 5",
       short: "First floor roof slab",
       phase: "construction",
       clock: "construction",
@@ -328,7 +328,7 @@ export const WORKFLOW_TEMPLATE: WorkflowTemplate = {
     {
       id: "m6",
       milestone: 6,
-      name: "Milestone 6",
+      name: "Stage 6",
       short: "Second floor block work and roof slab",
       phase: "construction",
       clock: "construction",
@@ -345,7 +345,7 @@ export const WORKFLOW_TEMPLATE: WorkflowTemplate = {
     {
       id: "m7",
       milestone: 7,
-      name: "Milestone 7",
+      name: "Stage 7",
       short: "Plumbing and electrical",
       phase: "construction",
       clock: "construction",
@@ -362,7 +362,7 @@ export const WORKFLOW_TEMPLATE: WorkflowTemplate = {
     {
       id: "m8",
       milestone: 8,
-      name: "Milestone 8",
+      name: "Stage 8",
       short: "Plastering",
       phase: "construction",
       clock: "construction",
@@ -378,7 +378,7 @@ export const WORKFLOW_TEMPLATE: WorkflowTemplate = {
     {
       id: "m9",
       milestone: 9,
-      name: "Milestone 9",
+      name: "Stage 9",
       short: "Flooring and doors",
       phase: "construction",
       clock: "construction",
@@ -396,7 +396,7 @@ export const WORKFLOW_TEMPLATE: WorkflowTemplate = {
     {
       id: "m10",
       milestone: 10,
-      name: "Milestone 10",
+      name: "Stage 10",
       short: "Windows, painting and finishes",
       phase: "construction",
       clock: "construction",
@@ -488,18 +488,16 @@ export function workingRoles(t: WorkflowTask): { manager: WorkflowRole; support:
   return t.portal ?? { manager: t.manager, support: t.support };
 }
 
-/** The week the tracker marks inside milestone n (1 to 9) for the engineer's check, or null. */
-export function checkWeekOf(milestone: number): number | null {
-  return milestoneStage(milestone)?.checkWeek ?? null;
-}
-
-/** A role in plain words, as the workbook names the teams. */
+/**
+ * A role in plain words, as the workbook names the teams. Its "Project Engineer" is the Project
+ * Manager now (Poetry renamed the role; the site engineers work under him).
+ */
 export const ROLE_WORDS: Record<WorkflowRole, string> = {
   client: "Client",
   business: "Business team",
-  finance: "Accounts & Finance",
+  finance: "Accounts",
   architect: "Project Architect",
-  site: "Project Engineer",
+  site: "Project Manager",
 };
 
 export const TRACK_WORDS: Record<WorkflowTrack, string> = {

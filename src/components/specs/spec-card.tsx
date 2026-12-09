@@ -17,7 +17,7 @@ import { specHref, useSpecView } from "./spec-sheet";
 // and the way to the whole sheet. The whole card opens the sheet.
 
 /** The lines that tell specs apart, as the card names them. */
-export const KEY_LINES: { id: string; label: string }[] = [
+const KEY_LINES: { id: string; label: string }[] = [
   { id: "s-outer-blocks", label: "Outer walls" },
   { id: "f-living", label: "Living floor" },
   { id: "b-fittings", label: "Bath fittings" },

@@ -11,7 +11,7 @@ import { useDemo } from "@/lib/demo-core";
 // in the tab is kept, so the next person to sign in sees the same record.
 
 /** Ends the session and opens the sign-in screen. `before` closes the menu it sits in. */
-export function useSignOut(before?: () => void): () => void {
+function useSignOut(before?: () => void): () => void {
   const { signOut } = useDemo();
   const router = useRouter();
   return () => {

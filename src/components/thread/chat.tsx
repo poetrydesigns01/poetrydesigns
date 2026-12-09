@@ -56,7 +56,7 @@ function byDay(posts: ChatPost[]): Day[] {
 }
 
 /** How the chat takes its height: the client's screen, the side panel, or the staff chat screen. */
-export type ChatFill = "client" | "panel" | "screen";
+type ChatFill = "client" | "panel" | "screen";
 
 export function Chat({
   projectId,

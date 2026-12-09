@@ -11,21 +11,21 @@ import type { ChatImage, FirmEvent, Post } from "./firm-data";
 // handler, never during render. The rest is pure.
 
 /** Longest side of a chat photo, in pixels, before any further shrinking. */
-export const CHAT_IMAGE_MAX_SIDE = 1280;
+const CHAT_IMAGE_MAX_SIDE = 1280;
 /** The most characters one photo's data URL may take (about 135 KB of JPEG). */
-export const CHAT_IMAGE_MAX_CHARS = 180_000;
+const CHAT_IMAGE_MAX_CHARS = 180_000;
 /** The most characters all the chat photos in the tab may take together. */
-export const CHAT_IMAGE_BUDGET = 1_200_000;
+const CHAT_IMAGE_BUDGET = 1_200_000;
 /**
  * The most characters the tab's whole record may take once a post with photos is added. The
  * browser keeps about 2.5 million (Safari) to 5 million characters per tab; this leaves room
  * for every other event after it.
  */
-export const CHAT_RECORD_LIMIT = 2_000_000;
+const CHAT_RECORD_LIMIT = 2_000_000;
 /** Photos in one post. */
 export const CHAT_IMAGES_PER_POST = 4;
 /** Files above this are refused before they are read. */
-export const CHAT_IMAGE_MAX_BYTES = 15 * 1024 * 1024;
+const CHAT_IMAGE_MAX_BYTES = 15 * 1024 * 1024;
 
 /** Sizes and qualities tried in turn until the photo fits CHAT_IMAGE_MAX_CHARS. */
 const TRIES: { side: number; quality: number }[] = [
@@ -37,7 +37,7 @@ const TRIES: { side: number; quality: number }[] = [
   { side: 560, quality: 0.5 },
 ];
 
-export type ChatImageResult =
+type ChatImageResult =
   | { ok: true; image: ChatImage }
   | { ok: false; reason: "not-image" | "too-large" | "unreadable" };
 
@@ -105,7 +105,7 @@ export function validChatImage(image: unknown): image is ChatImage {
 }
 
 /** Characters the tab's chat photos take now (data URLs only; a /public path costs nothing). */
-export function chatImageChars(events: FirmEvent[]): number {
+function chatImageChars(events: FirmEvent[]): number {
   let total = 0;
   for (const e of events)
     if (e.kind === "post.added") for (const image of e.post.images ?? []) if (image.src.startsWith("data:")) total += image.src.length;

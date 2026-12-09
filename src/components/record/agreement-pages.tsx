@@ -17,7 +17,7 @@ import { Watermark } from "./watermark";
 // rate, the price (before and with GST) and the spec are read from the project as signed;
 // the parties and the plot are as the deed names them.
 
-export type House = "iyer" | "iyer-cottage";
+type House = "iyer" | "iyer-cottage";
 
 type Page = { title: string; tab: string; clauses: string[] };
 type Fact = { label: string; value: string; sub?: string };
@@ -72,7 +72,7 @@ function summaryOf(house: House, s: Signed): Fact[] {
     { label: "Area", value: sqft(s.area) },
     { label: "Signed", value: formatDate(s.signedOn ?? deed.signed) },
     ...(s.spec ? [{ label: "Spec", value: s.spec.tierLabel, sub: s.spec.name }] : []),
-    { label: "Price", value: `${inr(s.price)} + GST`, sub: `${inr(withGst(s.price).total)} with GST` },
+    { label: "Price", value: `${inr(withGst(s.price).total)} with GST`, sub: `${inr(s.price)} before GST` },
   ];
 }
 
@@ -95,7 +95,7 @@ function pagesOf(house: House, s: Signed): Page[] {
         clauses: [
           priceClause(s),
           "A sign-up advance of 5% is paid on signing. The rest is paid in ten instalments of 15, 15, 10, 10, 10, 8, 8, 8, 8 and 3%, as in the payment schedule the owners approve.",
-          "Each instalment falls due in its week of the project schedule. A construction milestone starts only once its instalment is received.",
+          "Each instalment falls due in its week of the project schedule. A stage of the building work starts only once its instalment is received.",
           "For each instalment Poetry Designs writes a demand letter the owners' bank can pay against.",
         ],
       },

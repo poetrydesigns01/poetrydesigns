@@ -11,7 +11,7 @@ import { useLayoutEffect, useRef } from "react";
 // shows this.
 
 /** Set by the sign-in page just before it opens a person's screen; read once, then removed. */
-export const ARRIVED_KEY = "poetry-arrived";
+const ARRIVED_KEY = "poetry-arrived";
 
 export function ArrivalVeil() {
   const ref = useRef<HTMLDivElement>(null);

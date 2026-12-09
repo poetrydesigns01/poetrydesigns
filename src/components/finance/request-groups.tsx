@@ -17,9 +17,10 @@ import { requestTask, type RequestTask } from "./request-task";
 import { ProjectLink } from "./rows";
 import { procuresFor } from "./shared";
 
-// Material requests grouped the way the sites work: by project, then by the milestone task
+// Material requests grouped the way the sites work: by project, then by the stage and task
 // the material is for. Each project shows how quickly procurement answers it (average days
-// from the request to its first PO); each row how long it has waited, or how fast its PO went.
+// from the request to its first PO); each row its number, the project code and the engineer
+// who raised it, and how long it has waited, or how fast its PO went.
 
 type Group = { task: RequestTask; rows: RequestView[] };
 type ProjectGroup = { projectId: ProjectId; name: string; code: string; groups: Group[]; urgency: number };
@@ -28,7 +29,7 @@ const ROW =
   "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-2.5 " +
   "md:grid-cols-[minmax(0,1fr)_6.5rem_9rem_9rem_8rem]";
 
-export function groupRequests(rows: RequestView[], firm: Firm): ProjectGroup[] {
+function groupRequests(rows: RequestView[], firm: Firm): ProjectGroup[] {
   const projects = new Map<ProjectId, ProjectGroup>();
   for (const r of rows) {
     const project = firm.project(r.projectId);
@@ -83,7 +84,7 @@ export function RequestGroups({ rows, person, empty }: { rows: RequestView[]; pe
           <section key={p.projectId} aria-label={p.name} className="glass-strong min-w-0 p-3 sm:p-5">
             <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1 pb-2">
               <span className="grid min-w-0">
-                <ProjectLink id={p.projectId} name={p.name} className="justify-self-start text-17 font-semibold" />
+                <ProjectLink id={p.projectId} name={p.name} className="inline-flex min-h-11 items-center justify-self-start text-17 font-semibold" />
                 {p.code && <span className="text-13 tabular-nums text-ink-soft">{p.code}</span>}
               </span>
               {speed && (
@@ -112,7 +113,7 @@ export function RequestGroups({ rows, person, empty }: { rows: RequestView[]; pe
                 <div key={g.task.key} className="grid gap-0.5">
                   <h3 className="flex min-w-0 items-center gap-2 border-t border-ink/10 px-1 pb-0.5 pt-2.5">
                     {g.task.milestone > 0 && (
-                      <span className="shrink-0 text-13 text-ink-soft">Milestone {g.task.milestone} ·</span>
+                      <span className="shrink-0 text-13 text-ink-soft">Stage {g.task.milestone} ·</span>
                     )}
                     <span className="min-w-0 truncate text-15 font-semibold text-ink">{g.task.name}</span>
                   </h3>
@@ -146,8 +147,13 @@ function RequestRow({ r, person }: { r: RequestView; person: PersonId }) {
         >
           <span className="truncate">{requestTitle(r, firm)}</span>
         </Link>
-        <span className="truncate text-13 text-ink-soft" title={`${r.lineWords[0]}${more}`}>
-          {r.no}
+        <span className="flex min-w-0 flex-wrap gap-x-2 text-13 text-ink-soft" title={`${r.lineWords[0]}${more}`}>
+          <span className="whitespace-nowrap tabular-nums">{r.no}</span>
+          {r.projectCode && <span className="whitespace-nowrap tabular-nums">{r.projectCode}</span>}
+          <span className="whitespace-nowrap text-ink">
+            <span className="sr-only">Raised by </span>
+            {r.raisedByName}
+          </span>
         </span>
       </span>
       <span className="md:hidden">{requestChip(r, { late: false })}</span>

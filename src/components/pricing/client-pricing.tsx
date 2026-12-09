@@ -11,13 +11,14 @@ import type { ProjectId } from "@/lib/firm-data";
 import { datePart, formatDate, formatStampShort, inr, inrDelta } from "@/lib/format";
 import type { RevisedPricingView } from "@/lib/pricing";
 import type { Tone } from "@/lib/portal";
+import { PRICE_WORDS } from "@/lib/words";
 import { PricingDecision, ScheduleDecision } from "./client-decisions";
 import { clientPricingOf, ScheduleTable, WhatChanged } from "./pricing-kit";
 
 // Revised pricing for the client: after design, the signed rate stays and the final area and
 // the add-ons are priced on top. Their sum is the Net cost; her contract value stays as signed.
-// One page: the net cost with GST first, beside the contract value (or what it was, after an
-// earlier addendum) and the change, then what changed, her decision, then the instalments as
+// One page: the total with GST first and largest (the net cost before GST under it), beside the
+// contract value (or what it was, after an earlier addendum) and the change, each with GST first, then what changed, her decision, then the instalments as
 // they will be and, once the pricing is approved, the schedule to approve. Approving makes it
 // the next addendum to her agreement. Each figure shows once.
 
@@ -68,27 +69,34 @@ function PricingBody({ view }: { view: RevisedPricingView }) {
         <div className="grid gap-1">
           <p className="flex flex-wrap items-center gap-2">
             <span id="rp-new" className="lettering text-lime/75">
-              Net cost
+              {PRICE_WORDS.total}
             </span>
             <StatusChip tone={state.tone}>{state.words}</StatusChip>
           </p>
-          <p className="flex flex-wrap items-baseline gap-x-2">
-            <span className="figure display-lg">{inr(view.next.total)}</span>
-            <span className="text-15 text-lime/75">with GST</span>
-          </p>
+          <p className="figure display-lg">{inr(view.next.total)}</p>
           <p className="text-15 text-lime/80">
-            <span className="figure">{inr(view.next.amount)}</span> + GST
+            {PRICE_WORDS.net} <span className="figure">{inr(view.next.amount)}</span> {PRICE_WORDS.beforeGst}
             {view.validUntil && view.state === "sent" && <> · Valid until {formatDate(view.validUntil)}</>}
           </p>
         </div>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-1 md:text-right">
           <div>
-            <dt className="lettering text-lime/75">{fromSigned ? "Contract value" : "Was"}</dt>
-            <dd className="figure text-22">{inr((fromSigned ? view.contract : view.previous).total)}</dd>
+            <dt className="lettering text-lime/75">{fromSigned ? PRICE_WORDS.contract : "Was"}</dt>
+            <dd className="grid">
+              <span className="figure text-22">{inr((fromSigned ? view.contract : view.previous).total)}</span>
+              <span className="text-13 text-lime/75">
+                <span className="figure">{inr((fromSigned ? view.contract : view.previous).amount)}</span> {PRICE_WORDS.beforeGst}
+              </span>
+            </dd>
           </div>
           <div>
             <dt className="lettering text-lime/75">Change</dt>
-            <dd className="figure text-22">{inrDelta(view.difference.total)}</dd>
+            <dd className="grid">
+              <span className="figure text-22">{inrDelta(view.difference.total)}</span>
+              <span className="text-13 text-lime/75">
+                <span className="figure">{inrDelta(view.difference.amount)}</span> {PRICE_WORDS.beforeGst}
+              </span>
+            </dd>
           </div>
         </dl>
       </section>

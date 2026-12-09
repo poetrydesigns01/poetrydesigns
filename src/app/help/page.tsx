@@ -30,11 +30,8 @@ export default function GuidesPage() {
               const guide = GUIDES[role];
               return (
                 <li key={role}>
-                  {/* The hover rule hangs in the gutter, so the titles keep the header's left edge. */}
-                  <Link
-                    href={`/help/${role}`}
-                    className="group -ml-[19px] block min-h-16 border-l-[3px] border-transparent py-1 pl-4 hover:border-rosewood focus-visible:border-rosewood"
-                  >
+                  {/* The title's underline darkens on hover and focus; nothing else moves. */}
+                  <Link href={`/help/${role}`} className="group block min-h-16 rounded-lg py-1">
                     <span className="block text-22 font-semibold leading-snug underline decoration-ink/30 decoration-1 underline-offset-[0.2em] group-hover:decoration-ink">
                       {guide.title}
                     </span>

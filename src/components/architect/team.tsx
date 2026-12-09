@@ -12,7 +12,7 @@ import { StatusChip } from "@/components/register/status-chip";
 import { DrawingTimes, ScoreRow, scoreHref, TimingCard, useShowsScores } from "@/components/score/score-kit";
 import { useFirm } from "@/lib/demo-store";
 import type { TaskView } from "@/lib/firm";
-import { performance, WEEK, type PersonId } from "@/lib/firm-data";
+import { WEEK, type PersonId } from "@/lib/firm-data";
 import { datePart } from "@/lib/format";
 import { AssignForm } from "./assign-form";
 import { ProjectRow } from "./project-row";
@@ -21,8 +21,8 @@ import { dayTime, Empty, IconArrow, Panel, rowBtn } from "./glass-ui";
 import { ReviewPanel } from "./review-panel";
 
 // A senior architect's team, to watch each person: assign a task, the juniors' tasks as one
-// table with reviews answered in their rows, how each junior has done over 90 days and where
-// they are strong, the drawing scores (the Head Architect sees every architect with a green
+// table with reviews answered in their rows, where each junior is strong,
+// the drawing scores (the Head Architect sees every architect with a green
 // status or a flag; another senior their own), and the projects this head runs. A junior's
 // Team is their own due dates and delays: juniors never see a score. Juniors are put on a
 // project, or invited, from that project's Team tab.
@@ -176,7 +176,7 @@ export function ArchitectTeam() {
                         </p>
                       </div>
                       <span className="text-15 text-ink">{t.personName.split(" ")[0]}</span>
-                      <span className="text-13 text-ink">{t.dueAt ? dayTime(t.dueAt) : "—"}</span>
+                      <span className="text-13 text-ink">{t.dueAt ? dayTime(t.dueAt) : "–"}</span>
                       <span>
                         <StatusChip tone={chip.tone}>{chip.words}</StatusChip>
                       </span>
@@ -210,12 +210,14 @@ export function ArchitectTeam() {
             head ? (
               flagged > 0 ? (
                 <StatusChip tone="late">{`${flagged} flagged`}</StatusChip>
-              ) : (
+              ) : scoreRows.length > 0 ? (
+                // Never "All on track" over nothing (D11).
                 <StatusChip tone="done">All on track</StatusChip>
-              )
+              ) : undefined
             ) : undefined
           }
         >
+          {scoreRows.length === 0 && <p className="px-1 text-15 text-ink-soft">No drawing scores yet.</p>}
           <ul className="grid grid-cols-1 gap-1 lg:grid-cols-2">
             {scoreRows.map((r) => (
               <li key={r.personId} className="min-w-0">
@@ -226,32 +228,24 @@ export function ArchitectTeam() {
         </Panel>
 
         <div className="grid items-start gap-4 min-[1200px]:grid-cols-2">
-          <Panel title="Last 90 days">
-            <ul className="grid grid-cols-1 gap-2">
-              {performance
-                .filter((row) => juniorIds.has(row.person))
-                .map((row) => (
-                  <li key={row.person} className="glass-inner grid gap-2 p-3">
-                    <p className="grid gap-0.5">
-                      <span className="text-15 font-semibold text-ink">{firm.person(row.person)?.name}</span>
-                      <span className="text-13 text-ink-soft">{strengthWords(row.person)}</span>
-                    </p>
-                    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      {[
-                        ["Tasks", String(row.tasks)],
-                        ["On time", `${row.onTimePercent}%`],
-                        ["Late", String(row.late)],
-                        ["Revisions", row.avgRevisions.toFixed(1)],
-                      ].map(([label, value]) => (
-                        <div key={label}>
-                          <dt className="lettering text-ink-soft">{label}</dt>
-                          <dd className={`figure text-22 ${label === "Late" && row.late > 0 ? "text-brick" : "text-ink"}`}>{value}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </li>
-                ))}
-            </ul>
+          {/* Where each junior is strong, from the work recorded. The fixed "last 90 days"
+              figures are gone: they disagreed with the drawing score above. */}
+          <Panel title="Strengths">
+            {juniors.length === 0 ? (
+              <Empty>No juniors yet</Empty>
+            ) : (
+              <ul className="grid grid-cols-1 gap-1">
+                {juniors.map((j) => {
+                  const words = strengthWords(j.id);
+                  return (
+                    <li key={j.id} className="glass-inner grid gap-0.5 p-3">
+                      <span className="text-15 font-semibold text-ink">{j.name}</span>
+                      <span className="text-13 text-ink-soft">{words || "Nothing recorded yet"}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </Panel>
 
           <Panel title="Project teams">

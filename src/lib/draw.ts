@@ -16,7 +16,7 @@ const n = (value: number) => String(Math.round(value * 10) / 10);
 const box = (x: number, y: number, w: number, h: number) => `M${n(x)} ${n(y)}h${n(w)}v${n(h)}h${n(-w)}z`;
 
 /** A seeded generator, so textures are the same on every render. The only randomness allowed. */
-export function mulberry32(seed: number): () => number {
+function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;

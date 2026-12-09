@@ -1,0 +1,112 @@
+/*
+ * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
+ */
+/* The week's site photos, as the client's home, her timeline and the staff's project record
+   show them. Widths follow the panel (container queries), so the same block fits a phone, the
+   home's main column and a tab beside the chat. */
+
+.week-box {
+  container-type: inline-size;
+}
+
+/* One lead photo over four small ones on a narrow panel; beside them from 30rem. */
+.week-mosaic {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.week-mosaic > .chat-photo {
+  border-radius: 10px;
+}
+
+.week-mosaic > .chat-photo[data-lead] {
+  grid-column: span 4;
+  border-radius: 14px;
+}
+
+@container (min-width: 30rem) {
+  .week-mosaic > .chat-photo[data-lead] {
+    grid-column: span 2;
+    grid-row: span 2;
+    height: 100%;
+    aspect-ratio: auto;
+  }
+}
+
+/* Small tiles: a week inside its stage. Three to a row on a phone, so each stays big enough
+   to tap (44 px at least); all six in one row from 640 px. */
+.week-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  max-width: 26rem;
+}
+
+@media (min-width: 640px) {
+  .week-strip {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.week-strip > .chat-photo {
+  border-radius: 8px;
+}
+
+/* The count over the last tile when there are more photos than tiles. */
+.week-more {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(42 26 18 / 0.58);
+  color: var(--color-lime);
+  font-size: var(--text-17);
+  font-weight: 650;
+}
+
+/* The photos, then what the week says. On her home the photos keep the whole width and the
+   words sit under them, the figure beside the remarks once the panel is wide. On the staff's
+   record the photos and the words share the row instead. */
+.week-body {
+  display: grid;
+  gap: 1rem;
+}
+
+.week-words {
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+@container (min-width: 44rem) {
+  .week-body[data-layout="stack"] > .week-words {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: start;
+    gap: 1.25rem;
+  }
+
+  .week-body[data-layout="beside"] {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+    gap: 1.25rem;
+  }
+}
+
+/* How far the stage has got. Only the transform moves. */
+.week-bar {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(42 26 18 / 0.1);
+}
+
+.week-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-kota);
+  transform-origin: left center;
+}

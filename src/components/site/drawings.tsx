@@ -28,14 +28,28 @@ export const PHONE_NOTE = "Phone or WhatsApp copies don't count.";
 const first = (name: string) => name.split(" ")[0] || name;
 
 /** "Waiting for S-212, E-201 in the app". */
-export function gateLine(gate: DrawingGate): string {
+function gateLine(gate: DrawingGate): string {
   const sheets = gate.missing.map((m) => m.sheet);
   const shown = sheets.length > 3 ? `${sheets.slice(0, 3).join(", ")} +${sheets.length - 3}` : sheets.join(", ");
   return `Waiting for ${shown} in the app`;
 }
 
+/**
+ * The gate line on site Today, where a sheet already uploaded is a "Receive" row in Waiting on
+ * you: "Waiting for E-201, P-201 · S-212 to receive in Waiting on you". Each sheet is said once
+ * as a thing to do, never listed twice as waiting.
+ */
+function gateTodayLine(gate: DrawingGate): string {
+  const list = (sheets: string[]) => (sheets.length > 3 ? `${sheets.slice(0, 3).join(", ")} +${sheets.length - 3}` : sheets.join(", "));
+  const toGet = gate.missing.filter((m) => m.why !== "not-received").map((m) => m.sheet);
+  const toReceive = gate.missing.filter((m) => m.why === "not-received").map((m) => m.sheet);
+  return [toGet.length > 0 ? `Waiting for ${list(toGet)}` : "", toReceive.length > 0 ? `${list(toReceive)} to receive in Waiting on you` : ""]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 /** How a drawing stands for the site, as a chip. */
-export function siteDrawingChip(d: DrawingView): { words: string; tone: Tone } {
+function siteDrawingChip(d: DrawingView): { words: string; tone: Tone } {
   if (d.correcting) return { words: "Being corrected", tone: "late" };
   if (d.state === "uploaded") return { words: "To receive", tone: "waiting" };
   if (d.state === "received") return { words: "Received", tone: "done" };
@@ -45,7 +59,7 @@ export function siteDrawingChip(d: DrawingView): { words: string; tone: Tone } {
 }
 
 /** A flag as its engineer follows it: sent, accepted, rectified, closed. */
-export function flagChip(f: DrawingFlagView): { words: string; tone: Tone } {
+function flagChip(f: DrawingFlagView): { words: string; tone: Tone } {
   switch (f.state) {
     case "with-head":
       return { words: "Sent", tone: "waiting" };
@@ -117,7 +131,7 @@ function kindsFor(d: DrawingView): DrawingFlagKind[] {
 }
 
 /** Kind, a short note, then the pause. Goes to the Head Architect. */
-export function FlagForm({ drawing, person, onDone }: { drawing: DrawingView; person: PersonId; onDone: () => void }) {
+function FlagForm({ drawing, person, onDone }: { drawing: DrawingView; person: PersonId; onDone: () => void }) {
   const demo = useDemo();
   const firm = useFirm();
   const pause = usePause();
@@ -235,7 +249,7 @@ export function DrawingRow({ d, person, receive = true }: { d: DrawingView; pers
           {canFlag && !flagging && (
             <button
               type="button"
-              className="link inline-flex min-h-11 items-center px-1 text-15 text-ink"
+              className="link inline-flex min-h-11 min-w-11 items-center justify-center px-1 text-15 text-ink"
               aria-label={`Flag ${d.sheet}`}
               onClick={() => setFlagging(true)}
             >
@@ -288,7 +302,7 @@ export function GateBlock({ gate, person }: { gate: DrawingGate; person: PersonI
 // ---- Flags he raised ----
 
 /** One flag: the drawing, what he said, where it stands, and the Head Architect's answer. */
-export function FlagRow({ f, person }: { f: DrawingFlagView; person: PersonId }) {
+function FlagRow({ f, person }: { f: DrawingFlagView; person: PersonId }) {
   const firm = useFirm();
   const chip = flagChip(f);
   const head = f.answer ? (firm.person(f.answer.by)?.first ?? "Head Architect") : null;
@@ -343,18 +357,21 @@ export function MyFlags({ flags, person, id }: { flags: DrawingFlagView[]; perso
 
 // ---- Today ----
 
-/** Today's drawings: those to receive, with Received, and the tasks that wait on drawings. */
+/**
+ * Today's drawings: the tasks that wait on drawings. A drawing to receive is a row of
+ * "Waiting on you" with its Received button (step 1), so it is neither listed nor counted here.
+ */
 export function DrawingsToday({ projectId, person }: { projectId: ProjectId; person: PersonId }) {
   const firm = useFirm();
   const id = useId();
   const s = firm.siteDrawingsFor(person);
-  const toReceive = s.toReceive.filter((d) => d.projectId === projectId);
   const gated = s.gated.filter((g) => g.projectId === projectId);
   const openFlags = s.flags.filter((f) => f.projectId === projectId && f.open).length;
-  const empty = toReceive.length === 0 && gated.length === 0;
+  // With nothing gated: "No drawings yet" before the first sheet, never "All received".
+  const emptyWords = firm.siteDrawings.some((d) => d.projectId === projectId) ? "No work waiting on drawings" : "No drawings yet";
   return (
     <section className="glass p-2 sm:p-3" aria-labelledby={id}>
-      <PanelHead id={id} title="Drawings" icon="sheet" count={toReceive.length > 0 ? toReceive.length : undefined}>
+      <PanelHead id={id} title="Drawings" icon="sheet">
         <Link
           href={DRAWING_HREF.siteProject(projectId)}
           className="link inline-flex min-h-11 min-w-11 items-center justify-center px-3 text-15 text-ink"
@@ -362,30 +379,21 @@ export function DrawingsToday({ projectId, person }: { projectId: ProjectId; per
           All
         </Link>
       </PanelHead>
-      {empty ? (
-        <p className="px-2 pb-2 text-15 text-ink-soft">All received</p>
+      {gated.length === 0 ? (
+        <p className="px-2 pb-2 text-15 text-ink-soft">{emptyWords}</p>
       ) : (
         <div className="grid gap-3">
-          {toReceive.length > 0 && (
-            <ul className="grid gap-1.5" aria-label="To receive">
-              {toReceive.map((d) => (
-                <DrawingRow key={d.id} d={d} person={person} />
-              ))}
-            </ul>
-          )}
-          {gated.length > 0 && (
-            <ul className="grid gap-1" aria-label="Waiting on drawings">
-              {gated.map((g) => (
-                <li key={g.taskId} className="glass-row flex items-center gap-2.5 px-3 py-2.5">
-                  <Icon name="lock" className="size-4.5 text-brass-deep" />
-                  <span className="grid min-w-0 gap-0.5">
-                    <span className="truncate text-15 text-ink">{g.title}</span>
-                    <span className="text-13 text-ink-soft">{gateLine(g.gate)}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+          <ul className="grid gap-1" aria-label="Waiting on drawings">
+            {gated.map((g) => (
+              <li key={g.taskId} className="glass-row flex items-center gap-2.5 px-3 py-2.5">
+                <Icon name="lock" className="size-4.5 text-brass-deep" />
+                <span className="grid min-w-0 gap-0.5">
+                  <span className="truncate text-15 text-ink">{g.title}</span>
+                  <span className="text-13 text-ink-soft">{gateTodayLine(g.gate)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
           <p className="px-2 text-13 text-ink-soft">{PHONE_NOTE}</p>
         </div>
       )}

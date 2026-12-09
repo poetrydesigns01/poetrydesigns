@@ -6,16 +6,18 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Empty } from "@/components/architect/glass-ui";
 import { StatusChip } from "@/components/register/status-chip";
-import { GATE_NOTE } from "@/lib/drawing-schedule";
+import { GATE_NOTE, neededBeforeStage } from "@/lib/drawing-schedule";
 import type { DrawingStageGroup } from "@/lib/drawings";
 import { useFirm } from "@/lib/demo-store";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { formatShortDate } from "@/lib/format";
 import type { Tone } from "@/lib/portal";
+import { drawingGroupName } from "@/lib/words";
 import { DrawingRow } from "./drawing-kit";
 
-// A project's drawing register, construction stage by construction stage (Stage 1 Pre-start
-// to Stage 8 Finishing), as Poetry's schedule issues them to site. A few figures and the
+// A project's drawing register, group by group as Poetry's schedule issues them to site, each
+// named by when it is needed ("Before stage 1", "Before stage 5"), never by a stage number of its
+// own: "Stage" is only the ten building stages. A few figures and the
 // project's plot band head it (the band sets each drawing's days); a stage's clock starts when
 // the stage before is all uploaded, and it opens when something in it needs doing. A link to
 // "#<drawing id>" opens that drawing's stage and brings it into view.
@@ -32,7 +34,7 @@ function readHash(): string {
   }
 }
 
-function stageChip(s: DrawingStageGroup): { tone: Tone; words: string } {
+function stageChip(s: DrawingStageGroup, groups: DrawingStageGroup[]): { tone: Tone; words: string } {
   const c = s.counts;
   // A flag or a correction outranks "Received": the stage may be holding up site work.
   const correcting = s.drawings.filter((d) => d.correcting).length;
@@ -42,7 +44,13 @@ function stageChip(s: DrawingStageGroup): { tone: Tone; words: string } {
   if (c.overdue > 0) return { tone: "late", words: `${c.overdue} overdue` };
   if (c.uploaded > 0) return { tone: "progress", words: `${c.uploaded} with engineer` };
   if (c.dueSoon > 0) return { tone: "waiting", words: `${c.dueSoon} due soon` };
-  if (s.afterStage !== null) return { tone: "locked", words: `After stage ${s.afterStage}` };
+  if (s.afterStage !== null) {
+    // The group it waits on, by its work: "After footing drawings".
+    const before = groups.find((g) => g.no === s.afterStage)?.name;
+    // Lower-case the first letter only of an ordinary word ("Footing"), never of "TF".
+    const word = before && !/^[A-Z]{2}/.test(before) ? `${before.charAt(0).toLowerCase()}${before.slice(1)}` : before;
+    return { tone: "locked", words: word ? `After ${word} drawings` : "Upcoming" };
+  }
   return { tone: "locked", words: "Upcoming" };
 }
 
@@ -134,7 +142,7 @@ export function DrawingRegister({ projectId, me }: { projectId: ProjectId; me: P
       <ol className="grid gap-3">
         {register.stages.map((s) => {
           const open = isOpen(s);
-          const chip = stageChip(s);
+          const chip = stageChip(s, register.stages);
           const when = stageWhen(s);
           const panelId = `drawings-${projectId}-stage-${s.no}`;
           return (
@@ -161,7 +169,7 @@ export function DrawingRegister({ projectId, me }: { projectId: ProjectId; me: P
                   <path d="m6 3.5 4.5 4.5L6 12.5" />
                 </svg>
                 <span className="min-w-0 flex-[1_1_10rem]">
-                  <span className="lettering block text-ink-soft">{`Stage ${s.no}`}</span>
+                  <span className="lettering block text-ink-soft">{drawingGroupName(neededBeforeStage(s.no))}</span>
                   <span className="block truncate text-17 font-semibold text-ink">{s.name}</span>
                   {when && <span className="block truncate text-13 text-ink-soft">{when}</span>}
                 </span>

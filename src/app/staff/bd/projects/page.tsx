@@ -3,7 +3,7 @@
  */
 import { BdProjects } from "@/components/bd/projects";
 
-// Business development, Projects: the pipeline Rohan onboarded.
+// The first page after signing in: new leads and follow-ups, then the projects this person holds.
 export default function BdProjectsPage() {
   return <BdProjects />;
 }

@@ -6,15 +6,18 @@
 import Link from "next/link";
 import { useState } from "react";
 import { DropZone } from "@/components/register/drop-zone";
+import { projectsFor } from "@/components/register/project-switch";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
 import { DrawingRow } from "@/components/drawings/drawing-kit";
 import { ScoreRing, scoreHref, timingOf, useShowsScores } from "@/components/score/score-kit";
+import { EmptyCard } from "@/components/shared/empty-card";
 import { LogTime } from "@/components/tasks/log-time";
 import { DRAWING_HREF } from "@/lib/drawing-schedule";
 import type { DrawingView } from "@/lib/drawings";
 import { useDemo, useFirm } from "@/lib/demo-store";
+import { emptyPlace, emptyProjects } from "@/lib/empty-words";
 import type { TaskView } from "@/lib/firm";
 import { WEEK, type PersonId } from "@/lib/firm-data";
 import { datePart, hours } from "@/lib/format";
@@ -158,6 +161,17 @@ export function ArchitectTasks() {
     if (pause.pending !== null) pause.cancel();
     setOpen(null);
   };
+
+  // No project yet: one card that says who sends the first drawings.
+  if (projectsFor("architect", me.id, firm).length === 0 && drawings.length === 0 && otherOpen.length === 0) {
+    const empty = firm.isHeadArchitect(me.id) ? emptyProjects(firm, "architect", me.id) : emptyPlace(firm, DRAWING_HREF.architect);
+    return (
+      <>
+        <StaffBoard place="Tasks" headline="No drawings to upload" chip={false} />
+        <EmptyCard {...empty} className="mt-6" />
+      </>
+    );
+  }
 
   return (
     <>

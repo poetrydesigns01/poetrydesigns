@@ -10,13 +10,15 @@ import type { ArchitectMember, ArchitectStrengths, ArchitectSuggestion } from "@
 import { useDemo, useFirm } from "@/lib/demo-store";
 import { templateOf, type PersonId, type ProjectId } from "@/lib/firm-data";
 import { datePart, formatShortDate } from "@/lib/format";
+import { ProjectSiteTeam } from "./site-team";
 import { useProjectViewer } from "./viewer";
 
-// The architects on one project: the Project Head, the juniors assigned or invited, and (for
+// The people on one project. First the architects: the Project Head, the juniors assigned or invited, and (for
 // the head and the admin) the juniors who fit this project best, ranked on the kind of house
 // they have worked on, how often their drawings pass first time and how fast they turn work
 // round. Invite asks the junior first; Assign puts them on at once. The studio's Team page
-// stays the place to watch each person's work.
+// stays the place to watch each person's work. Then the site team: the Project Manager and the
+// site engineers under him on this project.
 
 /** Two or three facts that say why someone fits: "4 city villas · 3.2 d turnaround · 80% first time". */
 export function fitFacts(s: ArchitectStrengths, suggestion?: ArchitectSuggestion): string[] {
@@ -163,6 +165,8 @@ export function ProjectTeam({ projectId }: { projectId: ProjectId }) {
           </Panel>
         )}
       </div>
+
+      <ProjectSiteTeam projectId={projectId} />
     </div>
   );
 }

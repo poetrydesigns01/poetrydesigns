@@ -17,33 +17,23 @@ import { WORKFLOW_TEMPLATE, type WorkflowPhase, type WorkflowStageId } from "./w
 export type StageKey = WorkflowStageId;
 
 /** Every stage in order, sign-up to handover. */
-export const STAGE_KEYS: StageKey[] = WORKFLOW_TEMPLATE.stages.map((s) => s.id);
+const STAGE_KEYS: StageKey[] = WORKFLOW_TEMPLATE.stages.map((s) => s.id);
 
 export function isStageKey(value: unknown): value is StageKey {
   return typeof value === "string" && (STAGE_KEYS as string[]).includes(value);
 }
 
-/** The stage's name and work: { name: "Milestone 5", short: "First floor roof slab" }. */
+/** The stage's name and work: { name: "Stage 5", short: "First floor roof slab" }. */
 export function stageWords(stage: StageKey): { name: string; short: string } {
   const s = WORKFLOW_TEMPLATE.stages.find((x) => x.id === stage);
   return { name: s?.name ?? stage, short: s?.short ?? "" };
 }
 
 /**
- * A construction milestone (1 to 10) as its stage, for the home's milestone rail. 0 (before
- * construction) is Planning & Design, where changes before building are asked; 11 and over is
- * Handover.
- */
-export function stageOfMilestone(n: number): StageKey {
-  if (n >= 1 && n <= 10) return `m${Math.round(n)}` as StageKey;
-  return n > 10 ? "handover" : "planning-design";
-}
-
-/**
  * The client's timeline row a stage sits in: 0 for every stage before construction, n for
  * milestone n, null after construction (inspection and handover have no row).
  */
-export function timelineRowOf(stage: StageKey): number | null {
+function timelineRowOf(stage: StageKey): number | null {
   const s = WORKFLOW_TEMPLATE.stages.find((x) => x.id === stage);
   if (!s) return null;
   if (s.milestone !== null) return s.milestone;
@@ -81,7 +71,7 @@ export function stageTakesRequests(phase: ProjectSeed["phase"], state: PlanStage
 }
 
 /** Who the viewer is to a project's requests, for the counts. */
-export type RequestViewer = {
+type RequestViewer = {
   id: PersonId;
   role: "client" | "bd" | "architect" | "site" | "finance" | "admin";
 };
@@ -91,7 +81,7 @@ export type StageRequests = {
   stage: StageKey;
   /** 1 to 10 for the construction milestones, else null. */
   milestone: number | null;
-  /** "Milestone 5", "Planning & Design". */
+  /** "Stage 5", "Planning & Design". */
   name: string;
   /** "First floor roof slab". */
   short: string;
@@ -115,7 +105,7 @@ export type StageRequests = {
 };
 
 /** Whether a request waits on this viewer. */
-export function waitsOn(r: ClientRequestView, viewer: RequestViewer): boolean {
+function waitsOn(r: ClientRequestView, viewer: RequestViewer): boolean {
   if (viewer.role === "client") return r.waitingOn === "client";
   if (viewer.role === "bd") return r.waitingOn === "bd" && r.escalation?.to === viewer.id;
   if (viewer.role === "finance") return r.waitingOn === "finance";
@@ -125,7 +115,7 @@ export function waitsOn(r: ClientRequestView, viewer: RequestViewer): boolean {
 }
 
 /** The requests a viewer sees: business development sees only what was escalated; everyone else, all of them. */
-export function requestsSeenBy(requests: ClientRequestView[], viewer: RequestViewer): ClientRequestView[] {
+function requestsSeenBy(requests: ClientRequestView[], viewer: RequestViewer): ClientRequestView[] {
   return viewer.role === "bd" ? requests.filter((r) => r.escalation) : requests;
 }
 

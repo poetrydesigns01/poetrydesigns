@@ -7,7 +7,7 @@ type Room = { x: number; y: number; w: number; h: number; name: string; size: st
 type Box = { x: number; y: number; w: number; h: number };
 
 /** Every plan is drawn on a sheet this size, at 50 units to a metre. */
-export const PLAN_VIEW = { w: 800, h: 600 };
+const PLAN_VIEW = { w: 800, h: 600 };
 
 const PLANS: Record<string, Room[]> = {
   "ground-floor-plan": [
@@ -45,7 +45,7 @@ type PlanVersion = {
 };
 
 /** One thing that changed between two versions, tied to a place on the drawing. */
-export type Revision = {
+type Revision = {
   n: number;
   text: string;
   /** Where its numbered mark sits. */
@@ -59,7 +59,7 @@ export type Revision = {
  * wide in version 1 and 3.0 m in version 2; the headroom moves from the south side of the
  * stair to the north side.
  */
-export const REVISIONS: Record<string, { versions: Record<number, PlanVersion>; changes: Revision[] }> = {
+const REVISIONS: Record<string, { versions: Record<number, PlanVersion>; changes: Revision[] }> = {
   "terrace-plan": {
     versions: {
       1: { door: { x: 390, y0: 135, y1: 225 }, headroom: { x: 400, y: 400, w: 130, h: 72 } },

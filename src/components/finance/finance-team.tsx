@@ -11,6 +11,7 @@ import { Count, Icon, Initials, Panel } from "@/components/admin/glass-kit";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
 import { useDemo, useFirm, useViewer } from "@/lib/demo-store";
+import { emptyPlace } from "@/lib/empty-words";
 import type { ProjectView } from "@/lib/firm";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { listWords } from "@/lib/format";
@@ -234,7 +235,7 @@ export function FinanceTeam() {
             </div>
           )}
           {members.length === 0 ? (
-            <p className="px-1 py-3 text-15 text-ink-soft">No one else yet.</p>
+            <p className="px-1 py-3 text-15 text-ink-soft">{emptyPlace(firm, "/staff/finance/team").words}</p>
           ) : (
             <ul className="grid gap-1">
               {members.map((m) => {

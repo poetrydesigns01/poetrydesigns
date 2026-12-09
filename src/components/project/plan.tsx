@@ -18,14 +18,17 @@ import { stageAnchor } from "@/lib/project-routes";
 import type { StageRequests } from "@/lib/stage-requests";
 import { mondayOf, type PlanStageView, type PlanTaskView, type PlanView } from "@/lib/workflow-plan";
 import { WORKFLOW_TASKS, type WorkflowRole } from "@/lib/workflow-template";
-import { Gantt, GanttKey, projectGantt, stageLabel, weeksWords } from "./gantt";
+import { dateRangeWords } from "@/lib/words";
+import { Gantt, GanttKey, projectGantt, stageLabel } from "./gantt";
 import { ProjectHours } from "./hours";
+import { SiteStages } from "./site-progress";
 import { focusOfHash, StageRequestChip, StageRequestList, useLocationHash, waitingOnViewer } from "./stage-requests";
 import { useProjectViewer } from "./viewer";
 
-// The project's Stages tab (was Programme): the week chart (stages, instalments, today, extra
-// days in brick), then every stage with the client's requests raised inside it and its tasks
-// (owner, planned weeks, status), then the advisory hours pools. A stage's row counts its
+// The project's Stages tab (was Programme): the ten site stages as the Project Manager's board
+// has them (locked, open, complete, each with its days and how many it ran late), the week
+// chart (stages, instalments, today, extra days in brick), then every stage with the client's requests raised inside it and its tasks
+// (owner, planned dates, status), then the hours pools. A stage's row counts its
 // requests; opening it shows them with the answers the viewer may give (the Project Head
 // decides, BD sees only escalations and settles them). The admin generates the plan from the
 // workflow template when a project has none, and gives a task to someone else from its owner
@@ -63,6 +66,7 @@ export function ProjectPlanTab({ projectId }: { projectId: ProjectId }) {
     <div className="grid gap-4">
       {plan ? (
         <>
+          <SiteStages projectId={projectId} />
           <PlanChart projectId={projectId} />
           <PlanTasks plan={plan} canAssign={admin} groups={groups} />
         </>
@@ -97,7 +101,7 @@ function PlanChart({ projectId }: { projectId: ProjectId }) {
       strong
       aside={
         <span className="flex flex-wrap items-center gap-1.5">
-          {todayCol && <StatusChip tone="progress">Today {todayCol.label}</StatusChip>}
+          {todayCol && <StatusChip tone="progress">{`Week of ${todayCol.label}`}</StatusChip>}
           <span className="glass-chip">
             <Icon name="clock" className="size-3.5" />
             {dayWords(timeline.handoverExpected)}
@@ -206,7 +210,7 @@ function Chip({ c }: { c: { words: string; tone: Tone | null } }) {
 // The columns follow the panel's width, not the window's: beside the chat panel the main column is narrow.
 const ROW = "@2xl:grid-cols-[minmax(0,1fr)_12rem_5.5rem_7rem]";
 
-export function PlanTasks({
+function PlanTasks({
   plan,
   canAssign,
   groups = [],
@@ -263,7 +267,7 @@ export function PlanTasks({
         <div aria-hidden="true" className={`lettering hidden gap-x-3 px-3 pb-1 text-ink-soft @2xl:grid ${ROW}`}>
           <span>Task</span>
           <span>Owner</span>
-          <span>Weeks</span>
+          <span>Dates</span>
           <span>Status</span>
         </div>
         <ol className="grid gap-1">
@@ -301,7 +305,7 @@ export function PlanTasks({
                     <span className="flex min-w-0 max-w-full items-baseline gap-2">
                       {tag && <span className="figure shrink-0 text-15 font-semibold">{tag}</span>}
                       <span className="truncate text-15 font-semibold">{label}</span>
-                      <span className="figure shrink-0 text-13 text-ink-soft">{weeksWords(s.clock, s.fromWeek, s.toWeek)}</span>
+                      <span className="figure shrink-0 text-13 text-ink-soft">{dateRangeWords(s.plannedStart, s.plannedEnd)}</span>
                     </span>
                     {/* In a narrow panel the requests chip sits under the name, so the name keeps its room. */}
                     {group && group.requests.length > 0 && (
@@ -388,9 +392,9 @@ function TaskRow({ task, canAssign }: { task: PlanTaskView; canAssign: boolean }
           </>
         )}
       </span>
-      <span className="figure hidden text-13 text-ink-soft @2xl:inline">{weeksWords(task.clock, task.fromWeek, task.toWeek)}</span>
+      <span className="figure hidden text-13 text-ink-soft @2xl:inline">{dateRangeWords(task.plannedStart, task.plannedEnd)}</span>
       <span className="col-start-2 row-start-1 flex items-center justify-end gap-1.5 @2xl:col-start-auto @2xl:row-start-auto @2xl:justify-start">
-        <span className="figure text-13 text-ink-soft @2xl:hidden">{weeksWords(task.clock, task.fromWeek, task.toWeek)}</span>
+        <span className="figure text-13 text-ink-soft @2xl:hidden">{dateRangeWords(task.plannedStart, task.plannedEnd)}</span>
         <Chip c={taskChip(task)} />
       </span>
     </li>

@@ -4,29 +4,31 @@
 "use client";
 
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatShortDate } from "@/lib/format";
 import type { TimelineView, Tone } from "@/lib/portal";
 import { WORKFLOW_TEMPLATE, WORKFLOW_TRACKS, type WorkflowClock, type WorkflowStage } from "@/lib/workflow-template";
+import { dateRangeWords, instalmentName, stageName, weeksSpanWords } from "@/lib/words";
 
-// A week-by-week chart: a label column, then one column per week (pre-construction weeks 1
-// to 7, then construction weeks 1 to 50). Each row is a stage drawn as a bar: the planned
-// weeks as a pale outline, where it stands as a filled bar, and any days it runs past plan
-// in brick. Each instalment has its own slim row just above the milestone it opens, as on
+// A week-by-week chart: a label column, then one column per week (the design weeks, then the
+// building weeks). A project's columns are headed by their dates ("16 Nov"), never by week
+// codes; the template, which has no dates, by its week numbers. Each row is a stage drawn as a
+// bar: the planned weeks as a pale outline, where it stands as a filled bar, and any days it
+// runs past plan in brick. Each instalment has its own slim row just above the stage it opens, as on
 // Poetry's schedule sheet: a brick bar from construction week 1 to its due week while that
 // week is ahead, a plain hairline once reached ("free"), and a diamond in its due week
 // toned by where the money stands. Today is a line. On a phone the chart scrolls sideways
 // inside its panel, label column held, and opens on today.
 
 /** "due": an instalment whose due week is ahead (red); "free": one reached, drawn plainly. */
-export type BarTone = "done" | "current" | "progress" | "waiting" | "late" | "locked" | "plan" | "track" | "due" | "free";
+type BarTone = "done" | "current" | "progress" | "waiting" | "late" | "locked" | "plan" | "track" | "due" | "free";
 
-export type GanttBar = { from: number; to: number; tone: BarTone };
+type GanttBar = { from: number; to: number; tone: BarTone };
 
-export type GanttRow = {
+type GanttRow = {
   id: string;
   /** Short words for the label column. */
   label: string;
-  /** "M4" in front of the label. */
+  /** "Stage 4" in front of the label. */
   tag?: string;
   /** Planned weeks, drawn as an outline. */
   planned?: { from: number; to: number };
@@ -36,15 +38,15 @@ export type GanttRow = {
   strong?: boolean;
   /** An instalment's slim row. */
   slim?: boolean;
-  /** The label where the column is narrow: "Inst. 5". */
+  /** The label where the column is narrow: "Instalment 5 10%". */
   short?: string;
   /** An instalment's due week: a diamond in that column. */
   pin?: { col: number; tone: Tone; title: string };
-  /** For a screen reader: "Milestone 4, under way, weeks 16 to 19". */
+  /** For a screen reader: "Stage 4, under way, 16 Nov – 13 Dec". */
   sr: string;
 };
 
-export type GanttColumn = { clock: WorkflowClock; week: number; label: string; current?: boolean };
+type GanttColumn = { clock: WorkflowClock; week: number; label: string; current?: boolean };
 
 const FILL: Record<BarTone, string> = {
   done: "bg-kota",
@@ -78,17 +80,17 @@ const DIAMOND: Record<Tone, string> = {
   locked: "bg-white ring-[1.5px] ring-ink/35",
 };
 
-/** The template's week columns: pre-construction 1 to 7, then construction 1 to the last stage week. */
-export function templateColumns(): GanttColumn[] {
+/** The template's week columns: design weeks 1 to 7, then building weeks 1 to the last stage week ("Week 5"; a template has no dates). */
+function templateColumns(): GanttColumn[] {
   const cols: GanttColumn[] = [];
-  for (let w = 1; w < WORKFLOW_TEMPLATE.overlap.pre; w++) cols.push({ clock: "pre", week: w, label: `P${w}` });
+  for (let w = 1; w < WORKFLOW_TEMPLATE.overlap.pre; w++) cols.push({ clock: "pre", week: w, label: `Design week ${w}` });
   const last = Math.max(...WORKFLOW_TEMPLATE.stages.filter((s) => s.clock === "construction").map((s) => s.to));
-  for (let w = 1; w <= last; w++) cols.push({ clock: "construction", week: w, label: `W${w}` });
+  for (let w = 1; w <= last; w++) cols.push({ clock: "construction", week: w, label: `Week ${w}` });
   return cols;
 }
 
 /** The column of a week on a clock; pre-construction week 8 is construction week 1. */
-export function colOfWeek(cols: GanttColumn[], clock: WorkflowClock, week: number): number {
+function colOfWeek(cols: GanttColumn[], clock: WorkflowClock, week: number): number {
   const i = cols.findIndex((c) => c.clock === clock && c.week === week);
   if (i >= 0) return i;
   if (clock === "pre") return cols.findIndex((c) => c.clock === "construction" && c.week === week - WORKFLOW_TEMPLATE.overlap.pre + 1);
@@ -96,17 +98,17 @@ export function colOfWeek(cols: GanttColumn[], clock: WorkflowClock, week: numbe
 }
 
 /**
- * "P2–5", "W16–19", "W18". Project Initiation keeps the workbook's own pre-construction
- * week, "P8" (it overlaps construction week 1), as the client's timeline prints it.
+ * How long a template stage runs, without week codes: "4 weeks", "1 week" (step 1, D5). A
+ * template has no dates; on a project, say its dates (dateRangeWords). The clock is kept in
+ * the signature for the callers that pass it.
  */
-export function weeksWords(clock: WorkflowClock, from: number, to: number): string {
-  const head = clock === "pre" ? "P" : "W";
-  return from === to ? `${head}${from}` : `${head}${from}–${to}`;
+export function weeksWords(_clock: WorkflowClock, from: number, to: number): string {
+  return weeksSpanWords(from, to);
 }
 
-/** The row label of a stage: milestones carry their number as a tag. */
+/** The row label of a stage: a building stage carries its name as a tag, "Stage 4". */
 export function stageLabel(s: Pick<WorkflowStage, "milestone" | "short">): { tag?: string; label: string } {
-  return s.milestone !== null ? { tag: `M${s.milestone}`, label: s.short } : { label: s.short };
+  return s.milestone !== null ? { tag: stageName(s.milestone), label: s.short } : { label: s.short };
 }
 
 /** The stage an instalment opens: its row sits just above that stage's. */
@@ -126,9 +128,9 @@ function instalmentRow(
   const start = colOfWeek(cols, "construction", 1);
   return {
     id: `instalment-${i.n}`,
-    label: `${i.n === 0 ? "Sign-up" : i.label} · ${i.percent}%`,
+    label: `${instalmentName(i.n)} · ${i.percent}%`,
     // The percent stays on a phone too, so the row never reads as the stage row beside it.
-    short: `${i.n === 0 ? "Sign-up" : `Inst. ${i.n}`} ${i.percent}%`,
+    short: `${instalmentName(i.n)} ${i.percent}%`,
     slim: true,
     bars: i.clock === "construction" ? [{ from: start, to: Math.max(start, due), tone: ahead ? "due" : "free" }] : [],
     pin: { col: due, ...pin },
@@ -149,15 +151,15 @@ export function templateGantt(): { cols: GanttColumn[]; rows: GanttRow[] } {
     for (const i of WORKFLOW_TEMPLATE.instalments.filter((x) => opensStage(x.n, x.unlocks) === s.id)) {
       const due = colOfWeek(cols, i.clock, i.week);
       const ahead = i.clock === "construction" && i.week > 1;
-      const week = i.clock === "pre" ? `pre-construction week ${i.week}` : `week ${i.week}`;
+      const week = i.clock === "pre" ? `design week ${i.week}` : `building week ${i.week}`;
       rows.push(
         instalmentRow(
           cols,
           i,
           due,
           ahead,
-          { tone: "locked", title: `${i.label} · ${i.percent}% · ${weeksWords(i.clock, i.week, i.week)}` },
-          `${i.label}, ${i.percent}%, due ${week}${ahead ? ", red until the project reaches that week" : ""}`,
+          { tone: "locked", title: `${instalmentName(i.n)} · ${i.percent}% · due ${week}` },
+          `${instalmentName(i.n)}, ${i.percent}%, due ${week}${ahead ? ", red until the project reaches that week" : ""}`,
         ),
       );
     }
@@ -172,7 +174,7 @@ export function templateGantt(): { cols: GanttColumn[]; rows: GanttRow[] } {
           tone: s.phase === "close-out" ? "done" : "plan",
         },
       ],
-      sr: `${s.name}, ${weeksWords(s.clock, s.from, s.to)}`,
+      sr: `${s.name}${s.milestone !== null ? `, ${s.short}` : ""}, ${weeksWords(s.clock, s.from, s.to)}`,
     });
   }
   for (const t of WORKFLOW_TRACKS)
@@ -206,6 +208,12 @@ export function projectGantt(t: TimelineView): { cols: GanttColumn[]; rows: Gant
     const i = t.weeks.findIndex((w) => w.start <= date && date <= w.end);
     return i >= 0 ? i : t.weeks.length - 1;
   };
+  // A run of weeks on a clock as its dates: "16 Nov – 13 Dec".
+  const datesOf = (clock: WorkflowClock, from: number, to: number): string => {
+    const a = t.weeks[Math.max(0, colOfWeek(cols, clock, from))];
+    const b = t.weeks[Math.max(0, colOfWeek(cols, clock, to))];
+    return a && b ? dateRangeWords(a.start, b.end) : "";
+  };
   const rows: GanttRow[] = [];
   for (const s of t.stages) {
     for (const i of t.instalments.filter((x) => opensStage(x.n, x.unlocks) === s.id)) {
@@ -214,7 +222,6 @@ export function projectGantt(t: TimelineView): { cols: GanttColumn[]; rows: Gant
       const ahead = !i.reached && i.clock === "construction" && i.week > 1;
       // The expected due week (moved by approved client changes): label, bar and pin agree.
       const w = i.expectedWeek;
-      const week = i.clock === "pre" ? `pre-construction week ${w}` : `week ${w}`;
       rows.push(
         instalmentRow(
           cols,
@@ -224,9 +231,9 @@ export function projectGantt(t: TimelineView): { cols: GanttColumn[]; rows: Gant
           {
             // A due week still ahead keeps a hollow pin, clear against its brick bar.
             tone: ahead ? "locked" : instalmentTone(i),
-            title: `${i.label} · ${weeksWords(i.clock, w, w)} · ${ahead ? "not reached yet" : i.status}`,
+            title: `${instalmentName(i.n)} · ${i.dueDate ? `by ${formatShortDate(i.dueDate)}` : `week of ${formatShortDate(i.dueStart)}`} · ${ahead ? "not reached yet" : i.status}`,
           },
-          `${i.label}, ${i.percent}%, due ${week}, ${formatDate(i.expectedDate)}, ${ahead ? "not reached yet" : i.status}`,
+          `${instalmentName(i.n)}, ${i.percent}%, due ${i.dueDate ? `by ${formatDate(i.dueDate)}` : formatDate(i.expectedDate)}, ${ahead ? "not reached yet" : i.status}`,
         ),
       );
     }
@@ -253,7 +260,7 @@ export function projectGantt(t: TimelineView): { cols: GanttColumn[]; rows: Gant
       bars,
       strong: s.state === "current" || s.state === "held",
       aside: s.extraDays > 0 ? <span className="late-text text-13 whitespace-nowrap">+{s.extraDays} d</span> : undefined,
-      sr: `${s.name}, ${words}, ${weeksWords(s.clock, s.fromWeek, s.toWeek)}${s.extraDays > 0 ? `, ${s.extraDays} extra days` : ""}`,
+      sr: `${s.name}${s.milestone !== null ? `, ${s.short}` : ""}, ${words}, ${dateRangeWords(s.plannedStart, s.plannedEnd)}${s.extraDays > 0 ? `, ${s.extraDays} extra days` : ""}`,
     };
   }
   for (const tr of WORKFLOW_TRACKS)
@@ -261,16 +268,16 @@ export function projectGantt(t: TimelineView): { cols: GanttColumn[]; rows: Gant
       id: tr.id,
       label: tr.name,
       bars: [{ from: colOfWeek(cols, tr.clock, tr.from), to: colOfWeek(cols, tr.clock, tr.to), tone: "track" }],
-      sr: `${tr.name}, ${weeksWords(tr.clock, tr.from, tr.to)}`,
+      sr: `${tr.name}, ${datesOf(tr.clock, tr.from, tr.to)}`,
     });
   return { cols, rows, today: cols.findIndex((c) => c.current) };
 }
 
-/** Header spans: "Pre" over the pre-construction weeks, then W1, W5, W10 ... */
+/** Header spans: "Design" over the design weeks, then the building weeks' labels every five weeks ("16 Nov", or "Week 5" on the template). */
 function headerSpans(cols: GanttColumn[]): { from: number; to: number; label: string }[] {
   const starts: { at: number; label: string }[] = [];
   cols.forEach((c, i) => {
-    if (c.clock === "pre" && c.week === 1) starts.push({ at: i, label: "Pre" });
+    if (c.clock === "pre" && c.week === 1) starts.push({ at: i, label: "Design" });
     else if (c.clock === "construction" && (c.week === 1 || c.week % 5 === 0)) starts.push({ at: i, label: c.label });
   });
   const spans = starts.map((s, k) => ({ from: s.at, to: (starts[k + 1]?.at ?? cols.length) - 1, label: s.label }));

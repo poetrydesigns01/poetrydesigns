@@ -11,7 +11,7 @@ import { ArrowIcon, CheckIcon, LockIcon } from "./icons";
 // expected finish. The first one waiting on its instalment shows a padlock. The days her
 // changes added show in bold brick where they landed and in total.
 
-export function StageDot({
+function StageDot({
   state,
   n,
   locked = false,
@@ -36,7 +36,7 @@ export function StageDot({
 const STATE_WORDS = { done: "done", current: "under way", upcoming: "to come" } as const;
 
 /** A milestone held for its instalment has not started, whatever its dates say. */
-export function shownState(row: TimelineView["rows"][number]): "done" | "current" | "upcoming" {
+function shownState(row: TimelineView["rows"][number]): "done" | "current" | "upcoming" {
   return row.held ? "upcoming" : row.state;
 }
 
@@ -71,7 +71,7 @@ export function StageRail({ timeline, progress }: { timeline: TimelineView; prog
                 </span>
                 {added > 0 && <span className="late-text flex-none text-13">+{added}d</span>}
                 <span className="sr-only">
-                  , milestone {row.n}, {locked ? `opens when instalment ${row.n} is received` : STATE_WORDS[state]}
+                  , stage {row.n}, {locked ? `opens when instalment ${row.n} is received` : STATE_WORDS[state]}
                   {added > 0 ? `, ${added} days added by changes` : ""}
                 </span>
               </span>

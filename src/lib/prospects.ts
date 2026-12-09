@@ -7,6 +7,8 @@ import {
   seedProspects,
   type AssetClass,
   type Enquiry,
+  type LeadContactHow,
+  type LeadSource,
   type ProductPreference,
   type ProspectLevel,
   type SeedDeskEvent,
@@ -42,16 +44,43 @@ export const PRODUCT_WORDS: Record<ProductPreference, string> = { conventional: 
 export const FACING_WORDS = { E: "East", W: "West", N: "North", S: "South" } as const;
 export const CAPTURE_WORDS = { office: "At the office", online: "Online form", phone: "By phone" } as const;
 
-export type ProspectStatus = "active" | "dropped" | "converted";
+/** Every lead source, in the order a list offers them. */
+export const LEAD_SOURCES: LeadSource[] = ["facebook", "instagram", "website", "referral", "walk-in", "phone"];
+/** A lead source as a chip says it. */
+export const LEAD_SOURCE_WORDS: Record<LeadSource, string> = {
+  facebook: "Facebook",
+  instagram: "Instagram",
+  website: "Website",
+  referral: "Referral",
+  "walk-in": "Walk-in",
+  phone: "Phone",
+};
+/** A contact in the past tense, for a lead's history: "Called". */
+export const LEAD_CONTACT_WORDS: Record<LeadContactHow, string> = { call: "Called", message: "Messaged", visit: "Met" };
+
+/**
+ * Where an enquiry came from. The source it names (a Facebook or Instagram lead form says so);
+ * else someone referred them (`referredBy`); else how it was captured: the online form is the
+ * website, a call is the phone, and one typed in at the office is a walk-in.
+ */
+function leadSourceOf(enquiry: Pick<Enquiry, "source" | "referredBy" | "capture">): LeadSource {
+  if (enquiry.source && LEAD_SOURCES.includes(enquiry.source)) return enquiry.source;
+  if (enquiry.referredBy?.trim()) return "referral";
+  return enquiry.capture === "online" ? "website" : enquiry.capture === "phone" ? "phone" : "walk-in";
+}
+
+type ProspectStatus = "active" | "dropped" | "converted";
 
 export type ProspectStep = {
-  kind: "registered" | "level" | "edited" | "dropped" | "reopened" | "reassigned" | "converted";
+  kind: "registered" | "level" | "edited" | "dropped" | "reopened" | "reassigned" | "converted" | "contacted";
   at: string;
   by: PersonId;
   level?: ProspectLevel;
   note?: string;
   from?: PersonId;
   to?: PersonId;
+  /** A contact: a call, a message or a meeting. */
+  how?: LeadContactHow;
 };
 
 export type ProspectView = Enquiry & {
@@ -71,11 +100,27 @@ export type ProspectView = Enquiry & {
   registeredBy: PersonId;
   /** The last level change (or the registration). */
   lastMoveAt: string;
-  /** Days since `lastMoveAt`. */
+  /** Days since `lastMoveAt`: how long it has been at this level. */
   idleDays: number;
-  /** Active with no level change for PROSPECT_IDLE_DAYS or more. */
+  /** Where the lead came from (leadSourceOf) and the chip's word for it: "Facebook". */
+  source: LeadSource;
+  sourceWords: string;
+  /**
+   * A new lead: active, still at level 0, and nobody has logged a contact or moved its level.
+   * It stops being new at the first contact logged (prospect.contacted) or the first level
+   * move, and when it is dropped or signs up. Being given to someone else keeps it new.
+   */
+  isNew: boolean;
+  /** The first contact logged, and the latest; none while it is new. */
+  contactedAt?: string;
+  lastContactAt?: string;
+  /** The last sign of life: the later of the last level change and the last contact logged. */
+  quietSince: string;
+  /** Days since `quietSince`. */
+  quietDays: number;
+  /** Active, no longer new, with no level change and no contact for PROSPECT_IDLE_DAYS or more. */
   followUpDue: boolean;
-  /** When the follow-up fell due: lastMoveAt plus PROSPECT_IDLE_DAYS. */
+  /** When the follow-up fell due: quietSince plus PROSPECT_IDLE_DAYS. */
   followUpOn: string;
   droppedAt?: string;
   dropReason?: string;
@@ -92,12 +137,12 @@ export type ProspectView = Enquiry & {
   history: ProspectStep[];
 };
 
-/** The last ten digits of a phone number, or "" when it has fewer than ten. */
-/** A new enquiry (level 0, not yet quiet) for its advisor to call. With a follow-up due, these are BD's Today rows. */
-export function toCall(p: Pick<ProspectView, "status" | "level" | "followUpDue" | "idleDays">): boolean {
-  return p.status === "active" && !p.followUpDue && p.level === 0 && p.idleDays < PROSPECT_IDLE_DAYS;
+/** A new lead for its advisor to call (`isNew`). With the follow-ups due, these are BD's lead rows. */
+export function toCall(p: Pick<ProspectView, "isNew">): boolean {
+  return p.isNew;
 }
 
+/** The last ten digits of a phone number, or "" when it has fewer than ten. */
 export function phoneKey(phone: string): string {
   const digits = phone.replace(/\D/g, "");
   return digits.length >= 10 ? digits.slice(-10) : "";
@@ -119,7 +164,7 @@ export function addMonths(iso: string, months: number): string {
 }
 
 /** "Hesaraghatta Green Farms" gives "HGF" (letters and digits, upper case, at most 6). */
-export function layoutInitials(name: string): string {
+function layoutInitials(name: string): string {
   return name
     .split(/[\s-]+/)
     .map((word) => word.replace(/[^A-Za-z0-9]/g, "")[0] ?? "")
@@ -129,13 +174,13 @@ export function layoutInitials(name: string): string {
 }
 
 /** "40 x 60 ft" gives 200 (feet of boundary); 0 when the dimensions are not two numbers. */
-export function perimeterOf(dimensions: string): number {
+function perimeterOf(dimensions: string): number {
   const numbers = dimensions.match(/\d+(\.\d+)?/g)?.map(Number) ?? [];
   return numbers.length === 2 ? Math.round(2 * (numbers[0] + numbers[1])) : 0;
 }
 
 /** The portal category an enquiry points to: an Eco Home, a farmhouse (or resort), else a city villa. */
-export function categoryOf(enquiry: Pick<Enquiry, "assetClass" | "product">): CategoryId {
+function categoryOf(enquiry: Pick<Enquiry, "assetClass" | "product">): CategoryId {
   if (enquiry.product === "eco") return "eco";
   if (enquiry.assetClass === "farmhouse" || enquiry.assetClass === "resort") return "farmhouse";
   return "city-villa";
@@ -168,6 +213,7 @@ type ProspectEvent = Extract<
       | "prospect.dropped"
       | "prospect.reopened"
       | "prospect.reassigned"
+      | "prospect.contacted"
       | "prospect.converted";
   }
 >;
@@ -179,6 +225,7 @@ const PROSPECT_KINDS = new Set<string>([
   "prospect.dropped",
   "prospect.reopened",
   "prospect.reassigned",
+  "prospect.contacted",
   "prospect.converted",
 ]);
 
@@ -192,13 +239,18 @@ export function deriveProspects(events: FirmEvent[]): ProspectView[] {
     registeredBy: PersonId;
     level: ProspectLevel;
     lastMoveAt: string;
+    /** Its level was moved, or it was dropped and reopened: no longer a new lead. */
+    moved: boolean;
+    contactedAt?: string;
+    lastContactAt?: string;
     dropped?: { at: string; reason: string };
     converted?: ProspectView["signUp"] & { at: string; draftId: DraftId };
     projectId?: ProjectId;
     history: ProspectStep[];
   };
   const list: Working[] = seedProspects.map((s) => {
-    const history: ProspectStep[] = [{ kind: "registered", at: s.registeredAt, by: s.advisor, level: 0 }];
+    const history: ProspectStep[] = [{ kind: "registered", at: s.registeredAt, by: s.assigned?.from ?? s.advisor, level: 0 }];
+    if (s.assigned) history.push({ kind: "reassigned", at: s.assigned.at, by: s.assigned.by, from: s.assigned.from, to: s.advisor });
     for (const l of s.levels) history.push({ kind: "level", at: l.at, by: s.advisor, level: l.level, note: l.note });
     if (s.dropped) history.push({ kind: "dropped", at: s.dropped.at, by: s.advisor, note: s.dropped.reason });
     if (s.converted) history.push({ kind: "converted", at: s.converted.at, by: s.advisor });
@@ -208,9 +260,11 @@ export function deriveProspects(events: FirmEvent[]): ProspectView[] {
       enquiry: { ...s.enquiry },
       advisor: s.advisor,
       registeredAt: s.registeredAt,
-      registeredBy: s.advisor,
+      registeredBy: s.assigned?.from ?? s.advisor,
       level: lastLevel?.level ?? 0,
       lastMoveAt: lastLevel?.at ?? s.registeredAt,
+      // A seeded lead that was dropped has been spoken to: it is not new if it comes back.
+      moved: s.levels.length > 0 || !!s.dropped,
       dropped: s.dropped,
       converted: s.converted ? { ...s.converted.signUp, at: s.converted.at, draftId: s.converted.draftId } : undefined,
       projectId: s.converted?.projectId,
@@ -231,6 +285,7 @@ export function deriveProspects(events: FirmEvent[]): ProspectView[] {
         registeredBy: ev.by,
         level: 0,
         lastMoveAt: ev.at,
+        moved: false,
         history: [{ kind: "registered", at: ev.at, by: ev.by, level: 0 }],
       });
       continue;
@@ -244,10 +299,17 @@ export function deriveProspects(events: FirmEvent[]): ProspectView[] {
       if (p.dropped || p.converted) continue;
       p.level = ev.level;
       p.lastMoveAt = ev.at;
+      p.moved = true;
       p.history.push({ kind: "level", at: ev.at, by: ev.by, level: ev.level, note: ev.note });
+    } else if (ev.kind === "prospect.contacted") {
+      if (p.dropped || p.converted) continue;
+      p.contactedAt = p.contactedAt ?? ev.at;
+      p.lastContactAt = ev.at;
+      p.history.push({ kind: "contacted", at: ev.at, by: ev.by, how: ev.how ?? "call", note: ev.note });
     } else if (ev.kind === "prospect.dropped") {
       if (p.converted) continue;
       p.dropped = { at: ev.at, reason: ev.reason };
+      p.moved = true;
       p.history.push({ kind: "dropped", at: ev.at, by: ev.by, note: ev.reason });
     } else if (ev.kind === "prospect.reopened") {
       if (!p.dropped || p.converted) continue;
@@ -276,6 +338,11 @@ export function deriveProspects(events: FirmEvent[]): ProspectView[] {
       const meta = PROSPECT_LEVELS[p.level];
       const idleDays = Math.max(0, daysBetween(datePart(p.lastMoveAt), TODAY));
       const registeredOn = datePart(p.registeredAt);
+      const source = leadSourceOf(p.enquiry);
+      // New until the first contact logged or the first level move; dropping it or signing up ends it too.
+      const isNew = status === "active" && p.level === 0 && !p.moved && !p.contactedAt;
+      const quietSince = p.lastContactAt && p.lastContactAt > p.lastMoveAt ? p.lastContactAt : p.lastMoveAt;
+      const quietDays = Math.max(0, daysBetween(datePart(quietSince), TODAY));
       return {
         ...p.enquiry,
         id: p.id,
@@ -291,8 +358,15 @@ export function deriveProspects(events: FirmEvent[]): ProspectView[] {
         registeredBy: p.registeredBy,
         lastMoveAt: p.lastMoveAt,
         idleDays,
-        followUpDue: status === "active" && idleDays >= PROSPECT_IDLE_DAYS,
-        followUpOn: addDays(datePart(p.lastMoveAt), PROSPECT_IDLE_DAYS),
+        source,
+        sourceWords: LEAD_SOURCE_WORDS[source],
+        isNew,
+        contactedAt: p.contactedAt,
+        lastContactAt: p.lastContactAt,
+        quietSince,
+        quietDays,
+        followUpDue: status === "active" && !isNew && quietDays >= PROSPECT_IDLE_DAYS,
+        followUpOn: addDays(datePart(quietSince), PROSPECT_IDLE_DAYS),
         droppedAt: p.dropped?.at,
         dropReason: p.dropped?.reason,
         convertedAt: p.converted?.at,

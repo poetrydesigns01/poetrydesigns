@@ -16,17 +16,6 @@ import { Seal, useOnHidden } from "./seal";
 // 5 seconds" with a Cancel, and then the button becomes a sentence that stays. There is
 // no undo after that.
 
-/**
- * Put on the wrapper of an undecided control: below 1024 px it rides along the bottom of the
- * screen, just above the tab bar (and above the trial strip while a change is being tried,
- * through --trial-h), while its sheet is in view. The bar keeps to one row: the note and the
- * hint stay off it. Once the confirm question or "Ask for changes" opens, the bar lets go and
- * the question stands in the sheet, so it never covers the screen. The pause docks over it.
- * The wrapper sits directly in its sheet, or in a page section that spans it.
- */
-export const DECISION_BAR =
-  "max-lg:sticky max-lg:bottom-[calc(3.5rem+env(safe-area-inset-bottom)+var(--trial-h,0px))] max-lg:has-[.approve-confirm]:static max-lg:has-[[data-asking]]:static max-lg:z-10 max-lg:bg-lime max-lg:py-3 max-lg:shadow-[0_-1px_0_var(--color-sand)] max-sm:-mx-4 max-sm:px-4 sm:max-lg:-mx-8 sm:max-lg:px-8 max-lg:[&_details.approve-aside]:hidden! max-lg:[&_.approve-hint]:hidden! max-lg:[&_.approve-actions]:flex-nowrap! max-lg:[&_.approve-actions]:gap-2! max-lg:[&_.approve-button]:pr-4! max-lg:[&_.approve-actions_.btn]:min-w-0 max-lg:[&_.approve-actions_.btn]:px-3! max-lg:[&_.approve-button]:shrink-0 max-lg:[&_.approve-button]:whitespace-nowrap max-[359px]:[&_.approve-actions_.btn]:text-15! max-[359px]:[&_.approve-button]:text-15! max-[359px]:[&_.approve-button]:gap-1.5! max-[359px]:[&_.approve-actions_.approve-button]:pr-3! max-[359px]:[&_.approve-ring]:size-6! max-[359px]:[&_.approve_.approve-actions_.btn]:px-2! max-[359px]:[&_.approve_.approve-actions]:gap-1.5! max-lg:[&_.approve]:flex max-lg:[&_.approve]:flex-col max-lg:[&_.approve-confirm]:order-first max-lg:[&_.approve-confirm]:mt-0! max-lg:[&_.approve-confirm]:mb-3";
-
 export function ApproveControl({
   label = "Hold to approve",
   confirmTitle,

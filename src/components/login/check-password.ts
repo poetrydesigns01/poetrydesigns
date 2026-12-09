@@ -5,7 +5,7 @@ import type { SignInReply } from "@/lib/demo-accounts";
 
 // The card knows who can sign in, but not their passwords: the server checks those.
 
-export type PasswordCheck =
+type PasswordCheck =
   | { kind: "right"; accountId: string }
   | { kind: "wrong" }
   | { kind: "busy" }

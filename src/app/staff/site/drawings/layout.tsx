@@ -7,7 +7,7 @@ import { PRIVATE, titled } from "@/app/shared-metadata";
 
 // Names the screen in the browser tab and in history, like the other site screens; the page draws the rest.
 
-export const metadata: Metadata = { title: titled("Drawings · Site"), robots: PRIVATE };
+export const metadata: Metadata = { title: titled("Drawings"), robots: PRIVATE };
 
 export default function StaffSiteDrawingsLayout({ children }: { children: ReactNode }) {
   return children;

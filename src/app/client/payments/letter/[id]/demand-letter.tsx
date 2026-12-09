@@ -10,9 +10,11 @@ import { StatusChip } from "@/components/register/status-chip";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import { datePart, formatDate, formatStampShort, inr } from "@/lib/format";
 import { siteLine } from "@/lib/workflow-plan";
+import { instalmentTitle, PRICE_WORDS } from "@/lib/words";
 
-// One stage's demand letter, the only thing a client downloads: it prints as the letter
-// alone (see .letter-sheet in globals.css). Until the letter is raised the page says so.
+// One instalment's demand letter, the only thing a client downloads: it prints as the letter
+// alone (see .letter-sheet in globals.css). The instalment is named by the stage it opens, as on
+// Payments, and the amount payable is with GST. Until the letter is raised the page says so.
 
 export function DemandLetter({ n }: { n: number }) {
   const demo = useDemo();
@@ -57,7 +59,7 @@ export function DemandLetter({ n }: { n: number }) {
   const issuedOn = stage.letterRaisedAt ? datePart(stage.letterRaisedAt) : null;
   const earlier = stages.filter((s) => s.n < n).reduce((total, s) => total + s.received, 0);
   // The Project Head signs every letter, whoever in the office raised it.
-  const signatory = firm.person(project?.team.head ?? "vikram");
+  const signatory = project?.team.head ? firm.person(project.team.head) : undefined;
   const owners = project?.clients.join(" and ") ?? "the owners";
 
   return (
@@ -95,7 +97,7 @@ export function DemandLetter({ n }: { n: number }) {
 
         <div className="grid gap-1">
           <h1 className="text-22 font-semibold leading-snug">
-            {stage.instalmentLabel}: {stage.milestoneName}, {stage.dueWeekLabel.toLowerCase()}
+            {instalmentTitle(stage.n)}
           </h1>
           <p className="text-ink-soft">
             {project?.name}
@@ -105,11 +107,11 @@ export function DemandLetter({ n }: { n: number }) {
 
         <dl className="grid">
           {stage.workDoneAt && <Line term="Work done" value={formatDate(stage.workDoneAt)} />}
-          <Line term="Instalment amount" value={inr(stage.amount)} money />
+          <Line term={`Instalment amount, ${PRICE_WORDS.beforeGst}`} value={inr(stage.amount)} money />
           <Line term="GST 18%" value={inr(stage.gst)} money />
           <Line term="Received earlier" value={inr(earlier)} money />
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-6 border-t border-ink/30 pt-4">
-            <dt className="font-semibold">Payable now</dt>
+            <dt className="font-semibold">Payable now, {PRICE_WORDS.withGst}</dt>
             <dd className="figure text-32">{inr(stage.total)}</dd>
           </div>
         </dl>
@@ -121,7 +123,7 @@ export function DemandLetter({ n }: { n: number }) {
 
         <footer className="grid gap-6 border-t border-ink/15 pt-5 sm:grid-cols-2">
           <div>
-            <p className="display text-22">{signatory?.name ?? "Vikram Desai"}</p>
+            {signatory && <p className="display text-22">{signatory.name}</p>}
             <p className="text-ink-soft">Project Head, Poetry Designs</p>
           </div>
           <div className="grid content-start gap-1 sm:text-right">

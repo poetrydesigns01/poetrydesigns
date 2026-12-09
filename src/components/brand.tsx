@@ -5,7 +5,7 @@ import { useId, type CSSProperties } from "react";
 
 // The one way the firm's logo is set: the house mark beside the word POETRY, both exactly as
 // the firm's own logo draws them, in their own orange. The mark is the firm's vector (also in
-// public/brand/poetry-mark.svg), the word is the firm's own lettering as an image, never
+// src/app/icon.svg, the site icon), the word is the firm's own lettering as an image, never
 // retyped. A project or a place can follow the logo, after a hairline or under the word, and
 // always reads as second. Every length comes from the mark's height, --brand-h.
 
@@ -19,8 +19,8 @@ type BrandSize = "nav" | "rail" | "hero";
 type ContextLayout = "inline" | "stacked" | "adaptive";
 
 /** The mark's own box, so its width follows its height. */
-export const MARK_WIDTH = 848.9;
-export const MARK_HEIGHT = 880.6;
+const MARK_WIDTH = 848.9;
+const MARK_HEIGHT = 880.6;
 
 /** The word POETRY as the logo sets it, at its native size. */
 export const WORDMARK = { src: "/brand/poetry-wordmark.webp", width: 804, height: 157 } as const;

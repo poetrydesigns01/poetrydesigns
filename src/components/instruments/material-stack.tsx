@@ -42,7 +42,7 @@ function stackWords(item: CatalogueItem, requested: number, ordered: number, del
 }
 
 /** True when a quantity is far past what one request usually asks for. */
-export function pastUsual(item: CatalogueItem, qty: number): boolean {
+function pastUsual(item: CatalogueItem, qty: number): boolean {
   return qty > USUAL_LIMIT[item.unit];
 }
 

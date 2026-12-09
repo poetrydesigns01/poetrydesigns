@@ -1,15 +1,19 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
+import { TODAY } from "@/lib/demo-data";
+import { addDays, daysBetween } from "@/lib/format";
 import type { PlanStageState, PlanTaskView, PlanView } from "@/lib/workflow-plan";
 import type { WorkflowClock } from "@/lib/workflow-template";
 import type { Tone } from "@/lib/portal";
+import { dateRangeWords, weeksSpanWords } from "@/lib/words";
 import { day } from "./glass-ui";
 
 // The plan, drawn and said the same way on the studio and business development screens:
-// week labels ("P2–P5", "W16–W19"), whether a task falls in this week, and a strip that
-// lays every stage on the workbook's week grid (pre-construction weeks 1 to 7, then
-// construction weeks 1 to 50; pre-construction week 8 is construction week 1).
+// a task's dates ("16 Nov – 13 Dec", never week codes), whether a task falls in this week,
+// and a strip that lays every stage on the workbook's week grid (pre-construction weeks 1 to
+// 7, then construction weeks 1 to 50; pre-construction week 8 is construction week 1),
+// labelled with dates.
 
 const PRE_SLOTS = 7;
 const SLOTS = PRE_SLOTS + 50;
@@ -19,22 +23,29 @@ function slotOf(clock: WorkflowClock, week: number): number {
   return clock === "pre" ? Math.min(week, PRE_SLOTS + 1) - 1 : PRE_SLOTS + week - 1;
 }
 
-/** "P1", "P2–P5", "W16–W19". */
-export function weeksLabel(clock: WorkflowClock, from: number, to: number): string {
-  const p = clock === "pre" ? "P" : "W";
-  return from === to ? `${p}${from}` : `${p}${from}–${to}`;
+/**
+ * How long a span of the plan's weeks is: "4 weeks", "1 week". Week codes such as "W16–19" are
+ * retired (step 1, D5); where the plan has dates, say them with planDates instead.
+ */
+export function weeksLabel(_clock: WorkflowClock, from: number, to: number): string {
+  return weeksSpanWords(from, to);
+}
+
+/** A task's or stage's planned dates: "16 Nov – 13 Dec". */
+export function planDates(x: { plannedStart: string; plannedEnd: string }): string {
+  return dateRangeWords(x.plannedStart, x.plannedEnd);
 }
 
 /** The week the plan is in, on a clock. */
-export function weekNow(plan: Pick<PlanView, "todayWeek" | "todayPreWeek">, clock: WorkflowClock): number {
+function weekNow(plan: Pick<PlanView, "todayWeek" | "todayPreWeek">, clock: WorkflowClock): number {
   return clock === "pre" ? plan.todayPreWeek : plan.todayWeek;
 }
 
-/** "Week 18", "Pre week 7" before construction, or "Starts 16 Nov" before the plan's first week. */
+/** "Week of 9 Nov" (this week's Monday), or "Starts 16 Nov" before the plan's first week. */
 export function weekNowLabel(plan: Pick<PlanView, "todayWeek" | "todayPreWeek" | "preStart">): string {
-  if (plan.todayWeek >= 1) return `Week ${plan.todayWeek}`;
-  if (plan.todayPreWeek < 1) return `Starts ${day(plan.preStart)}`;
-  return `Pre week ${plan.todayPreWeek}`;
+  if (plan.todayWeek < 1 && plan.todayPreWeek < 1) return `Starts ${day(plan.preStart)}`;
+  const weeks = Math.max(0, Math.floor(daysBetween(plan.preStart, TODAY) / 7));
+  return `Week of ${day(addDays(plan.preStart, weeks * 7))}`;
 }
 
 /** The task's planned weeks include this week. */
@@ -71,13 +82,6 @@ export const STAGE_TONE: Record<PlanStageState, Tone> = {
   upcoming: "locked",
 };
 
-export const STAGE_WORDS: Record<PlanStageState, string> = {
-  done: "Done",
-  current: "Under way",
-  held: "Held",
-  upcoming: "Upcoming",
-};
-
 const BAR: Record<Tone, string> = {
   done: "bg-kota",
   progress: "bg-laterite",
@@ -97,14 +101,32 @@ export type StripRow = {
   end: string;
 };
 
-const AXIS: { label: string; slot: number }[] = [
-  { label: "P1", slot: 0 },
-  { label: "W1", slot: slotOf("construction", 1) },
-  { label: "W13", slot: slotOf("construction", 13) },
-  { label: "W26", slot: slotOf("construction", 26) },
-  { label: "W38", slot: slotOf("construction", 38) },
-  { label: "W50", slot: slotOf("construction", 50) },
+/**
+ * The grid's marks, as dates: the plan's first week, then construction weeks 13, 26, 38 and 50
+ * (spaced so a date fits between them on a phone).
+ */
+const AXIS: { clock: WorkflowClock; week: number; slot: number }[] = [
+  { clock: "pre", week: 1, slot: 0 },
+  ...[13, 26, 38, 50].map((week) => ({ clock: "construction" as const, week, slot: slotOf("construction", week) })),
 ];
+
+/**
+ * The Monday each mark falls on, read from the rows' own dates (a row's start is the Monday of
+ * its first week), so the axis says dates rather than week codes. "" when no row gives a date.
+ */
+function axisDates(rows: StripRow[]): string[] {
+  const mondayOf = (clock: WorkflowClock): string | null => {
+    const r = rows.find((x) => x.clock === clock && x.start);
+    return r ? addDays(r.start, -(r.from - 1) * 7) : null;
+  };
+  const pre = mondayOf("pre");
+  const build = mondayOf("construction") ?? (pre ? addDays(pre, PRE_SLOTS * 7) : null);
+  const preStart = pre ?? (build ? addDays(build, -PRE_SLOTS * 7) : null);
+  return AXIS.map((a) => {
+    const base = a.clock === "pre" ? preStart : build;
+    return base ? day(addDays(base, (a.week - 1) * 7)) : "";
+  });
+}
 
 const pct = (slot: number) => `${(slot / SLOTS) * 100}%`;
 
@@ -123,6 +145,7 @@ export function PlanStrip({
   label: string;
 }) {
   const todaySlot = today ? slotOf(today.clock, today.week) + 0.5 : null;
+  const dates = axisDates(rows);
   const marker =
     todaySlot !== null && todaySlot >= 0 && todaySlot <= SLOTS ? (
       <span aria-hidden="true" className="absolute inset-y-[-3px] w-0.5 rounded-full bg-rosewood/70" style={{ left: pct(todaySlot) }} />
@@ -137,7 +160,7 @@ export function PlanStrip({
             <li key={r.id} className="grid items-center gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
               <p className="flex min-w-0 items-baseline justify-between gap-2 text-13">
                 <span className="truncate text-ink">{r.label}</span>
-                <span className="figure shrink-0 text-ink-soft">{weeksLabel(r.clock, r.from, r.to)}</span>
+                <span className="figure shrink-0 text-ink-soft">{dateRangeWords(r.start, r.end)}</span>
               </p>
               <div className="relative h-3 rounded-full bg-ink/8" title={`${day(r.start)} – ${day(r.end)}`}>
                 <span
@@ -156,11 +179,11 @@ export function PlanStrip({
         <div className="relative h-5">
           {AXIS.map((a, i) => (
             <span
-              key={a.label}
-              className={`figure absolute top-0.5 text-13 text-ink-soft ${i === AXIS.length - 1 ? "-translate-x-full" : i === 0 ? "" : "-translate-x-1/2"}`}
+              key={a.slot}
+              className={`figure absolute top-0.5 whitespace-nowrap text-13 text-ink-soft ${i === AXIS.length - 1 ? "-translate-x-full" : i === 0 ? "" : "-translate-x-1/2"}`}
               style={{ left: pct(i === AXIS.length - 1 ? a.slot + 1 : a.slot) }}
             >
-              {a.label}
+              {dates[i]}
             </span>
           ))}
         </div>

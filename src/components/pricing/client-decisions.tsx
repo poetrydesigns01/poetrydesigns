@@ -29,7 +29,7 @@ export function PricingDecision({ projectId, by = "meera" }: { projectId: Projec
     <ApproveControl
       label={`Hold to approve ${inr(view.netCost.total)}`}
       confirmTitle={`Approve revised pricing for ${view.projectName}?`}
-      confirmBody={`Net cost ${inr(view.netCost.total)} with GST. It becomes ${view.addendum} to your agreement.`}
+      confirmBody={`${inr(view.netCost.total)} with GST (net cost ${inr(view.netCost.amount)} before GST). It becomes ${view.addendum} to your agreement.`}
       what={`Your approval of revised pricing for ${view.projectName}`}
       approved={approved}
       note
@@ -73,7 +73,7 @@ export function ScheduleDecision({ projectId, by = "meera" }: { projectId: Proje
  * knows what to answer. Sending waits in the pause like an approval, then the pricing goes
  * back to the team until they answer and send it again.
  */
-export function AskQuestion({ projectId, by = "meera" }: { projectId: ProjectId; by?: PersonId }) {
+function AskQuestion({ projectId, by = "meera" }: { projectId: ProjectId; by?: PersonId }) {
   const demo = useDemo();
   const pause = usePause();
   const fieldId = useId();

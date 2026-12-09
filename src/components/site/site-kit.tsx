@@ -5,14 +5,14 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { SamplePhoto } from "@/components/instruments/sample-photo";
 import { StatusChip } from "@/components/register/status-chip";
 import { TODAY } from "@/lib/demo-data";
 import { dayWords as daysWord } from "@/lib/drawing-schedule";
 import type { Firm, RequestView } from "@/lib/firm";
-import type { PersonId, PhotoKind, ProjectId } from "@/lib/firm-data";
+import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { daysBetween, datePart, formatShortDate } from "@/lib/format";
 import type { SiteStageView, SiteTaskView, TaskMaterialView, Tone } from "@/lib/portal";
+import { requestStatusWords } from "@/lib/words";
 
 // The small pieces every site screen shares: icons that stand in for words, the progress
 // bar, a photo tile, a section head, and the sums a status chip needs.
@@ -40,6 +40,12 @@ const PATHS = {
   alert: "M10 3.2 17.6 16.6H2.4z M10 8.2v3.8 M10 14.3v.01",
   rupee: "M6 4h8 M6 7.5h8 M6 4h2.5a3.5 3.5 0 0 1 0 7H6l6 6",
   chart: "M3 17h14 M5.5 14V9 M10 14V5 M14.5 14v-6",
+  hammer: "M9.7 3.9l6.4 6.4-2.8 2.8-6.4-6.4z M10 10l-6.5 6.5",
+  play: "M7.2 4.8v10.4L15.6 10z",
+  video: "M2.8 5.8h10.4v8.4H2.8z M13.2 8.8l4-2.3v7l-4-2.3",
+  close: "M5.5 5.5l9 9 M14.5 5.5l-9 9",
+  image: "M3 4.5h14v11H3z M3 12.8l4-3.6 3.4 3 2.6-2.2 4 3.4 M13 7.9v.01",
+  arrow: "M4 10h12 M11 5l5 5-5 5",
 } as const;
 
 export type IconName = keyof typeof PATHS;
@@ -109,15 +115,6 @@ export function taskTone(task: SiteTaskView): "progress" | "done" | "late" {
 
 // ---- Photos ----
 
-/** A sample site photo, filling its tile with rounded corners. */
-export function PhotoTile({ kind, className = "", decorative = false }: { kind: PhotoKind; className?: string; decorative?: boolean }) {
-  return (
-    <span className={`site-photo ${className}`} aria-hidden={decorative ? true : undefined}>
-      <SamplePhoto kind={kind} tag={false} />
-    </span>
-  );
-}
-
 // ---- Layout ----
 
 /** A panel's head: a short title, an optional count, and one quiet link or control at the right. */
@@ -155,7 +152,7 @@ export function CountPill({ n }: { n: number }) {
   );
 }
 
-export type StatItem = {
+type StatItem = {
   icon: IconName;
   label: string;
   value: number | string;
@@ -206,7 +203,7 @@ export function StatStrip({ label, items }: { label: string; items: StatItem[] }
         );
         const box = `flex min-w-0 items-center gap-2.5 rounded-xl px-2.5 py-2.5 sm:px-3 ${span}`;
         return s.href ? (
-          <Link key={s.label} href={s.href} className={`${box} transition-colors duration-150 hover:bg-white/50`}>
+          <Link key={s.label} href={s.href} className={`${box} hover:bg-white/50`}>
             {body}
           </Link>
         ) : (
@@ -248,7 +245,7 @@ export function Segmented<T extends string>({
             type="button"
             aria-pressed={on}
             onClick={() => onChange(o.id)}
-            className={`flex min-h-11 shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-15 font-semibold transition-colors ${
+            className={`flex min-h-11 shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-15 font-semibold ${
               on ? "bg-rosewood text-lime" : "text-ink hover:bg-white/50"
             }`}
           >
@@ -274,8 +271,8 @@ export function Segmented<T extends string>({
 
 // ---- Requests: where one stands ----
 
-/** The four steps every request passes, the same words for the site and procurement. */
-export const REQUEST_STEP_WORDS = ["Sent", "Seen", "PO sent", "Delivered"] as const;
+/** The four steps every request passes, named as its status reads at each (New, Seen, PO sent, Delivered), the same for the site and procurement. */
+const REQUEST_STEP_WORDS = ["New", "Seen", "PO sent", "Delivered"] as const;
 
 /** A request's four steps with their dates: a tick on each one reached. */
 export function RequestSteps({ r }: { r: RequestView }) {
@@ -306,7 +303,7 @@ export function RequestSteps({ r }: { r: RequestView }) {
               {label}
               <span className="sr-only">{done ? ", done" : ", to come"}</span>
             </span>
-            <span className="text-13 text-ink-soft">{at ? formatShortDate(at) : "—"}</span>
+            <span className="text-13 text-ink-soft">{at ? formatShortDate(at) : ""}</span>
           </li>
         );
       })}
@@ -336,21 +333,7 @@ export function dateSpan(from: string, to: string): string {
   return ma === mb ? `${da}–${db} ${mb}` : `${a} – ${b}`;
 }
 
-/** "Today", "Tomorrow", "In 5 d", "3 d ago". */
-export function dayWords(iso: string): string {
-  const d = daysBetween(TODAY, datePart(iso));
-  if (d === 0) return "Today";
-  if (d === 1) return "Tomorrow";
-  if (d === -1) return "Yesterday";
-  return d > 0 ? `In ${d} d` : `${-d} d ago`;
-}
-
 // ---- Tasks ----
-
-/** Who looks after a task: the person the plan gives it to, else the site's lead engineer. */
-export function ownerOf(task: SiteTaskView, firm: Firm): PersonId | undefined {
-  return task.assignee ?? firm.project(task.projectId)?.team.engineers[0];
-}
 
 /** A task is someone's when the plan gives it to them, or when they run a crew on it. */
 export function isMine(task: SiteTaskView, person: PersonId): boolean {
@@ -360,13 +343,6 @@ export function isMine(task: SiteTaskView, person: PersonId): boolean {
 /** Late, or waiting on something: a drawing, a crew, a delivery. */
 export function heldUp(task: SiteTaskView): boolean {
   return task.state !== "done" && (task.late || task.blockers.length > 0);
-}
-
-/** A task the site should look at now: under way, late, blocked, or starting within ten days. */
-export function isNow(task: SiteTaskView): boolean {
-  if (task.state === "done") return false;
-  if (task.state === "in-progress" || task.late || task.blockers.length > 0) return true;
-  return daysBetween(TODAY, task.plannedStart) <= 10;
 }
 
 /** Most pressing first: late, then under way, then by start. Done ones last. */
@@ -395,9 +371,9 @@ export function materialSummary(ms: TaskMaterialView[], firm?: Firm): Summary | 
   if (toRequest.length > 0) return { words: `${toRequest.length} to request`, tone: toRequest.some((m) => m.short) ? "late" : "waiting" };
   const sent = ms.filter((m) => m.status === "in-procurement");
   if (sent.length > 0) {
-    // Procurement has not opened any of them yet: say so, so a slow answer shows.
+    // Procurement has not opened any of them yet: "New", so a slow answer shows; "Seen" once opened.
     const unseen = firm ? sent.every((m) => !requestOf(m, firm)?.seenAt) : false;
-    return { words: unseen ? NOT_SEEN : "In procurement", tone: "waiting" };
+    return { words: unseen ? NOT_SEEN : requestStatusWords("Seen"), tone: "waiting" };
   }
   if (ms.some((m) => m.status === "po-sent")) return { words: "PO sent", tone: "progress" };
   return { words: "Delivered", tone: "done" };
@@ -451,20 +427,16 @@ export function ResourceBadge({ icon, name, summary }: { icon: IconName; name: s
 /** How a request stands, in the words and tone of a chip. */
 export function requestStatus(r: RequestView): Summary {
   if (r.queued) return { words: "Not sent", tone: "locked" };
-  if (r.status === "Delivered") return { words: "Delivered", tone: "done" };
-  if (r.status === "PO uploaded") return { words: "PO sent", tone: "progress" };
-  if (r.status === "PO in part") return { words: "PO in part", tone: "progress" };
+  // One name per status (step 1): New, Seen, PO in part, PO sent, Delivered.
+  if (r.status === "Delivered") return { words: requestStatusWords(r.status), tone: "done" };
+  if (r.status === "PO uploaded" || r.status === "PO in part") return { words: requestStatusWords(r.status), tone: "progress" };
   const tone: Tone = procurementDays(r) > 3 ? "late" : "waiting";
-  // Sent but not yet opened by procurement; "In procurement" once it is seen.
-  return { words: r.seenAt ? "In procurement" : NOT_SEEN, tone };
+  // Sent but not yet opened by procurement ("New"); "Seen" once it is.
+  return { words: requestStatusWords(r.seenAt ? "Seen" : "New"), tone };
 }
 
-export const NOT_SEEN = "Not seen";
-
-/** Sent and not delivered: what procurement is answering for on this site. */
-export function isOpenRequest(r: RequestView): boolean {
-  return !r.queued && r.status !== "Delivered";
-}
+/** A request procurement has not opened yet. */
+const NOT_SEEN = requestStatusWords("New");
 
 /** Days from sending to the first PO, or to today while there is none: how quickly procurement answered. */
 export function procurementDays(r: RequestView): number {
@@ -495,40 +467,7 @@ export function siteTasksOf(stage: SiteStageView | null): SiteTaskView[] {
 
 // ---- Gates ----
 
-/** Whether a milestone waits on its own instalment (milestone n opens with instalment n). */
-export function stageLock(firm: Firm, projectId: ProjectId, n: number): { locked: boolean; blockedBy: number | null } {
-  const site = firm.siteStage(projectId);
-  if (site && site.n === n) return { locked: site.locked, blockedBy: site.blockedBy };
-  if (site?.next && site.next.n === n) return { locked: site.next.locked, blockedBy: site.next.blockedBy };
-  const stage = firm.plan(projectId)?.stages.find((s) => s.milestone === n);
-  return { locked: stage?.locked ?? false, blockedBy: stage?.locked ? n : null };
-}
-
-/** "Instalment 5 not in", for a lock chip or a disabled button. */
+/** "Waiting for instalment 5", for a lock chip or a disabled button when the view gives no words of its own. */
 export function lockWords(blockedBy: number | null): string {
-  return blockedBy !== null ? `Instalment ${blockedBy} not in` : "Instalment not in";
-}
-
-/** The rows that need a site engineer, less any "Mark stage done" for a milestone still locked by its instalment. */
-export function openTurns<T extends { id: string }>(items: T[], firm: Firm): T[] {
-  return items.filter((item) => {
-    const m = /^stage:([^:]+):(\d+)$/.exec(item.id);
-    return !m || !stageLock(firm, m[1] as ProjectId, Number(m[2])).locked;
-  });
-}
-
-// ---- Photos ----
-
-/** Site photos should go up at least this often. */
-export const PHOTO_EVERY_DAYS = 3;
-
-/** When this person last posted site photos on a project: "Today", "3 d ago", or null for never. */
-export function lastPhotos(firm: Firm, projectId: ProjectId, person: PersonId): { words: string; days: number } | null {
-  const last = firm.posts
-    .filter((p) => p.projectId === projectId && p.by === person && (p.photos.length > 0 || (p.files?.length ?? 0) > 0))
-    .map((p) => p.at)
-    .sort()
-    .pop();
-  if (!last) return null;
-  return { words: dayWords(last), days: Math.max(0, daysBetween(datePart(last), TODAY)) };
+  return blockedBy !== null ? `Waiting for instalment ${blockedBy}` : "Waiting for payment";
 }

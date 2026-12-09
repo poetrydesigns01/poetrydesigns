@@ -10,45 +10,63 @@ import { field } from "@/components/register/chips";
 import { Field } from "@/components/register/field";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
-import type { AssetClass, EnquiryCapture, Facing, ProductPreference, ServiceKind } from "@/lib/bd-data";
+import type { AssetClass, EnquiryCapture, Facing, LeadSource, ProductPreference, ServiceKind } from "@/lib/bd-data";
 import { TODAY } from "@/lib/demo-data";
 import { DESK_HREF } from "@/lib/desk";
 import { useDemo, useFirm, type EnquiryInput } from "@/lib/demo-store";
 import { formatDate } from "@/lib/format";
-import {
-  ASSET_WORDS,
-  CAPTURE_WORDS,
-  FACING_WORDS,
-  PRODUCT_WORDS,
-  phoneKey,
-  SERVICE_WORDS,
-  UNDER_DISCUSSION,
-} from "@/lib/prospects";
+import { ASSET_WORDS, CAPTURE_WORDS, FACING_WORDS, PRODUCT_WORDS, phoneKey, SERVICE_WORDS, UNDER_DISCUSSION } from "@/lib/prospects";
 import { budgetWords } from "./bd-words";
 import { Segmented } from "./bd-ui";
+import { SourcePicker } from "./lead-source";
 import { useMe } from "./prospect-bits";
 
-// The preliminary enquiry, as on Poetry's paper form, so BD can prepare before the meeting.
-// The phone and email are checked as they are typed: one held by anyone in the last twelve
-// months blocks the save and says who holds it.
+// A new enquiry, short (step 1, D9): a walk-in or a phone call needs only four answers, each
+// marked required: the phone (checked as it is typed: one held by anyone in the last twelve
+// months blocks the save and says who holds it), the name, the locality and where the lead came
+// from. Everything on Poetry's paper form (the plot, the home, the budget, how it was taken)
+// sits in one closed section, "Plot and home: add now or later", all of it optional.
 
-type Req = "owner" | "phone" | "locality" | "plotDimensions" | "plotArea" | "facing" | "bedrooms" | "budget";
+/** How an enquiry from each source is usually taken: picking the source sets it, and it can still be changed. */
+const CAPTURE_FOR: Partial<Record<LeadSource, EnquiryCapture>> = {
+  facebook: "online",
+  instagram: "online",
+  website: "online",
+  "walk-in": "office",
+  phone: "phone",
+};
+
+type Req = "phone" | "owner" | "locality" | "source";
 
 const REQUIRED_WORDS: Record<Req, string> = {
-  owner: "Add the owner's name",
   phone: "Add a 10-digit phone",
+  owner: "Add the name",
   locality: "Add the locality",
-  plotDimensions: "Add the dimensions",
-  plotArea: "Add the area",
-  facing: "Choose the facing",
-  bedrooms: "Add the BHK",
-  budget: "Add the budget",
+  source: "Choose where the lead came from",
 };
 
 /** Digits only, for the number fields kept as text so they can be empty. */
 function num(text: string): number {
   const n = Number(text.replace(/[^\d.]/g, ""));
   return Number.isFinite(n) ? n : 0;
+}
+
+/** A required field: its label says "Required" in words, and the control says so to a screen reader. */
+function Required({ label, error, children }: { label: string; error?: string; children: ReactNode }) {
+  return (
+    <label className="flex h-full flex-col">
+      <span className="flex items-baseline justify-between gap-2">
+        <span className="text-15 font-semibold">{label}</span>
+        <span className="text-13 text-ink-soft">Required</span>
+      </span>
+      <span className="mt-auto block pt-1.5">{children}</span>
+      {error && (
+        <span className="mt-1.5 block text-15 font-semibold text-brick" role="alert">
+          {error}
+        </span>
+      )}
+    </label>
+  );
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -73,7 +91,6 @@ export function EnquiryForm() {
   const [email, setEmail] = useState("");
   const [occupation, setOccupation] = useState("");
   const [familySize, setFamilySize] = useState("");
-  const [dob, setDob] = useState("");
   const [layoutName, setLayoutName] = useState("");
   const [locality, setLocality] = useState("");
   const [plotNo, setPlotNo] = useState("");
@@ -90,6 +107,8 @@ export function EnquiryForm() {
   const [startBy, setStartBy] = useState("");
   const [referredBy, setReferredBy] = useState("");
   const [capture, setCapture] = useState<EnquiryCapture>("office");
+  // Where the lead came from: one of the four answers asked for, so nothing is assumed.
+  const [source, setSource] = useState<LeadSource | null>(null);
   const [enquiredOn, setEnquiredOn] = useState(TODAY);
   const [tried, setTried] = useState(false);
   // Once registered, the enquiry holds its own phone: say so, not "blocked", while the page moves on.
@@ -101,14 +120,10 @@ export function EnquiryForm() {
   const waiting = pause.pending !== null;
 
   const missing: Req[] = [];
-  if (!owner.trim()) missing.push("owner");
   if (!phoneKey(phone)) missing.push("phone");
+  if (!owner.trim()) missing.push("owner");
   if (!locality.trim()) missing.push("locality");
-  if (!plotDimensions.trim()) missing.push("plotDimensions");
-  if (!(num(plotArea) > 0)) missing.push("plotArea");
-  if (!facing) missing.push("facing");
-  if (!(num(bedrooms) > 0)) missing.push("bedrooms");
-  if (!(num(budgetLakh) > 0)) missing.push("budget");
+  if (!source) missing.push("source");
   const errorOf = (key: Req) => (tried && missing.includes(key) ? REQUIRED_WORDS[key] : undefined);
 
   const onDimensions = (value: string) => {
@@ -120,7 +135,8 @@ export function EnquiryForm() {
 
   const submit = () => {
     setTried(true);
-    if (saved || waiting || duplicate || missing.length > 0 || !facing) return;
+    if (saved || waiting || duplicate || missing.length > 0 || !source) return;
+    const dims = plotDimensions.trim();
     const enquiry: EnquiryInput = {
       owner: owner.trim(),
       layoutName: layoutName.trim(),
@@ -128,9 +144,10 @@ export function EnquiryForm() {
       service,
       assetClass,
       occupation: occupation.trim(),
-      plotDimensions: /ft|m\b/i.test(plotDimensions) ? plotDimensions.trim() : `${plotDimensions.trim()} ft`,
+      plotDimensions: !dims || /ft|m\b/i.test(dims) ? dims : `${dims} ft`,
       plotArea: Math.round(num(plotArea)),
-      facing,
+      // Facing can wait until later: "" stands for "not given".
+      facing: facing ?? "",
       startBy: startBy ? `${startBy}-01` : "",
       email: email.trim(),
       phone: phone.trim(),
@@ -141,9 +158,9 @@ export function EnquiryForm() {
       referredBy: referredBy.trim(),
       enquiredOn,
       familySize: Math.round(num(familySize)),
-      dob: dob || undefined,
       plotNo: plotNo.trim() || undefined,
       capture,
+      source,
     };
     const { registerProspect } = demo;
     pause.start({
@@ -158,7 +175,7 @@ export function EnquiryForm() {
     });
   };
 
-  const text = (value: string, set: (v: string) => void, extra: Record<string, string> = {}) => (
+  const text = (value: string, set: (v: string) => void, extra: Record<string, string | boolean> = {}) => (
     <input className={field} value={value} autoComplete="off" onChange={(e) => set(e.target.value)} {...extra} />
   );
 
@@ -180,125 +197,140 @@ export function EnquiryForm() {
           submit();
         }}
       >
-        <div className="glass-strong grid min-w-0 gap-6 p-4 sm:p-6">
-          <Section title="Owner">
-            <Field label="Plot owner" error={errorOf("owner")}>
-              {text(owner, setOwner, { autoComplete: "name" })}
-            </Field>
-            <Field label="Phone" error={duplicate?.on === "phone" ? heldWords : errorOf("phone")}>
-              <input
-                className={`${field} ${duplicate?.on === "phone" ? "ring-2 ring-brick/60" : ""}`}
-                type="tel"
-                inputMode="tel"
-                autoComplete="off"
-                value={phone}
-                aria-invalid={duplicate?.on === "phone" || undefined}
-                onChange={(e) => setPhone(e.target.value)}
-              />
-            </Field>
-            <Field label="Email" error={duplicate?.on === "email" ? heldWords : undefined}>
-              <input
-                className={`${field} ${duplicate?.on === "email" ? "ring-2 ring-brick/60" : ""}`}
-                type="email"
-                inputMode="email"
-                autoComplete="off"
-                value={email}
-                aria-invalid={duplicate?.on === "email" || undefined}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </Field>
-            <Field label="Occupation">{text(occupation, setOccupation)}</Field>
-            <Field label="Family size">{text(familySize, setFamilySize, { inputMode: "numeric" })}</Field>
-            <Field label="Date of birth">
-              <input type="date" className={field} value={dob} max={TODAY} onChange={(e) => setDob(e.target.value)} />
-            </Field>
-          </Section>
-
-          <Section title="Plot">
-            <Field label="Layout or community">{text(layoutName, setLayoutName)}</Field>
-            <Field label="Locality" error={errorOf("locality")}>
-              {text(locality, setLocality)}
-            </Field>
-            <Field label="Plot no.">{text(plotNo, setPlotNo)}</Field>
-            <Field label="Dimensions, ft" error={errorOf("plotDimensions")}>
-              {text(plotDimensions, onDimensions, { placeholder: "40 x 60" })}
-            </Field>
-            <Field label="Area, sq ft" error={errorOf("plotArea")}>
-              {text(
-                plotArea,
-                (v) => {
-                  setPlotArea(v);
-                  setAreaTyped(v.trim() !== "");
-                },
-                { inputMode: "numeric" },
-              )}
-            </Field>
-            <div className="grid content-start gap-1.5">
-              <Segmented
-                label="Facing"
-                showLabel
-                invalid={Boolean(errorOf("facing"))}
-                options={(Object.keys(FACING_WORDS) as Facing[]).map((f) => ({ id: f, label: f, title: FACING_WORDS[f] }))}
-                value={facing}
-                onChange={(f) => setFacing(f)}
-              />
-              {errorOf("facing") && (
-                <p className="text-15 font-semibold text-brick" role="alert">
-                  {errorOf("facing")}
-                </p>
-              )}
+        <div className="grid min-w-0 gap-4">
+          <div className="glass-strong grid min-w-0 gap-4 p-4 sm:p-6">
+            <div className="grid items-start gap-4 sm:grid-cols-2 [&>label]:h-auto">
+              <Required label="Phone" error={duplicate?.on === "phone" ? heldWords : errorOf("phone")}>
+                <input
+                  className={`${field} ${duplicate?.on === "phone" ? "ring-2 ring-brick/60" : ""}`}
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="off"
+                  required
+                  value={phone}
+                  aria-invalid={duplicate?.on === "phone" || Boolean(errorOf("phone")) || undefined}
+                  onChange={(e) => setPhone(e.target.value)}
+                />
+              </Required>
+              <Required label="Name" error={errorOf("owner")}>
+                {text(owner, setOwner, { autoComplete: "name", required: true, "aria-invalid": Boolean(errorOf("owner")) })}
+              </Required>
+              <Required label="Locality" error={errorOf("locality")}>
+                {text(locality, setLocality, { required: true, "aria-invalid": Boolean(errorOf("locality")) })}
+              </Required>
             </div>
-          </Section>
+            <SourcePicker
+              label="Source"
+              required
+              error={errorOf("source")}
+              value={source}
+              onChange={(next) => {
+                setSource(next);
+                const taken = CAPTURE_FOR[next];
+                if (taken) setCapture(taken);
+              }}
+            />
+          </div>
 
-          <Section title="Home">
-            <Segmented
-              label="Service"
-              showLabel
-              options={(Object.keys(SERVICE_WORDS) as ServiceKind[]).map((s) => ({ id: s, label: SERVICE_WORDS[s] }))}
-              value={service}
-              onChange={(s) => setService(s)}
-            />
-            <Segmented
-              label="Product"
-              showLabel
-              options={(Object.keys(PRODUCT_WORDS) as ProductPreference[]).map((s) => ({ id: s, label: PRODUCT_WORDS[s] }))}
-              value={product}
-              onChange={(s) => setProduct(s)}
-            />
-            <Segmented
-              className="sm:col-span-2"
-              label="Asset class"
-              showLabel
-              options={(Object.keys(ASSET_WORDS) as AssetClass[]).map((s) => ({ id: s, label: ASSET_WORDS[s] }))}
-              value={assetClass}
-              onChange={(s) => setAssetClass(s)}
-            />
-            <Field label="Bedrooms (BHK)" error={errorOf("bedrooms")}>
-              {text(bedrooms, setBedrooms, { inputMode: "numeric" })}
-            </Field>
-            <Field label="Car parks">{text(carParks, setCarParks, { inputMode: "numeric" })}</Field>
-            <Field label="Budget, ₹ lakh" hint={num(budgetLakh) > 0 ? budgetWords(num(budgetLakh) * 100000) : undefined} error={errorOf("budget")}>
-              {text(budgetLakh, setBudgetLakh, { inputMode: "decimal" })}
-            </Field>
-            <Field label="Start building">
-              <input type="month" className={field} value={startBy} min={TODAY.slice(0, 7)} onChange={(e) => setStartBy(e.target.value)} />
-            </Field>
-          </Section>
+          <details className="glass group min-w-0">
+            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2 outline-none focus-visible:ring-2 focus-visible:ring-laterite sm:px-6 [&::-webkit-details-marker]:hidden">
+              <span className="grid min-w-0 gap-0.5">
+                <span className="text-15 font-semibold text-ink">Plot and home: add now or later</span>
+                <span className="text-13 text-ink-soft">Optional</span>
+              </span>
+              <svg viewBox="0 0 16 16" className="size-4 shrink-0 text-ink-soft group-open:rotate-180" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.6}>
+                <path d="M4 6l4 4 4-4" />
+              </svg>
+            </summary>
+            <div className="grid min-w-0 gap-6 px-4 pb-4 sm:px-6 sm:pb-6">
+              <Section title="Owner">
+                <Field label="Email" error={duplicate?.on === "email" ? heldWords : undefined}>
+                  <input
+                    className={`${field} ${duplicate?.on === "email" ? "ring-2 ring-brick/60" : ""}`}
+                    type="email"
+                    inputMode="email"
+                    autoComplete="off"
+                    value={email}
+                    aria-invalid={duplicate?.on === "email" || undefined}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </Field>
+                <Field label="Occupation">{text(occupation, setOccupation)}</Field>
+                <Field label="Family size">{text(familySize, setFamilySize, { inputMode: "numeric" })}</Field>
+              </Section>
 
-          <Section title="Source">
-            <Field label="Referred by">{text(referredBy, setReferredBy)}</Field>
-            <Field label="Date of enquiry">
-              <input type="date" className={field} value={enquiredOn} max={TODAY} onChange={(e) => setEnquiredOn(e.target.value || TODAY)} />
-            </Field>
-            <Segmented
-              className="sm:col-span-2"
-              label="Taken"
-              showLabel
-              options={(Object.keys(CAPTURE_WORDS) as EnquiryCapture[]).map((s) => ({ id: s, label: CAPTURE_WORDS[s] }))}
-              value={capture}
-              onChange={(s) => setCapture(s)}
-            />
-          </Section>
+              <Section title="Plot">
+                <Field label="Layout or community">{text(layoutName, setLayoutName)}</Field>
+                <Field label="Plot no.">{text(plotNo, setPlotNo)}</Field>
+                <Field label="Dimensions, ft">{text(plotDimensions, onDimensions, { placeholder: "40 x 60" })}</Field>
+                <Field label="Area, sq ft">
+                  {text(
+                    plotArea,
+                    (v) => {
+                      setPlotArea(v);
+                      setAreaTyped(v.trim() !== "");
+                    },
+                    { inputMode: "numeric" },
+                  )}
+                </Field>
+                <Segmented
+                  label="Facing"
+                  showLabel
+                  options={(Object.keys(FACING_WORDS) as Facing[]).map((f) => ({ id: f, label: f, title: FACING_WORDS[f] }))}
+                  value={facing}
+                  onChange={(f) => setFacing(f)}
+                />
+              </Section>
+
+              <Section title="Home">
+                <Segmented
+                  label="Service"
+                  showLabel
+                  options={(Object.keys(SERVICE_WORDS) as ServiceKind[]).map((s) => ({ id: s, label: SERVICE_WORDS[s] }))}
+                  value={service}
+                  onChange={(s) => setService(s)}
+                />
+                <Segmented
+                  label="Product"
+                  showLabel
+                  options={(Object.keys(PRODUCT_WORDS) as ProductPreference[]).map((s) => ({ id: s, label: PRODUCT_WORDS[s] }))}
+                  value={product}
+                  onChange={(s) => setProduct(s)}
+                />
+                <Segmented
+                  className="sm:col-span-2"
+                  label="Asset class"
+                  showLabel
+                  options={(Object.keys(ASSET_WORDS) as AssetClass[]).map((s) => ({ id: s, label: ASSET_WORDS[s] }))}
+                  value={assetClass}
+                  onChange={(s) => setAssetClass(s)}
+                />
+                <Field label="Bedrooms (BHK)">{text(bedrooms, setBedrooms, { inputMode: "numeric" })}</Field>
+                <Field label="Car parks">{text(carParks, setCarParks, { inputMode: "numeric" })}</Field>
+                <Field label="Budget, ₹ lakh" hint={num(budgetLakh) > 0 ? budgetWords(num(budgetLakh) * 100000) : undefined}>
+                  {text(budgetLakh, setBudgetLakh, { inputMode: "decimal" })}
+                </Field>
+                <Field label="Start building">
+                  <input type="month" className={field} value={startBy} min={TODAY.slice(0, 7)} onChange={(e) => setStartBy(e.target.value)} />
+                </Field>
+              </Section>
+
+              <Section title="How it came in">
+                <Field label="Referred by">{text(referredBy, setReferredBy)}</Field>
+                <Field label="Date of enquiry">
+                  <input type="date" className={field} value={enquiredOn} max={TODAY} onChange={(e) => setEnquiredOn(e.target.value || TODAY)} />
+                </Field>
+                <Segmented
+                  className="sm:col-span-2"
+                  label="Taken"
+                  showLabel
+                  options={(Object.keys(CAPTURE_WORDS) as EnquiryCapture[]).map((s) => ({ id: s, label: CAPTURE_WORDS[s] }))}
+                  value={capture}
+                  onChange={(s) => setCapture(s)}
+                />
+              </Section>
+            </div>
+          </details>
         </div>
 
         <aside className="grid gap-3 min-[1200px]:sticky min-[1200px]:top-6">
@@ -325,14 +357,14 @@ export function EnquiryForm() {
                 <span className={`glass-chip justify-self-start ${phoneKey(phone) || email.includes("@") ? "chip-done" : ""}`}>
                   {phoneKey(phone) || email.includes("@") ? "Not registered" : "Phone and email checked live"}
                 </span>
-                <p className="text-13 text-ink-soft">Advisor · {me?.name ?? "Rohan Menon"}</p>
+                {me && <p className="text-13 text-ink-soft">Advisor · {me.name}</p>}
               </>
             )}
           </section>
 
           {tried && missing.length > 0 && !duplicate && (
             <p className="glass px-4 py-3 text-15 font-semibold text-brick" role="alert">
-              {missing.length === 1 ? REQUIRED_WORDS[missing[0]] : `${missing.length} fields to fill`}
+              {missing.length === 1 ? REQUIRED_WORDS[missing[0]] : `${missing.length} required answers to fill`}
             </p>
           )}
 

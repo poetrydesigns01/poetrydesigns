@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { MISSING_TITLE } from "@/app/shared-metadata";
 import { requestNumberOf } from "@/app/staff/request-guard";
 
-// One of the site engineer's requests, named by its number. Only request numbers open.
+// One of the site's requests, named by its number. Only request numbers open.
 
 export async function generateMetadata({ params }: { params: Promise<{ no: string }> }): Promise<Metadata> {
   const no = requestNumberOf((await params).no);

@@ -10,20 +10,26 @@ import { StatusChip } from "@/components/register/status-chip";
 import { ThumbnailUpload } from "@/components/shared/thumbnail-upload";
 import { useFirm } from "@/lib/demo-store";
 import type { FeeView } from "@/lib/fees";
-import type { PersonId, ProjectId } from "@/lib/firm-data";
+import { SITE_ROLE_WORDS, type PersonId, type ProjectId } from "@/lib/firm-data";
 import { datePart, formatShortDate, hours, inr, listWords } from "@/lib/format";
 import type { Tone } from "@/lib/portal";
-import { withProjectCodes } from "@/lib/project-label";
+import { instalmentsPaid } from "@/lib/money";
 import { PROJECT_HREF } from "@/lib/project-routes";
+import { withProjectCodes } from "@/lib/project-label";
+import { PRICE_WORDS, stageFigure } from "@/lib/words";
 import { currentStage, Fact, StageStrip, Stats } from "./record-kit";
 import { requestTitle } from "./requests";
+import { SiteWeeks } from "./site-progress";
 import { InviteCard } from "./team";
 import { useProjectViewer } from "./viewer";
 
-// The project at a glance: three figures (the contract value as signed, with the net cost under
-// it once an addendum moved it), the contract as a list of facts, the team as rows, the
-// hand-off note, the payment stages as one strip with the stage that matters now (linking to
-// the Stages tab), the client's
+// The project at a glance: three figures (the contract value as signed, before GST, with the net
+// cost under it once an addendum moved it; how complete the whole project is, "42%", the same
+// figure as its card and the client's home, with the open stage's own figure and clock under it),
+// the week on site (the photos, % complete and remarks the site posted on Saturday, as the
+// client sees them), the contract as a list of facts, the team as rows (the Project Manager and
+// the site engineers by their own titles), the
+// hand-off note, the instalments as one strip with the one that matters now, the client's
 // latest score (0 to 10; the NPS counts each client's latest answer, so a project shows that
 // score, not an NPS of its own), the architect fees, and (for the Project Head and the admin)
 // the project's picture.
@@ -57,11 +63,16 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
   const earlier = nps.answers.slice(1, 4);
   const fees = firm.feesFor(p.id);
   const mayPicture = viewer.admin || viewer.id === p.team.head;
+  // The area as signed: the original value at the signed rate (as the Estimate works it out).
+  const signedArea = p.ratePerSqFt > 0 ? Math.round(p.originalValue / p.ratePerSqFt) : 0;
 
   const stages = firm.payments(p.id);
   const now = currentStage(stages);
   const timeline = firm.timeline(p.id);
-  const site = firm.siteStage(p.id);
+  // One whole-project figure, the same as the cards and the client's home: "42% complete". The
+  // open stage's own figure always names its stage: "Stage 4: 55% · Day 17 of 28".
+  const progress = firm.projectProgressView(p.id);
+  const openStage = firm.stageBoard(p.id)?.open ?? null;
 
   const team: Member[] = [];
   const add = (id: PersonId, role: string) => {
@@ -72,7 +83,7 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
   add(p.team.head, "Project Head");
   add(firm.advisorOf(p.id), "Contact");
   p.team.architects.forEach((id) => add(id, "Architect"));
-  p.team.engineers.forEach((id) => add(id, "Site"));
+  p.team.engineers.forEach((id) => add(id, firm.isProjectManager(id) ? SITE_ROLE_WORDS.role : SITE_ROLE_WORDS.engineer));
   p.team.procurement.forEach((id) => add(id, "Procurement"));
   const onboarder = firm.person(p.onboardedBy)?.name ?? p.onboardedBy;
 
@@ -84,15 +95,27 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
       <Stats cols={3} label="At a glance">
         {/* The contract stays as signed; addenda move the net cost (Poetry, 4 Dec). */}
         <StatCard
-          label="Contract value"
+          label={PRICE_WORDS.contract}
           value={inrShort(p.signedContract.amount)}
-          sub={p.netCostChanged ? `Net cost ${inrShort(p.netCost.amount)}` : "Before GST"}
+          sub={
+            p.netCostChanged
+              ? `${PRICE_WORDS.net} ${inrShort(p.netCost.amount)} · both ${PRICE_WORDS.beforeGst}`
+              : "Before GST"
+          }
           icon="file"
         />
         <StatCard
-          label="Site"
-          value={site ? `${site.percent}%` : p.phase === "handed-over" ? "Done" : "–"}
-          sub={site ? site.name : stageChip(p)}
+          label="Complete"
+          value={`${progress.percent}%`}
+          sub={
+            openStage ? (
+              <span className={openStage.late ? "late-text" : undefined}>
+                {stageFigure(openStage.n, openStage.percent)} · {openStage.clockWords}
+              </span>
+            ) : (
+              progress.words || stageChip(p)
+            )
+          }
           icon="hammer"
         />
         <StatCard
@@ -109,6 +132,8 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
         />
       </Stats>
 
+      <SiteWeeks projectId={p.id} />
+
       {stages.length > 0 && (
         <Panel
           title="Instalments"
@@ -119,6 +144,7 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
           }
         >
           <div className="grid gap-4 px-1">
+            <p className="text-15 text-ink">{instalmentsPaid(stages).words}</p>
             <StageStrip stages={stages} />
             {now && (
               <div className="glass-inner flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-3">
@@ -127,7 +153,10 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
                   <span className="truncate text-15 font-semibold">{now.name}</span>
                 </span>
                 <span className="flex flex-wrap items-center gap-3">
-                  <span className="figure text-17">{inr(now.total)}</span>
+                  <span className="grid justify-items-end">
+                    <span className="figure text-17">{inr(now.total)}</span>
+                    <span className="text-13 text-ink-soft">{PRICE_WORDS.withGst}</span>
+                  </span>
                   <StatusChip tone={now.tone}>{now.status}</StatusChip>
                 </span>
               </div>
@@ -146,6 +175,13 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
             <Fact label="Signed">{p.signedOn ? dayWords(p.signedOn) : "–"}</Fact>
             <Fact label="Built-up">
               <span className="figure">{p.builtUpArea.toLocaleString("en-IN")}</span> sq ft
+              {/* An addendum may have added area since signing: say the signed figure too, so it
+                  agrees with the Estimate and the agreement ("3,200 sq ft at ₹2,600"). */}
+              {signedArea > 0 && signedArea !== p.builtUpArea && (
+                <span className="block text-13 text-ink-soft">
+                  <span className="figure">{signedArea.toLocaleString("en-IN")}</span> sq ft as signed
+                </span>
+              )}
             </Fact>
             <Fact label="Rate">
               <span className="figure">{inr(p.ratePerSqFt)}</span> / sq ft
@@ -166,7 +202,7 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
           title="Team"
           aside={
             <Link href={`/staff/projects/${p.id}/team`} className="link inline-flex min-h-11 items-center gap-1 text-15">
-              Architects <Icon name="arrow" />
+              Team <Icon name="arrow" />
             </Link>
           }
         >
@@ -238,7 +274,10 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
                       </span>
                     </span>
                     <span className="flex items-center gap-2">
-                      <span className={`figure text-15 ${f.state === "waived" ? "text-ink-soft line-through" : ""}`}>{inr(f.total)}</span>
+                      <span className="grid justify-items-end">
+                        <span className={`figure text-15 ${f.state === "waived" ? "text-ink-soft line-through" : ""}`}>{inr(f.total)}</span>
+                        <span className="text-13 text-ink-soft">{PRICE_WORDS.withGst}</span>
+                      </span>
                       <StatusChip tone={chip.tone}>{chip.words}</StatusChip>
                     </span>
                   </li>

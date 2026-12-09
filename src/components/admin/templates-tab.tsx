@@ -11,6 +11,7 @@ import { useDemo, useFirm } from "@/lib/demo-store";
 import type { CategoryId, Template } from "@/lib/firm-data";
 import { datePart, formatShortDate, formatTime, inr } from "@/lib/format";
 import { milestoneStage } from "@/lib/workflow-template";
+import { instalmentOpens } from "@/lib/words";
 import { templateChangeWords, templatesOf, type TemplateView } from "./admin-data";
 import { Icon } from "./glass-kit";
 
@@ -227,19 +228,22 @@ function TemplateEditor({ view, chooser }: { view: TemplateView; chooser: ReactN
           {draft.milestones.map((m) => {
             const open = opened.includes(m.n);
             const coversId = `${ids}-covers-${m.n}`;
-            // Names and contents are the workflow's own, so payments and milestones agree.
+            // Names and contents are the workflow's own, so instalments and stages agree:
+            // instalment n opens stage n.
             const name = milestoneStage(m.n)?.short ?? m.name;
             return (
               <li
                 key={m.n}
-                className="grid grid-cols-[2rem_minmax(0,1fr)_auto_auto] items-center gap-x-2 border-b border-ink/10 py-1.5 last:border-b-0 sm:gap-x-3"
+                className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 border-b border-ink/10 py-1.5 last:border-b-0 sm:gap-x-3"
               >
-                <span className="figure text-center text-15 text-ink-soft">M{m.n}</span>
-                <span className="min-w-0 truncate text-15">{name}</span>
+                <span className="grid min-w-0">
+                  <span className="truncate text-15">{`Instalment ${m.n}`}</span>
+                  <span className="truncate text-13 text-ink-soft">{`${instalmentOpens(m.n)} · ${name}`}</span>
+                </span>
                 <span className="figure text-15">{Number.isFinite(m.percent) ? m.percent : 0}%</span>
                 <button
                   type="button"
-                  className="inline-grid size-11 cursor-pointer place-items-center rounded-full text-ink-soft transition-colors duration-150 hover:bg-white/60 hover:text-ink"
+                  className="inline-grid size-11 cursor-pointer place-items-center rounded-full text-ink-soft hover:bg-white/60 hover:text-ink"
                   aria-expanded={open}
                   aria-controls={open ? coversId : undefined}
                   aria-label={`What ${name} covers`}
@@ -248,7 +252,7 @@ function TemplateEditor({ view, chooser }: { view: TemplateView; chooser: ReactN
                   <Chevron open={open} />
                 </button>
                 {open && (
-                  <p id={coversId} className="col-span-4 pb-1 text-13 text-ink-soft sm:col-start-2 sm:col-span-3">
+                  <p id={coversId} className="col-span-3 pb-1 text-13 text-ink-soft">
                     {m.covers || "–"}
                   </p>
                 )}

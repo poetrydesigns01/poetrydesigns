@@ -5,10 +5,12 @@
 
 import type { ReactNode } from "react";
 import type { PaymentStageView } from "@/lib/portal";
+import { stageName } from "@/lib/words";
 
 // Small parts the project record's tabs share: a labelled fact on a hairline, and the
-// payment stages as a strip of eleven cells (sign-up and the ten stages), each coloured by
-// where it stands, with its number under it and its status said to a screen reader.
+// instalments as a strip of eleven cells (the sign-up, "S", and instalments 1 to 10), each
+// coloured by where it stands with a mark beside the colour (tick, "!", lock), its number under
+// it and its due date and status said to a screen reader.
 
 export function Fact({ label, wide = false, children }: { label: string; wide?: boolean; children: ReactNode }) {
   return (
@@ -30,18 +32,46 @@ function fillOf(s: PaymentStageView): string {
   return "bg-ink/15";
 }
 
-/** Eleven cells: sign-up, then stages 1 to 10. */
+/**
+ * The mark beside a cell's colour, so colour is never the only signal: a tick once received,
+ * "!" when overdue, a small lock while locked; nothing for the rest (their words are spoken).
+ */
+function CellMark({ s }: { s: PaymentStageView }) {
+  if (s.state === "paid")
+    return (
+      <svg viewBox="0 0 12 12" className="size-3 text-kota" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+        <path d="M2.5 6.2 5 8.5l4.5-5" />
+      </svg>
+    );
+  if (s.overdueDays > 0) return <span className="late-text text-13 font-semibold leading-none" aria-hidden="true">!</span>;
+  if (s.locked)
+    return (
+      <svg viewBox="0 0 12 12" className="size-2.5 text-ink-soft" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+        <path d="M3 5.5h6v4.5H3z M4.5 5.5V4a1.5 1.5 0 0 1 3 0v1.5" />
+      </svg>
+    );
+  return null;
+}
+
+/**
+ * Eleven cells: the sign-up, then instalments 1 to 10 (instalment n opens stage n). The one
+ * instalment track of a project (step 1, D6): on its Money tab and its Overview.
+ */
 export function StageStrip({ stages }: { stages: PaymentStageView[] }) {
   return (
-    <ol className="grid gap-1" style={{ gridTemplateColumns: `repeat(${Math.max(stages.length, 1)}, minmax(0, 1fr))` }}>
+    <ol className="grid gap-1" aria-label="Instalments" style={{ gridTemplateColumns: `repeat(${Math.max(stages.length, 1)}, minmax(0, 1fr))` }}>
       {stages.map((s) => (
-        <li key={s.n} className="grid justify-items-center gap-1">
+        <li key={s.n} className="grid justify-items-center gap-1" title={`${s.instalmentLabel} · ${s.dueWeekLabel} · ${s.status}`}>
           <span aria-hidden="true" className={`block h-2.5 w-full rounded-full ${fillOf(s)}`} />
           <span className={`figure text-13 ${s.locked ? "text-ink-soft" : "text-ink"}`} aria-hidden="true">
             {s.n === 0 ? "S" : s.n}
           </span>
+          <span className="grid h-3 place-items-center">
+            <CellMark s={s} />
+          </span>
           <span className="sr-only">
-            {s.instalmentLabel}, {s.status}
+            {s.instalmentLabel}, {s.dueWeekLabel.charAt(0).toLowerCase()}
+            {s.dueWeekLabel.slice(1)}, {s.status}
           </span>
         </li>
       ))}
@@ -49,9 +79,9 @@ export function StageStrip({ stages }: { stages: PaymentStageView[] }) {
   );
 }
 
-/** A milestone as a short tag: "M4", or "Pre" for the work before construction. */
-export function milestoneTag(n: number): string {
-  return n > 0 ? `M${n}` : "Pre";
+/** The stage a request, an order or a bill is for: "Stage 4", or "Design" for the work before construction. */
+export function stageTag(n: number): string {
+  return n > 0 ? stageName(n) : "Design";
 }
 
 /** The stage that matters now: the first not received and not locked, else the last. */

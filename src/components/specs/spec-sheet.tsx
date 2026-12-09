@@ -29,16 +29,16 @@ import type { SpecId, SpecLineStatus } from "@/lib/spec-sheets";
 // client here, with a reason that goes in the log.
 
 /** Where a client reads her own sheet. */
-export const CLIENT_SPEC_HREF = "/client/record/spec";
+const CLIENT_SPEC_HREF = "/client/record/spec";
 
-export const STATUS_WORDS: Record<SpecLineStatus, string> = {
+const STATUS_WORDS: Record<SpecLineStatus, string> = {
   included: "Included",
   extra: "Chargeable extra",
   nt: "Not tendered",
 };
 
 /** A line's status as a chip: only an extra or an NT item carries one; included goes without. */
-export function LineStatusChip({ status }: { status: SpecLineStatus }) {
+function LineStatusChip({ status }: { status: SpecLineStatus }) {
   if (status === "extra") return <StatusChip tone="waiting">{STATUS_WORDS.extra}</StatusChip>;
   if (status === "nt") return <StatusChip tone="locked">{STATUS_WORDS.nt}</StatusChip>;
   return null;

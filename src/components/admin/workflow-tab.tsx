@@ -10,6 +10,7 @@ import { StatusChip } from "@/components/register/status-chip";
 import { useFirm } from "@/lib/demo-store";
 import { PROJECT_HREF } from "@/lib/project-routes";
 import { ROLE_WORDS, TRACK_WORDS, WORKFLOW_TEMPLATE, type WorkflowTask } from "@/lib/workflow-template";
+import { instalmentName, stageName } from "@/lib/words";
 import { Count, Icon, Panel } from "./glass-kit";
 
 // The workflow every project plan is generated from, as Poetry's workbook lays it out: the
@@ -25,7 +26,7 @@ export function WorkflowTab() {
       <section aria-label="Workflow at a glance" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Tile label="Stages" value={String(t.stages.length)} />
         <Tile label="Tasks" value={String(tasks)} />
-        <Tile label="Weeks" value={`${t.preWeeks} + ${t.constructionWeeks}`} />
+        <Tile label="Weeks, design + building" value={`${t.preWeeks} + ${t.constructionWeeks}`} />
         <Tile label="Instalments" value={String(t.instalments.length)} />
       </section>
 
@@ -45,9 +46,9 @@ export function WorkflowTab() {
         <ol className="grid grid-cols-3 gap-1.5 sm:grid-cols-6 xl:grid-cols-11">
           {t.instalments.map((i) => (
             <li key={i.n} className="glass-inner grid content-start gap-0.5 px-2.5 py-2">
-              <span className="lettering text-ink-soft">{i.n === 0 ? "Sign-up" : `No. ${i.n}`}</span>
+              <span className="lettering text-ink-soft">{instalmentName(i.n)}</span>
               <span className="figure text-17 font-semibold">{i.percent}%</span>
-              <span className="figure text-13 text-ink-soft">{weeksWords(i.clock, i.week, i.week)}</span>
+              <span className="text-13 text-ink-soft">{`${i.clock === "pre" ? "Design" : "Building"} week ${i.week}`}</span>
             </li>
           ))}
         </ol>
@@ -141,7 +142,10 @@ function TaskLine({ task }: { task: WorkflowTask }) {
         {task.clientApproves && <span className="ml-1.5 glass-chip align-middle">Client</span>}
         {/* The workbook's owner is shown; in the portal the architect prepares these. */}
         {task.portal && task.portal.manager !== task.manager && (
-          <span className="ml-1.5 glass-chip align-middle">Drawn by {ROLE_WORDS[task.portal.manager].replace("Project ", "").toLowerCase()}</span>
+          <span className="ml-1.5 glass-chip align-middle">
+            {/* "Project Architect" reads "architect"; the Project Manager keeps his title. */}
+            Drawn by {task.portal.manager === "site" ? `the ${ROLE_WORDS.site}` : ROLE_WORDS[task.portal.manager].replace("Project ", "").toLowerCase()}
+          </span>
         )}
       </span>
       <span>
@@ -174,7 +178,7 @@ function PlansList() {
                 </span>
                 {plan ? (
                   <StatusChip tone={p.phase === "handed-over" ? "done" : "progress"}>
-                    {p.phase === "handed-over" ? "Handed over" : plan.currentMilestone ? `M${plan.currentMilestone}` : "Pre-construction"}
+                    {p.phase === "handed-over" ? "Handed over" : plan.currentMilestone ? stageName(plan.currentMilestone) : "Design"}
                   </StatusChip>
                 ) : (
                   <StatusChip tone={draft ? "locked" : "waiting"}>{draft ? "Draft" : "No plan"}</StatusChip>

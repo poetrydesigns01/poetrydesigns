@@ -18,6 +18,7 @@ import { FACING_WORDS, PROSPECT_LEVELS, toCall, type ProspectView } from "@/lib/
 import type { ProspectLevel } from "@/lib/bd-data";
 import { budgetWords, draftName, idleWords } from "./bd-words";
 import { Segmented } from "./bd-ui";
+import { SourceChip } from "./lead-source";
 
 // A prospect under discussion: the card on the pipeline and the actions that move it (set
 // the level, sign-up paid, drop with a reason). Each action waits in the pause bar first.
@@ -28,7 +29,7 @@ export function useMe(): PersonId {
 }
 
 /** The onboarding draft a sign-up would fill, or the draft that is in the way. */
-export function draftSlot(firm: Firm): { free: true } | { free: false; name: string; href: string } {
+function draftSlot(firm: Firm): { free: true } | { free: false; name: string; href: string } {
   const blanks = BLANK_DRAFT_IDS.map((id) => firm.drafts.find((x) => x.id === id)).filter((d) => !!d);
   if (blanks.some((d) => !d.opened && d.stepsDone === 0 && !d.startedAt && !d.fromProspect)) return { free: true };
   // All in use: the oldest one being set up is in the way.
@@ -36,7 +37,10 @@ export function draftSlot(firm: Firm): { free: true } | { free: false; name: str
   return { free: false, name: d ? draftName(d) : "New project", href: DESK_HREF.onboard(d?.id ?? "new") };
 }
 
-/** How long it has sat at its level, as a pill: brick once a follow-up is due; brass "To call" for a new enquiry. */
+/**
+ * How long it has sat at its level, as a pill: brick once a follow-up is due (no level move and
+ * no contact logged for that many days); brass "To call" for a new lead nobody has contacted.
+ */
 export function IdleChip({ p }: { p: ProspectView }) {
   const label = `${p.idleDays === 1 ? "1 day" : `${p.idleDays} days`} at ${p.levelLabel}`;
   if (toCall(p))
@@ -47,8 +51,8 @@ export function IdleChip({ p }: { p: ProspectView }) {
     );
   if (p.followUpDue)
     return (
-      <span className="glass-chip chip-late figure shrink-0" title={label} aria-label={`Follow up, ${label}`}>
-        Quiet {p.idleDays} d
+      <span className="glass-chip chip-late figure shrink-0" title={label} aria-label={`Follow up, quiet ${p.quietDays} days, ${label}`}>
+        Quiet {p.quietDays} d
       </span>
     );
   return (
@@ -250,7 +254,7 @@ export function ProspectActions({ p, className = "" }: { p: ProspectView; classN
   );
 }
 
-/** One prospect on the pipeline: who, where, what they want, and how long at this level. */
+/** One prospect on the pipeline: who, where, what they want, how long at this level and where the lead came from. */
 export function ProspectCard({
   p,
   open,
@@ -267,25 +271,28 @@ export function ProspectCard({
   const mine = p.advisor === meId;
   const advisor = firm.person(p.advisor)?.first ?? p.advisor;
   return (
-    <li
-      className={`glass-row grid grid-cols-[minmax(0,1fr)] gap-2 px-3 py-2.5 ${
-        p.followUpDue ? "shadow-[inset_3px_0_0_var(--color-brick)]" : toCall(p) ? "shadow-[inset_3px_0_0_var(--color-brass)]" : ""
-      }`}
-    >
-      <Link href={DESK_HREF.prospect(p.id)} className="grid min-w-0 gap-0.5 hover:underline">
+    <li className="glass-row grid grid-cols-[minmax(0,1fr)] gap-2 px-3 py-2.5">
+      <Link href={DESK_HREF.prospect(p.id)} className="grid min-h-11 min-w-0 content-center gap-0.5 hover:underline">
         <span className="text-15 font-semibold text-ink">{p.owner}</span>
         <span className="truncate text-13 text-ink-soft">{p.locality || p.layoutName}</span>
       </Link>
-      <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-13 text-ink">
-        <span className="figure">{p.bedrooms} BHK</span>
-        <span className="figure">{budgetWords(p.budget)}</span>
-        <span className="figure" title={`${p.plotDimensions}, ${FACING_WORDS[p.facing]} facing`}>
-          {p.plotDimensions.replace(/\s*ft$/, "")} · {p.facing}
-        </span>
-      </p>
+      {/* Only what the enquiry gave: a short enquiry leaves the plot and the home for later. */}
+      {(p.bedrooms > 0 || p.budget > 0 || p.plotDimensions) && (
+        <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-13 text-ink">
+          {p.bedrooms > 0 && <span className="figure">{p.bedrooms} BHK</span>}
+          {p.budget > 0 && <span className="figure">{budgetWords(p.budget)}</span>}
+          {p.plotDimensions && (
+            <span className="figure" title={p.facing ? `${p.plotDimensions}, ${FACING_WORDS[p.facing]} facing` : p.plotDimensions}>
+              {p.plotDimensions.replace(/\s*ft$/, "")}
+              {p.facing ? ` · ${p.facing}` : ""}
+            </span>
+          )}
+        </p>
+      )}
       <div className="flex min-h-11 flex-wrap items-center justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-2">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <IdleChip p={p} />
+          <SourceChip source={p.source} />
           {(showAdvisor || !mine) && <span className="truncate text-13 text-ink-soft">{advisor}</span>}
         </span>
         {mine ? (

@@ -49,26 +49,3 @@ export function MarkSeen({
     </button>
   );
 }
-
-/** "Divya Shenoy records money in. See it as Divya": the way across to the person who does it. */
-export function SeeAsLine({
-  words,
-  person,
-}: {
-  words: string;
-  person: { id: "prakash" | "divya"; first: string };
-}) {
-  const demo = useDemo();
-  return (
-    <p className="text-15 text-ink-soft">
-      {words}{" "}
-      <button
-        type="button"
-        className="link inline-flex min-h-11 cursor-pointer items-center text-ink"
-        onClick={() => demo.setViewer("finance", person.id)}
-      >
-        See it as {person.first}
-      </button>
-    </p>
-  );
-}

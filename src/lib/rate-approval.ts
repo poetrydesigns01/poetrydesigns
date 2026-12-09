@@ -25,7 +25,7 @@ import { SPEC_SHEETS, type SpecId } from "./spec-sheets";
 // approved by him. An approval holds for that rate on that spec only: a new rate still below
 // the sheet asks again. Worked out from the seed and this tab's events. Pure: TODAY, never the clock.
 
-export type RateApprovalState =
+type RateApprovalState =
   /** At or above the sheet, or no spec chosen yet. */
   | "not-needed"
   /** Below the sheet; nobody has asked yet. */
@@ -85,7 +85,7 @@ export type RateApprovalView = {
   steps: RateApprovalStep[];
 };
 
-export type RateActions = {
+type RateActions = {
   /** A business executive asks for approval: below the sheet, not approved, not already asked at this rate. */
   request: boolean;
   /** The Business Head approves: asked, or below the sheet before anyone asked. */
@@ -115,7 +115,7 @@ function isRateEvent(e: FirmEvent): e is RateEvent {
 }
 
 /** The sheet's rate after the admin's changes among the first `upto` events (all of them by default). */
-export function sheetRateNow(specId: SpecId, events: FirmEvent[], upto: number = events.length): number {
+function sheetRateNow(specId: SpecId, events: FirmEvent[], upto: number = events.length): number {
   let rate = SPEC_SHEETS[specId].rate;
   for (let i = 0; i < upto && i < events.length; i++) {
     const e = events[i];

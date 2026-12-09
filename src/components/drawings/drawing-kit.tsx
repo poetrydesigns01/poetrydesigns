@@ -27,7 +27,7 @@ import { projectTitle } from "@/lib/project-label";
 const field = "glass-field block min-h-12 w-full px-3 text-17 text-ink placeholder:text-ink-soft";
 
 /** The register's five words for where a drawing stands. */
-export function drawingChip(d: DrawingView): { tone: Tone; words: string } {
+function drawingChip(d: DrawingView): { tone: Tone; words: string } {
   if (d.correcting) return { tone: "late", words: "Being corrected" };
   if (d.openFlag?.state === "with-head") return { tone: "late", words: "Flagged" };
   if (d.state === "received") return { tone: "done", words: "Received" };
@@ -52,7 +52,7 @@ export function timelineLine(d: DrawingView): string {
 }
 
 /** The line under the title: the timeline while not uploaded, else the latest revision (and how late the first upload was). */
-export function drawingWhen(d: DrawingView): ReactNode {
+function drawingWhen(d: DrawingView): ReactNode {
   if (d.state === "pending") {
     const words = timelineLine(d);
     return d.clock === "late" ? <span className="late-text">{words}</span> : words;

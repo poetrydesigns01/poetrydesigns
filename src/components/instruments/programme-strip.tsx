@@ -6,11 +6,11 @@ import { hatch } from "@/lib/draw";
 import type { StripCell } from "@/lib/firm";
 import { PegGlyphAt } from "./glyphs";
 
-// A project's programme as a strip of eleven cells, sign-up and ten milestones, drawn in
+// A project's programme as a strip of eleven cells, sign-up and ten stages, drawn in
 // the house's own states. Still to come is a dashed outline; under way is hatched; built is
 // laterite with dark joints. Money runs into the joints: dashed lime once approved, half
 // set once part paid, solid lime once paid. A peg glyph stands over a cell raised and with
-// the client. A split milestone is two half cells; a split still waiting has a dashed cut.
+// the client. A split instalment is two half cells; a split still waiting has a dashed cut.
 
 type Size = 40 | 120 | 264;
 
@@ -23,9 +23,9 @@ const DIMS: Record<Size, { h: number; peg: number; gap: number; dash: string }> 
 const BUILT: StripCell["state"][] = ["built", "raised", "approved", "part-paid", "paid"];
 
 /** One sentence for the whole strip, for when no label is given. */
-export function stripSummary(cells: StripCell[]): string {
-  const milestones = cells.filter((c) => c.n > 0);
-  const total = new Set(milestones.map((c) => c.n)).size;
+function stripSummary(cells: StripCell[]): string {
+  const stages = cells.filter((c) => c.n > 0);
+  const total = new Set(stages.map((c) => c.n)).size;
   const order: StripCell["state"][] = ["raised", "approved", "part-paid", "under-way"];
   for (const state of order) {
     const cell = cells.find((c) => c.state === state);
@@ -34,16 +34,16 @@ export function stripSummary(cells: StripCell[]): string {
       raised: "raised, with the client",
       approved: "approved, waiting for the bank",
       "part-paid": "part paid",
-      "under-way": "under way",
     };
-    return `Milestone ${cell.label} of ${total} ${words[state]}.`;
+    // Money is named by its instalment, the work by its stage.
+    return state === "under-way" ? `Stage ${cell.label} of ${total} under way.` : `Instalment ${cell.label} ${words[state]}.`;
   }
   const built = cells.filter((c) => BUILT.includes(c.state));
   if (built.length === 0) return "Nothing built yet.";
-  if (built.length === cells.length) return "Every milestone built.";
+  if (built.length === cells.length) return "Every stage built.";
   const last = built[built.length - 1];
   if (last.n === 0) return "Signed up. Building has not started.";
-  return `Built up to milestone ${last.label} of ${total}.`;
+  return `Built up to stage ${last.label} of ${total}.`;
 }
 
 type Slot = { n: number; cells: StripCell[] };

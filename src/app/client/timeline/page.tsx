@@ -4,7 +4,7 @@
 "use client";
 
 import Link from "next/link";
-import { PROJECT, progressOf } from "@/components/client-home/data";
+import { CLIENT, PROJECT, progressOf } from "@/components/client-home/data";
 import { ArrowIcon } from "@/components/client-home/icons";
 import { CLIENT_PAGE, PageHead } from "@/components/client-home/page-frame";
 import { TimelineList } from "@/components/client-home/timeline-list";
@@ -12,16 +12,15 @@ import { WeekGantt } from "@/components/client-home/week-gantt";
 import "@/components/client-home/home.css";
 import { useAsksAsClient } from "@/components/hours/client-requests";
 import { StatusChip } from "@/components/register/status-chip";
+import { clientProgress } from "@/lib/client-next";
 import { useFirm } from "@/lib/demo-store";
 import { addDays, dayCount, formatDate } from "@/lib/format";
 
 // Iyer Residence timeline: planned and expected handover, the weekly plan as on Poetry's
-// schedule sheet (from 768 px), then her stages: each opens to the requests she raised inside
-// it and "Request a change" while it is not finished (the only place she asks for one); then
-// the days her approved changes added, and what the changes waiting on her would add.
-
-/** The client signed in on this portal (her requests and asks are hers). */
-const CLIENT = "meera";
+// schedule sheet (from 768 px), then her stages: each opens to the weeks the site posted while
+// it was built (photos, how far, remarks), the requests she raised inside it and "Request a
+// change" while it is not finished (the only place she asks for one); then the days her
+// approved changes added, and what the changes waiting on her would add.
 
 export default function TimelinePage() {
   const firm = useFirm();
@@ -29,6 +28,7 @@ export default function TimelinePage() {
   const timeline = firm.timeline(PROJECT);
   const site = firm.siteStage(PROJECT);
   const requests = firm.requestsByStage(PROJECT, CLIENT);
+  const weeks = firm.clientWeekly(PROJECT, CLIENT);
 
   if (!timeline) {
     return (
@@ -39,7 +39,8 @@ export default function TimelinePage() {
     );
   }
 
-  const progress = progressOf(timeline, site);
+  // The whole house as staff cards show it: one figure, worded "42% complete".
+  const progress = progressOf(timeline, site, clientProgress(firm, PROJECT));
   const pendingDays = timeline.pending.reduce((total, c) => total + c.days, 0);
   const approved = [...timeline.inPlan, ...timeline.changes];
   const onPlan = timeline.handoverPlanned === timeline.handoverExpected;
@@ -49,11 +50,7 @@ export default function TimelinePage() {
     <div className={CLIENT_PAGE}>
       <PageHead title="Timeline">
         {progress.held && <span className="glass-chip chip-waiting">Waiting on payment</span>}
-        {progress.week > 0 && (
-          <span className="glass-chip chip-progress">
-            Week {progress.week} of {progress.weeks}
-          </span>
-        )}
+        {progress.percent > 0 && <span className="glass-chip chip-progress">{progress.completeWords}</span>}
       </PageHead>
 
       {onPlan ? (
@@ -87,7 +84,7 @@ export default function TimelinePage() {
       <div className="hidden md:block">
         <WeekGantt timeline={timeline} />
       </div>
-      <TimelineList timeline={timeline} requests={requests} projectId={PROJECT} mayAsk={asClient} />
+      <TimelineList timeline={timeline} requests={requests} weeks={weeks} projectId={PROJECT} mayAsk={asClient} />
 
       <div className="grid items-start gap-4 md:grid-cols-2 lg:gap-5">
         <section className="glass flex flex-col p-2 sm:p-3" aria-labelledby="added-title">
@@ -106,7 +103,7 @@ export default function TimelinePage() {
                   <span className="grid min-w-0">
                     <span className="text-15 text-ink">{change.title}</span>
                     <span className="truncate text-13 text-ink-soft">
-                      {change.inPlan ? "Before construction" : `From milestone ${change.n}`}
+                      {change.inPlan ? "Before construction" : `From stage ${change.n}`}
                       {change.approvedAt ? ` · ${formatDate(change.approvedAt)}` : ""}
                     </span>
                   </span>
@@ -130,7 +127,7 @@ export default function TimelinePage() {
         <section className="glass flex flex-col p-2 sm:p-3" aria-labelledby="pending-title">
           <div className="flex items-center justify-between gap-3 px-3 pt-2 pb-1">
             <h2 id="pending-title" className="display text-22 text-ink">
-              Waiting on you
+              Changes to decide
             </h2>
             {timeline.pending.length > 0 && (
               <span className="glass-chip chip-waiting">{timeline.pending.length} pending</span>
@@ -148,7 +145,7 @@ export default function TimelinePage() {
                   >
                     <span className="grid min-w-0">
                       <span className="text-15 text-ink">{change.title}</span>
-                      <span className="truncate text-13 text-ink-soft">From milestone {change.n}</span>
+                      <span className="truncate text-13 text-ink-soft">From stage {change.n}</span>
                     </span>
                     <span className={`glass-chip ${change.days > 0 ? "chip-late" : "chip-done"}`}>
                       {change.days > 0 ? `+${dayCount(change.days)}` : "No delay"}

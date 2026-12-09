@@ -7,6 +7,7 @@ import { PaperSheet } from "@/components/register/paper-sheet";
 import { SampleTag } from "@/components/register/sample-tag";
 import { useFirm } from "@/lib/demo-store";
 import { formatDate, formatStamp } from "@/lib/format";
+import { stageTitle } from "@/lib/words";
 import { siteLine } from "@/lib/workflow-plan";
 
 // The material requirement report: one request on an A4 sheet, the way a vendor or the
@@ -41,10 +42,8 @@ export function MaterialReport({ no }: { no: string }) {
           <dd>
             {project?.code || "Not given yet"} <SampleTag />
           </dd>
-          <dt className="text-ink-soft">Milestone</dt>
-          <dd>
-            {milestone ? `${milestone.n}, ${milestone.name}` : `Milestone ${request.n}`}
-          </dd>
+          <dt className="text-ink-soft">Stage</dt>
+          <dd>{request.n > 0 ? stageTitle(request.n, milestone?.name) : "Design"}</dd>
           <dt className="text-ink-soft">Needed on site by</dt>
           <dd className="font-semibold">{formatDate(request.neededBy)}</dd>
           <dt className="text-ink-soft">Raised by</dt>

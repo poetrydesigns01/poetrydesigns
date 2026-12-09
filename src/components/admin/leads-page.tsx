@@ -5,21 +5,27 @@
 
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { SourceChip } from "@/components/bd/lead-source";
 import { Chip, ChipGroup, field } from "@/components/register/chips";
+import { viewerIdOf } from "@/components/register/project-switch";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
+import { EmptyCard } from "@/components/shared/empty-card";
 import { TODAY } from "@/lib/demo-data";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import type { DuplicateView } from "@/lib/desk";
 import type { PersonId } from "@/lib/firm-data";
+import { emptyPlace } from "@/lib/empty-words";
 import { formatDate } from "@/lib/format";
 import { UNDER_DISCUSSION, type ProspectView } from "@/lib/prospects";
 import { GlassTable, Initials, Panel, ROW_ACTION, Segments } from "./glass-kit";
 
-// The admin's list of leads: who holds each prospect's phone and email, since when and until
-// when (12 months from registration). A lead stays with the BD person who registered it; only
-// the admin gives it to someone else, with a reason. A quick check finds who holds a number.
+// The admin's list of leads: where each came from (Facebook, Instagram, the website, a referral,
+// a walk-in, a phone call), who holds its phone and email, since when and until when (12 months
+// from registration). A lead stays with the BD person who holds it; only the admin gives a held
+// lead to someone else, with a reason (the Business Head hands on a new one nobody has called,
+// from his own screens). A quick check finds who holds a number.
 
 type Filter = "active" | "dropped" | "all";
 
@@ -35,6 +41,7 @@ function Reassign({ prospect, onDone }: { prospect: ProspectView; onDone: () => 
   const pause = usePause();
   const id = useId();
   const sendRef = useRef<HTMLButtonElement>(null);
+  const admin = viewerIdOf("admin", demo.session);
   // A dropped lead can also go back to the person who holds it: that reopens it with them.
   const dropped = prospect.status === "dropped";
   const others = firm.people.filter((p) => p.role === "bd" && (dropped || p.id !== prospect.advisor));
@@ -53,8 +60,8 @@ function Reassign({ prospect, onDone }: { prospect: ProspectView; onDone: () => 
       origin: sendRef.current,
       commit: () => {
         flushSync(() => {
-          if (target === prospect.advisor) demo.reopenProspect(prospect.id, "shalini", why);
-          else demo.reassignProspect(prospect.id, target, why, "shalini");
+          if (target === prospect.advisor) demo.reopenProspect(prospect.id, admin, why);
+          else demo.reassignProspect(prospect.id, target, why, admin);
         });
         onDone();
       },
@@ -187,7 +194,15 @@ export function LeadsPage() {
 
   return (
     <>
-      <StaffBoard place="Leads" headline={UNDER_DISCUSSION} chip={false} />
+      <StaffBoard
+        place="Leads"
+        headline={holding.length === 0 ? "No leads yet" : `${holding.length} ${holding.length === 1 ? "lead" : "leads"}`}
+        state={count("active") > 0 ? `${count("active")} ${UNDER_DISCUSSION.toLowerCase()}` : undefined}
+        chip={false}
+      />
+      {holding.length === 0 ? (
+        <EmptyCard {...emptyPlace(firm, "/staff/admin/leads")} className="mt-6" />
+      ) : (
       <div className="mt-6 grid gap-5">
         <HolderCheck />
         <Panel
@@ -209,7 +224,7 @@ export function LeadsPage() {
             caption="Held leads"
             rows={rows}
             rowKey={(p) => p.id}
-            wide="lg"
+            wide="xl"
             empty="No leads"
             chip={(p) => <StatusChip tone={p.tone}>{p.status === "active" ? p.levelLabel : p.statusWords}</StatusChip>}
             columns={[
@@ -218,9 +233,7 @@ export function LeadsPage() {
                 cell: (p) => (
                   <span className="grid min-w-0">
                     <span className="truncate">{p.owner}</span>
-                    <span className="truncate text-13 font-normal text-ink-soft">
-                      {p.layoutShort} · {p.locality}
-                    </span>
+                    <span className="truncate text-13 font-normal text-ink-soft">{[p.layoutShort, p.locality].filter(Boolean).join(" · ")}</span>
                   </span>
                 ),
               },
@@ -230,9 +243,10 @@ export function LeadsPage() {
                 phone: false,
                 cell: (p) => <StatusChip tone={p.tone}>{p.status === "active" ? `${p.levelLabel} · ${p.levelName}` : p.statusWords}</StatusChip>,
               },
+              { label: "Source", width: "w-32", cell: (p) => <SourceChip source={p.source} /> },
               {
                 label: "Held by",
-                width: "w-48",
+                width: "w-44",
                 cell: (p) => (
                   <span className="flex items-center gap-2 font-normal">
                     <Initials name={firm.person(p.advisor)?.name ?? p.advisor} />
@@ -240,12 +254,21 @@ export function LeadsPage() {
                   </span>
                 ),
               },
-              { label: "Since", width: "w-28", cell: (p) => <span className="figure font-normal">{formatDate(p.registeredOn)}</span> },
-              { label: "Until", width: "w-28", cell: (p) => <span className="figure font-normal">{formatDate(p.holdsUntil)}</span> },
+              {
+                // One column for the hold, so the prospect's name keeps its room beside the source.
+                label: "Held until",
+                width: "w-36",
+                cell: (p) => (
+                  <span className="grid font-normal">
+                    <span className="figure">{formatDate(p.holdsUntil)}</span>
+                    <span className="text-13 text-ink-soft">Since {formatDate(p.registeredOn)}</span>
+                  </span>
+                ),
+              },
               {
                 label: "Action",
                 align: "right",
-                width: "w-36",
+                width: "w-28",
                 bare: true,
                 cell: (p) => (
                   <button
@@ -265,6 +288,7 @@ export function LeadsPage() {
           />
         </Panel>
       </div>
+      )}
     </>
   );
 }

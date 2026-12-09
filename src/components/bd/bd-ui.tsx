@@ -8,7 +8,7 @@ import { useId } from "react";
 // A segmented choice on glass: every option on screen, the chosen one filled rosewood. Used
 // for filters (level, mine or everyone) and for the enquiry form's one-of choices.
 
-export type SegmentOption<T extends string | number> = { id: T; label: string; count?: number; title?: string };
+type SegmentOption<T extends string | number> = { id: T; label: string; count?: number; title?: string };
 
 export function Segmented<T extends string | number>({
   label,

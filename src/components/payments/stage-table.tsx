@@ -7,16 +7,17 @@ import Link from "next/link";
 import { useId, useRef, useState, type RefObject } from "react";
 import { StatusChip } from "@/components/register/status-chip";
 import { formatShortDate, formatStampShort, inr } from "@/lib/format";
+import { instalmentsPaid } from "@/lib/money";
 import type { PaymentStageView } from "@/lib/portal";
 import { instalmentOf } from "@/lib/workflow-template";
 import { planDate } from "./dates";
 import { CheckIcon, ClockIcon, LetterIcon, LockIcon } from "./icons";
 
 // The client's payments as Poetry's workflow has them: the sign-up, then instalments 1 to
-// 10, each with the milestone it opens (plain words), its due date, the amount with GST, the
+// 10, each with the stage it opens (plain words), its due date, the amount with GST, the
 // demand letter slot and the payment slot. Received instalments fold into one line that
 // opens on tap, so the list starts at what is still to come. An instalment stays locked
-// until the one before it is received, and the milestone it opens cannot start until it is.
+// until the one before it is received, and the stage it opens cannot start until it is.
 // From 1024 px every field is a column; below, the date sits under the name and the two
 // slots in one row under that, letter first, so rows line up.
 
@@ -28,7 +29,7 @@ const ROW =
  * The date the client reads for an instalment: the letter's due date once a letter is raised
  * (the same date the summary shows), else the planned date of its due week.
  */
-export function dueWords(stage: PaymentStageView): string {
+function dueWords(stage: PaymentStageView): string {
   return stage.dueDate ? `by ${planDate(stage.dueDate)}` : planDate(stage.expectedDueDate);
 }
 
@@ -90,12 +91,7 @@ export function StageTable({
             <span className="pay-disc text-15 font-semibold" data-tone="done" aria-hidden="true">
               <CheckIcon />
             </span>
-            <span className="text-15 font-semibold text-ink">
-              Paid{" "}
-              <span className="figure font-normal text-ink-soft">
-                {paid.length} of {stages.length}
-              </span>
-            </span>
+            <span className="text-15 font-semibold text-ink">{instalmentsPaid(stages).words}</span>
             <span className="hidden lg:block" aria-hidden="true" />
             <span className="figure flex items-center justify-end gap-2 text-15 text-ink md:pr-4">
               {inr(received)}
@@ -289,7 +285,7 @@ function LetterSlot({ stage, onRequest }: { stage: PaymentStageView; onRequest: 
   if (stage.state === "open") return <StatusChip tone="locked">{stage.status}</StatusChip>;
   return (
     <span className="text-15 text-ink-soft max-md:invisible">
-      <span aria-hidden="true">—</span>
+      <span aria-hidden="true">–</span>
       <span className="sr-only">No letter</span>
     </span>
   );

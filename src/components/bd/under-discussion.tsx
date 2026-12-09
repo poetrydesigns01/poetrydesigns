@@ -8,8 +8,10 @@ import { useState } from "react";
 import { dated, Empty, Panel } from "@/components/architect/glass-ui";
 import { useOnHidden } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
+import { EmptyCard } from "@/components/shared/empty-card";
 import { DESK_HREF } from "@/lib/desk";
 import { useFirm } from "@/lib/demo-store";
+import { emptyPlace } from "@/lib/empty-words";
 import type { ProspectLevel } from "@/lib/bd-data";
 import { PROSPECT_LEVELS, UNDER_DISCUSSION, toCall, type ProspectView } from "@/lib/prospects";
 import { Segmented } from "./bd-ui";
@@ -79,6 +81,9 @@ export function UnderDiscussion() {
           />
         </div>
 
+        {active.length === 0 ? (
+          <EmptyCard {...emptyPlace(firm, DESK_HREF.prospects)} />
+        ) : (
         <div className="grid items-start gap-3 lg:grid-cols-4">
           {columns.map((c) => (
             <section
@@ -113,6 +118,7 @@ export function UnderDiscussion() {
             </section>
           ))}
         </div>
+        )}
 
         {dropped.length > 0 && (
           <Panel title="Dropped">

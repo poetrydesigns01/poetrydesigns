@@ -5,13 +5,22 @@
 
 import { useState, type ReactNode } from "react";
 import { PaperSheet } from "@/components/register/paper-sheet";
+import { viewerIdOf } from "@/components/register/project-switch";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
-import { ScoreDrawings, ScoreFigures, ScoreFormula, useShowsScores } from "@/components/score/score-kit";
+import {
+  ScoreDrawings,
+  ScoreFigures,
+  ScoreFormula,
+  SiteScoreFigures,
+  SiteScoreFormula,
+  useShowsScores,
+  useShowsSiteScores,
+} from "@/components/score/score-kit";
 import { AttentionList } from "@/components/shared/attention-list";
 import { NpsScore } from "@/components/shared/nps-score";
 import { replyWords } from "@/lib/desk";
-import { useFirm } from "@/lib/demo-store";
+import { useDemo, useFirm } from "@/lib/demo-store";
 import { courses, type PersonId } from "@/lib/firm-data";
 import { daysBetween, formatDate, formatShortDate } from "@/lib/format";
 import { Segments } from "./glass-kit";
@@ -20,8 +29,9 @@ import { KIND_WORDS, PERIOD_OPTIONS, ROLE_WORDS, SLOW_DAYS, daysWords, periodOf,
 // One person's appraisal for a period, on a sheet that prints alone: approvals handled with
 // the average and the worst wait, what is waiting on them now, then by role: client feedback
 // and engagement (business development, Project Heads), leads (business development), client
-// requests decided (architects), the drawing score (architects) and tasks (juniors). Every
-// approval they answered is listed.
+// requests decided (architects), the drawing score (architects), the delay score with each
+// site's stage and photos (the Project Manager and the site engineers) and tasks (juniors).
+// Every approval they answered is listed.
 
 function Figure({ label, value, sub, late = false }: { label: string; value: ReactNode; sub?: ReactNode; late?: boolean }) {
   return (
@@ -44,8 +54,12 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
 
 export function AppraisalReport({ person, initialPeriod }: { person: PersonId; initialPeriod?: string }) {
   const firm = useFirm();
+  const demo = useDemo();
+  const admin = viewerIdOf("admin", demo.session);
   // Architect scores: the admin's own screen, but never for a junior architect signed in on it.
-  const seesScores = useShowsScores("shalini");
+  const seesScores = useShowsScores(admin);
+  // Site delay scores: the same, never for a site engineer signed in on it.
+  const seesSiteScores = useShowsSiteScores(admin);
   const [periodId, setPeriodId] = useState<PeriodId>(periodOf(initialPeriod).id);
   const period = periodOf(periodId);
   const me = firm.person(person);
@@ -63,6 +77,9 @@ export function AppraisalReport({ person, initialPeriod }: { person: PersonId; i
   const a = firm.appraisal(person, period);
   const waiting = firm.attentionFor(person);
   const blocks = (courses[person] ?? []).filter((b) => b.accepted >= period.from && b.assigned <= period.to);
+  const delays = seesSiteScores && me.role === "site" ? firm.siteScoreFor(admin, person) : null;
+  // The sites he is on (every site, for the Project Manager).
+  const sites = delays ? firm.siteStatuses(person) : [];
 
   return (
     <>
@@ -211,6 +228,31 @@ export function AppraisalReport({ person, initialPeriod }: { person: PersonId; i
                 <ScoreDrawings person={person} limit={6} links={false} />
                 <div className="no-print">
                   <ScoreFormula />
+                </div>
+              </Block>
+            )}
+
+            {delays && delays.sites > 0 && (
+              <Block title="Delay score, to date">
+                <SiteScoreFigures score={delays} />
+                {sites.length > 0 && (
+                  <ul className="grid gap-1" aria-label="Sites">
+                    {sites.map((s) => (
+                      <li key={s.projectId} className="glass-row flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2">
+                        <span className="grid min-w-44 flex-1">
+                          <span className="truncate text-15 text-ink">{s.projectName}</span>
+                          <span className="truncate text-13 text-ink-soft">{s.words}</span>
+                        </span>
+                        <span className="flex flex-wrap justify-end gap-1.5">
+                          {s.clockWords && <StatusChip tone={s.late ? "late" : "progress"}>{s.clockWords}</StatusChip>}
+                          {s.weekly.marker && <StatusChip tone={s.weekly.tone}>{s.weekly.marker}</StatusChip>}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="no-print">
+                  <SiteScoreFormula score={delays} />
                 </div>
               </Block>
             )}

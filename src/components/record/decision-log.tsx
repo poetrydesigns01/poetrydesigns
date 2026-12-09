@@ -110,8 +110,9 @@ function rowOf(entry: LogEntry): Row {
     return { kind: "change", item: named(m[1]), verb: "Modify", tone: "waiting" };
   if ((m = action.match(/^Declined (.+?)\.?$/))) return { kind: "change", item: named(m[1]), verb: "Declined", tone: "locked" };
   if ((m = action.match(/^Asked for (.+) more of advisory time/)))
-    return { kind: "hours", item: "Advisory hours", verb: "Requested", tone: "progress", amount: `+${m[1]}` };
-  return { kind: "other", item: action.replace(/\.$/, ""), tone: "locked" };
+    return { kind: "hours", item: "Hours", verb: "Requested", tone: "progress", amount: `+${m[1]}` };
+  // Anything else reads as written, with the building work named by its stage.
+  return { kind: "other", item: action.replace(/\bmilestone (\d+)/gi, "stage $1").replace(/\.$/, ""), tone: "locked" };
 }
 
 function initials(name: string): string {

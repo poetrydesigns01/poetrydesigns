@@ -11,10 +11,10 @@ import type { PersonId, StaffRole } from "@/lib/firm-data";
 // Who is looking at the project record: the staff role of the screen and the person signed
 // in for it, so a tab can tell the Project Head (or the admin) from everyone else.
 
-export type ProjectViewer = { id: PersonId; role: StaffRole; admin: boolean };
+type ProjectViewer = { id: PersonId; role: StaffRole; admin: boolean };
 
 export function useProjectViewer(): ProjectViewer {
   const demo = useDemo();
   const role = useStaffRole();
-  return { id: viewerIdOf(role, demo.viewers, demo.session), role, admin: role === "admin" };
+  return { id: viewerIdOf(role, demo.session), role, admin: role === "admin" };
 }

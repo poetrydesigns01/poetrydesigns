@@ -13,12 +13,17 @@ import { useFirm } from "@/lib/demo-store";
 import type { BillView } from "@/lib/firm";
 import type { ProjectId } from "@/lib/firm-data";
 import { formatStampShort, inr, inrDelta, inrSigned, percent } from "@/lib/format";
+import { beforeGstWords, instalmentsPaid, withGstWords } from "@/lib/money";
 import type { PaymentStageView } from "@/lib/portal";
+import { PRICE_WORDS } from "@/lib/words";
 import { NotForRole, seesMoney } from "./project-frame";
-import { milestoneTag, Stats } from "./record-kit";
+import { StageStrip, stageTag, Stats } from "./record-kit";
 
-// A project's money for finance and the admin: five figures (a loss or a cash shortfall in
-// brick), the instalments with money in and bills against each, the net cost's history from
+const BEFORE = "Before GST";
+
+// A project's money for finance and the admin: five figures, each said to be before GST (a loss
+// or a cash shortfall in brick), the instalments (the eleven-dot track, "Sign-up + 4 of 10
+// paid", then each with money in and bills against it), the net cost's history from
 // the contract value as signed (the contract never changes; addenda move the net cost), orders not yet billed, and the bills. The admin alone deletes a bill, in two
 // steps with a reason; it stays as a struck line and leaves the figures.
 
@@ -36,6 +41,9 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
   const stages = firm.payments(p.id);
   const bills = firm.bills.filter((b) => b.projectId === projectId);
   const committed = firm.pos.filter((po) => po.projectId === projectId && !po.billed);
+  const projectPos = firm.pos.filter((po) => po.projectId === projectId).length;
+  // "Sign-up + 4 of 10 paid", never "5 / 11".
+  const paid = instalmentsPaid(stages);
   const billsFor = (n: number) => bills.filter((b) => b.n === n && !b.deleted).reduce((sum, b) => sum + b.amount, 0);
   const admin = role === "admin";
   const earlier = bills.filter((b) => b.earlier);
@@ -44,23 +52,36 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
 
   return (
     <div className="grid gap-5 @container">
+      {/* Every figure here is before GST, and each tile says so. */}
       <Stats cols={5} label="Money, before GST">
-        <StatCard label="Net cost" value={inrShort(p.contractValue)} icon="file" />
-        <StatCard label="Received" value={inrShort(p.received)} icon="rupee" />
-        <StatCard label="Spent" value={inrShort(p.spent)} sub={committed.length > 0 ? `${inrShort(p.committed)} on order` : undefined} icon="truck" />
+        <StatCard label={PRICE_WORDS.net} value={inrShort(p.contractValue)} sub={BEFORE} icon="file" />
+        <StatCard label="Received" value={inrShort(p.received)} sub={BEFORE} icon="rupee" />
+        <StatCard
+          label="Spent"
+          value={inrShort(p.spent)}
+          sub={committed.length > 0 ? `${BEFORE} · ${inrShort(p.committed)} on order` : BEFORE}
+          icon="truck"
+        />
         <StatCard
           label="Margin"
           value={p.margin === null ? "In design" : percent(p.marginPercent ?? 0)}
-          sub={p.margin === null ? undefined : inrSigned(p.margin)}
+          sub={p.margin === null ? undefined : `${inrSigned(p.margin)} ${PRICE_WORDS.beforeGst}`}
           icon="chart"
           tone={losing ? "late" : undefined}
         />
-        <StatCard label="Cash" value={inrShort(p.cash)} sub="Received less spent" icon="rupee" tone={p.cash < 0 ? "late" : undefined} />
+        <StatCard label="Cash" value={inrShort(p.cash)} sub={`Received less spent, ${PRICE_WORDS.beforeGst}`} icon="rupee" tone={p.cash < 0 ? "late" : undefined} />
       </Stats>
 
-      <Panel title="Instalments" strong>
+      <Panel title="Instalments" strong aside={stages.length > 0 ? <span className="text-15 text-ink-soft">{paid.words}</span> : undefined}>
+        {/* The eleven-dot track: the sign-up, then instalments 1 to 10, each by where it stands. */}
+        {stages.length > 0 && (
+          <div className="mb-3 px-1">
+            <StageStrip stages={stages} />
+          </div>
+        )}
         <GlassTable<PaymentStageView>
           caption="Instalments, money in and bills"
+          empty="Payment schedule coming."
           rows={stages}
           rowKey={(s) => String(s.n)}
           wide="@3xl"
@@ -77,12 +98,12 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
             },
             { label: "With GST", align: "right", cell: (s) => <span className="figure">{inr(s.total)}</span> },
             {
-              label: "Received",
+              label: "Received, with GST",
               align: "right",
               cell: (s) => <span className="figure font-normal">{s.received > 0 ? inr(s.received) : "–"}</span>,
             },
             {
-              label: "Bills",
+              label: "Bills, before GST",
               align: "right",
               cell: (s) => <span className="figure font-normal">{billsFor(s.n) > 0 ? inr(billsFor(s.n)) : "–"}</span>,
             },
@@ -98,11 +119,11 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
 
       <div className="grid gap-5 @2xl:grid-cols-2">
         <Panel
-          title="Net cost"
+          title={PRICE_WORDS.net}
           aside={
             <span className="grid justify-items-end">
-              <span className="figure text-15">{inr(p.contractValue)}</span>
-              <span className="figure text-13 text-ink-soft">{inr(withGst(p.contractValue).total)} with GST</span>
+              <span className="figure text-15">{beforeGstWords(p.contractValue)}</span>
+              <span className="figure text-13 text-ink-soft">{withGstWords(withGst(p.contractValue).total)}</span>
             </span>
           }
         >
@@ -110,7 +131,7 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
             {p.valueHistory.map((step, i) => (
               <li key={`${step.label}-${i}`} className="glass-row flex items-center justify-between gap-4 px-3 py-2.5">
                 <span className="grid min-w-0">
-                  <span className="truncate text-15 font-semibold">{i === 0 ? "Contract value" : step.label}</span>
+                  <span className="truncate text-15 font-semibold">{i === 0 ? PRICE_WORDS.contract : step.label}</span>
                   {step.at && <span className="text-13 text-ink-soft">{i === 0 ? `Signed ${dayWords(step.at)}` : dayWords(step.at)}</span>}
                 </span>
                 <span className="figure whitespace-nowrap text-15">{i === 0 ? inr(step.amount) : inrDelta(step.amount)}</span>
@@ -121,7 +142,7 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
 
         <Panel title="On order" aside={<Count n={committed.length} />}>
           {committed.length === 0 ? (
-            <Empty>Every order is billed.</Empty>
+            <Empty>{projectPos === 0 ? "No orders yet." : "Every order is billed."}</Empty>
           ) : (
             <ul className="grid gap-1">
               {committed.map((po) => (
@@ -129,7 +150,7 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
                   <span className="grid min-w-0">
                     <span className="truncate text-15 font-semibold">{po.no}</span>
                     <span className="truncate text-13 text-ink-soft">
-                      {po.vendor} · {milestoneTag(po.n)}
+                      {po.vendor} · {stageTag(po.n)}
                     </span>
                   </span>
                   <span className="figure whitespace-nowrap text-15">{inr(po.amount)}</span>
@@ -142,11 +163,11 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
 
       <Panel
         title="Bills"
-        aside={<span className="figure text-15">{inr(bills.filter((b) => !b.deleted).reduce((t, b) => t + b.amount, 0))}</span>}
+        aside={<span className="figure text-15">{beforeGstWords(bills.filter((b) => !b.deleted).reduce((t, b) => t + b.amount, 0))}</span>}
         strong
       >
         {bills.length === 0 ? (
-          <Empty>No bills yet.</Empty>
+          <Empty>Nothing billed yet.</Empty>
         ) : (
           <ul className="grid gap-1">
             {earlier.length > 0 && (
@@ -168,7 +189,7 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
                         {gone ? <s>{b.billNo}</s> : b.billNo} · {b.vendor}
                       </span>
                       <span className="text-13 text-ink-soft">
-                        {milestoneTag(b.n)} · {dayWords(b.on)}
+                        {stageTag(b.n)} · {dayWords(b.on)}
                         {b.poNo ? ` · ${b.poNo}` : ""}
                       </span>
                     </span>

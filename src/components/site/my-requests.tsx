@@ -10,8 +10,10 @@ import { StatusChip } from "@/components/register/status-chip";
 import { useFirm, useViewer } from "@/lib/demo-store";
 import type { RequestView } from "@/lib/firm";
 import { formatShortDate } from "@/lib/format";
-import { Segmented, StatStrip, procurementDays, requestStatus, requestTitle } from "./site-kit";
+import { Segmented, procurementDays, requestStatus, requestTitle } from "./site-kit";
 import "./site.css";
+import { EmptyCard } from "@/components/shared/empty-card";
+import { emptyPlace } from "@/lib/empty-words";
 
 // Every request this person raised, as a status list: where each stands, and how long
 // procurement took to order it (or has been sitting on it).
@@ -40,7 +42,7 @@ function Row({ r }: { r: RequestView }) {
             "Not sent"
           ) : ordered ? (
             <>
-              PO in <span className="font-semibold tabular-nums text-ink">{days} d</span>
+              PO took <span className="font-semibold tabular-nums text-ink">{days} d</span>
             </>
           ) : (
             <span className={days > 3 ? "late-text" : "text-ink"}>
@@ -64,10 +66,6 @@ export function MyRequests() {
   const mine = firm.requests.filter((r) => r.by === me.id).sort((a, b) => b.at.localeCompare(a.at) || b.no.localeCompare(a.no));
   const open = mine.filter((r) => r.status !== "Delivered");
   const delivered = mine.filter((r) => r.status === "Delivered");
-  const waiting = open.filter((r) => r.pos.length === 0 && !r.queued);
-  const ordered = mine.filter((r) => r.pos.length > 0);
-  const avg = ordered.length > 0 ? Math.round((ordered.reduce((sum, r) => sum + procurementDays(r), 0) / ordered.length) * 10) / 10 : 0;
-  const slow = waiting.filter((r) => procurementDays(r) > 3).length;
   const lists: Record<Filter, RequestView[]> = { open, delivered, all: mine };
   const shown = lists[filter];
   const options: { id: Filter; label: string }[] = [
@@ -78,17 +76,13 @@ export function MyRequests() {
 
   return (
     <div className="site-screen">
+      {/* The open count is said once, in the headline and on its filter; the buyer's own measures are procurement's. */}
       <StaffBoard place="My requests" headline={mine.length === 0 ? "No requests yet" : open.length === 0 ? "All delivered" : `${open.length} open`} chip={false} />
 
-      <StatStrip
-        label="Procurement"
-        items={[
-          { icon: "box", label: "Open", value: open.length },
-          { icon: "truck", label: "Awaiting PO", value: waiting.length },
-          { icon: "clock", label: "Over 3 days", value: slow, alert: slow > 0 },
-          { icon: "calendar", label: "Avg days to PO", value: avg },
-        ]}
-      />
+      {mine.length === 0 ? (
+        <EmptyCard {...emptyPlace(firm, "/staff/site/requests")} />
+      ) : (
+        <>
 
       <Segmented
         label="Show"
@@ -108,6 +102,8 @@ export function MyRequests() {
           </ul>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }

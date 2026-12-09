@@ -14,7 +14,7 @@ import type { PoView, RequestView } from "@/lib/firm";
 import type { ProjectId } from "@/lib/firm-data";
 import { inr } from "@/lib/format";
 import type { WorkOrderView } from "@/lib/portal";
-import { milestoneTag } from "./record-kit";
+import { stageTag } from "./record-kit";
 
 // What the site has asked for on this project and how procurement answered: the material
 // requests with their status and how long each has waited, the POs sent to vendors, and the
@@ -56,7 +56,7 @@ export function ProjectMaterials({ projectId }: { projectId: ProjectId }) {
       <StatRow cols={4} label="Materials at a glance">
         <StatCard label="Requests" value={requests.length} icon="box" />
         <StatCard
-          label="With procurement"
+          label="Waiting on a PO"
           value={open.length}
           sub={open.some((r) => r.late) ? <span className="late-text">{open.filter((r) => r.late).length} late</span> : undefined}
           icon="clock"
@@ -75,7 +75,7 @@ export function ProjectMaterials({ projectId }: { projectId: ProjectId }) {
           chip={(r) => (r.queued ? <StatusChip tone="locked">Not sent</StatusChip> : requestChip(r))}
           columns={[
             { label: "Request", cell: requestName },
-            { label: "Milestone", width: "w-24", cell: (r) => <span className="figure font-normal">{milestoneTag(r.n)}</span> },
+            { label: "Stage", width: "w-24", cell: (r) => <span className="font-normal">{stageTag(r.n)}</span> },
             { label: "Needed by", width: "w-28", cell: (r) => <span className="font-normal">{dayWords(r.neededBy)}</span> },
             {
               label: "Waiting",

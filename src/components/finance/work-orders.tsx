@@ -27,12 +27,18 @@ export function WorkOrders({
   person,
   taskId,
   title = "Work orders",
+  only,
+  quiet = false,
 }: {
   scope: ProjectId | "all";
   person: PersonId;
   /** Only the orders for one site task, on a request's page. */
   taskId?: string;
   title?: string;
+  /** Only the orders that pass this test (Today: the crews still to book on the person's own projects). */
+  only?: (w: WorkOrderView) => boolean;
+  /** No count beside the title: on Today only "Waiting on you" is counted. */
+  quiet?: boolean;
 }) {
   const firm = useFirm();
   const [booking, setBooking] = useState<string | null>(null);
@@ -43,6 +49,7 @@ export function WorkOrders({
   };
   const orders = inScope(firm.workOrders, scope)
     .filter((w) => !taskId || w.taskId === taskId)
+    .filter((w) => !only || only(w))
     .sort((a, b) => rank(a) - rank(b) || a.startOn.localeCompare(b.startOn));
   const waiting = orders.filter((w) => w.status === "requested").length;
   const chosen = orders.find((w) => w.id === booking && w.status === "requested");
@@ -51,7 +58,7 @@ export function WorkOrders({
   return (
     <Panel
       title={title}
-      aside={waiting > 0 ? <StatusChip tone="waiting">{`${waiting} to book`}</StatusChip> : <Count n={orders.length} />}
+      aside={quiet ? undefined : waiting > 0 ? <StatusChip tone="waiting">{`${waiting} to book`}</StatusChip> : <Count n={orders.length} />}
       strong
     >
       <GlassTable<WorkOrderView>

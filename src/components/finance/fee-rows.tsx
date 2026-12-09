@@ -15,6 +15,7 @@ import { useDemo, useFirm } from "@/lib/demo-store";
 import type { ClientRequestView } from "@/lib/fees";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { formatShortDate, inr } from "@/lib/format";
+import { PRICE_WORDS } from "@/lib/words";
 import { ProjectLink } from "./rows";
 
 // Architect fees the client has approved: finance raises the invoice, then records the money
@@ -103,7 +104,10 @@ export function FeeRows({ rows, finance, person }: { rows: ClientRequestView[]; 
                 {r.title} · {fee.hours} h
               </span>
             </span>
-            <span className="figure min-w-24 text-right text-15 text-ink">{inr(fee.total)}</span>
+            <span className="grid min-w-24 justify-items-end text-right">
+              <span className="figure text-15 text-ink">{inr(fee.total)}</span>
+              <span className="text-13 text-ink-soft">{PRICE_WORDS.withGst}</span>
+            </span>
             <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 max-sm:col-span-2">
               {r.status === "to-bill" ? (
                 <StatusChip tone="waiting">To bill</StatusChip>

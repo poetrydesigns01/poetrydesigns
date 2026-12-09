@@ -8,6 +8,7 @@ import { useEffect, type ReactNode } from "react";
 import { Brand } from "@/components/brand";
 import { accountForId } from "@/lib/demo-accounts";
 import { useDemo, useStoreReady } from "@/lib/demo-store";
+import { homeHref } from "@/lib/staff-routes";
 import { ArrivalVeil } from "./arrival-veil";
 
 // The client's and staff screens open only after signing in on the first screen. The
@@ -21,7 +22,8 @@ import { ArrivalVeil } from "./arrival-veil";
 // gate stays open across navigations, so nothing remounts.
 
 // Each area opens only for its own people: the homeowner's screens for the client, the staff
-// screens for the team. Anyone else is sent to their own home.
+// screens for the team. Anyone else is sent to their own home: the staff to their Projects page
+// (lib/staff-routes.ts), the client to her house.
 export function SessionGate({ area, children }: { area: "client" | "staff"; children: ReactNode }) {
   const onClient = useStoreReady();
   const { session } = useDemo();
@@ -32,7 +34,7 @@ export function SessionGate({ area, children }: { area: "client" | "staff"; chil
   useEffect(() => {
     if (!onClient) return;
     if (session === null) router.replace("/");
-    else if (!belongs) router.replace(accountForId(session.id)?.home ?? "/");
+    else if (!belongs) router.replace(accountForId(session.id)?.home ?? homeHref(session.role));
   }, [onClient, session, belongs, router]);
 
   return (

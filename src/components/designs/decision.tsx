@@ -17,7 +17,7 @@ import { proofStamp, type ItemView } from "./items";
 // Focus follows the step: into the confirm or the comment box when it opens, back to the
 // button that opened it on Cancel, and onto the proof once decided.
 
-export type DecisionMode = "idle" | "approve" | "modify";
+type DecisionMode = "idle" | "approve" | "modify";
 
 /** `onDecided` runs once she approves or sends a change here (the designs table keeps the group open). */
 export function useDecision(item: ItemView, onDecided?: () => void) {
@@ -84,7 +84,7 @@ export function useDecision(item: ItemView, onDecided?: () => void) {
   };
 }
 
-export type Decision = ReturnType<typeof useDecision>;
+type Decision = ReturnType<typeof useDecision>;
 
 /** The step after Approve or Modify: one confirm, or the comment box. */
 export function DecisionStep({ item, decision, dark = false }: { item: ItemView; decision: Decision; dark?: boolean }) {

@@ -12,8 +12,8 @@ import { StatusChip } from "@/components/register/status-chip";
 import { useDemo, useFirm, useProjection } from "@/lib/demo-store";
 
 // Changes: what the architect recommends beyond the agreement, as a table. Each row has its
-// cost, the days it adds in bold brick, its status and the two answers. The hero above holds
-// the running contract value, which follows a previewed change. Below, the changes she asked
+// cost (with GST first, before GST under it), the days it adds in bold brick, its status and
+// the two answers. The hero above holds the total with GST, which follows a previewed change. Below, the changes she asked
 // for herself (she asks inside a stage on the timeline; "Ask for a change" goes there): each
 // goes to the Project Head, and its cost comes back for her yes.
 
@@ -49,7 +49,7 @@ export default function ChangesPage() {
           className={`lettering hidden px-3 pb-1 pt-2 text-ink-soft lg:grid ${CHANGE_GRID}`}
         >
           <span>Item</span>
-          <span>Cost</span>
+          <span>Cost with GST</span>
           <span>Extra time</span>
           <span>Status</span>
           <span className="text-right">Decision</span>

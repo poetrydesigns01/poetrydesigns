@@ -28,7 +28,7 @@ export function focusReturn(control: HTMLElement | null, rowId?: string | null):
       }
       const item = row ? page.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(row)}"]`) : null;
       if (item) {
-        const action = item.querySelector<HTMLElement>(".reg-action a[href], .reg-action button, .reg-link");
+        const action = item.querySelector<HTMLElement>(".reg-action a[href], .reg-action button");
         focusQuietly(action ?? item);
         return;
       }

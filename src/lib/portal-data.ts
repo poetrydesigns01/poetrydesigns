@@ -201,30 +201,8 @@ export const seedDesignItems: DesignItemSeed[] = [
   item("iyer", "m8-tile-schedule", [], "ananya"),
   item("iyer", "m9-switches", [], "ananya"),
   item("iyer", "m9-gates", [], "ananya"),
-  // D'Souza Villa, milestone 2: the grill on its second version, with the client.
-  item(
-    "dsouza",
-    "m2-grill",
-    [
-      {
-        version: 1,
-        uploadedAt: "2026-10-26T15:00",
-        viewedAt: "2026-10-26T21:00",
-        status: "modify",
-        decidedAt: "2026-10-28T20:00",
-        comment: "Fewer bars on the study window.",
-      },
-      { version: 2, uploadedAt: "2026-11-02T16:00", status: "waiting" },
-    ],
-    "ananya",
-  ),
-  // Nair Farmhouse, milestone 8: the tile schedule with the client.
-  item(
-    "nair",
-    "m8-tile-schedule",
-    [{ version: 1, uploadedAt: "2026-11-05T15:00", viewedAt: "2026-11-05T20:20", status: "waiting" }],
-    "karan",
-  ),
+  // Bhat Residence, milestone 4: the door frames, with the client.
+  item("bhat", "m4-door-frames", [{ version: 1, uploadedAt: "2026-11-02T16:00", status: "waiting" }], "karan"),
 ];
 
 // ---- Chat read receipts ----
@@ -234,7 +212,6 @@ export const seedThreadReads: { projectId: ProjectId; by: PersonId; at: string }
   { projectId: "iyer", by: "rohan", at: "2026-10-31T10:12" },
   { projectId: "iyer", by: "vikram", at: "2026-11-07T19:50" },
   { projectId: "iyer", by: "meera", at: "2026-11-09T21:40" },
-  { projectId: "nair", by: "suresh", at: "2026-11-10T11:05" },
 ];
 
 // ---- Site tasks: drawings, work orders, materials ----
@@ -245,7 +222,7 @@ export const seedThreadReads: { projectId: ProjectId; by: PersonId; at: string }
 export type WorkOrderStatus = "requested" | "booked" | "on-site" | "done";
 
 /** Labour or a service a site task needs: "Masonry crew, 24 days". */
-export type WorkOrderSeed = {
+type WorkOrderSeed = {
   id: string;
   projectId: ProjectId;
   /** The site task: `${projectId}-${templateTaskId}`. */
@@ -260,29 +237,24 @@ export type WorkOrderSeed = {
 };
 
 export const seedWorkOrders: WorkOrderSeed[] = [
-  { id: "WO-2026-031", projectId: "nair", taskId: "nair-m8-plastering", trade: "Plastering crew", crew: "Basavaraj and team", days: 40, startOn: "2026-09-28", status: "on-site", requestedAt: "2026-09-20T09:00", by: "suresh" },
-  { id: "WO-2026-032", projectId: "nair", taskId: "nair-m8-plastering", trade: "Scaffolding hire", crew: "Sri Ganesh Scaffolds", days: 30, startOn: "2026-10-12", status: "on-site", requestedAt: "2026-10-05T10:30", by: "suresh" },
-  { id: "WO-2026-033", projectId: "nair", taskId: "nair-m9-flooring", trade: "Tiling crew", days: 14, startOn: "2026-11-30", status: "requested", requestedAt: "2026-11-09T09:20", by: "suresh" },
-  { id: "WO-2026-034", projectId: "nair", taskId: "nair-m9-doors", trade: "Carpenter", days: 6, startOn: "2026-12-14", status: "requested", requestedAt: "2026-11-10T08:40", by: "manjunath" },
   { id: "WO-2026-040", projectId: "iyer", taskId: "iyer-m4-ff-blocks", trade: "Masonry crew", crew: "Mallesh and team", days: 24, startOn: "2026-10-26", status: "on-site", requestedAt: "2026-10-16T09:00", by: "suresh" },
   { id: "WO-2026-041", projectId: "iyer", taskId: "iyer-m4-ff-blocks", trade: "Curing helper", crew: "Ramesh", days: 21, startOn: "2026-10-23", status: "on-site", requestedAt: "2026-10-21T09:00", by: "suresh" },
   { id: "WO-2026-042", projectId: "iyer", taskId: "iyer-m4-door-frames", trade: "Carpenter", days: 3, startOn: "2026-11-19", status: "requested", requestedAt: "2026-11-09T08:30", by: "suresh" },
   { id: "WO-2026-043", projectId: "iyer", taskId: "iyer-m5-ff-slab", trade: "Shuttering crew", crew: "Mallesh and team", days: 6, startOn: "2026-11-23", status: "booked", requestedAt: "2026-11-04T09:30", by: "suresh" },
   { id: "WO-2026-044", projectId: "iyer", taskId: "iyer-m5-ff-slab", trade: "Bar bending crew", days: 5, startOn: "2026-11-26", status: "requested", requestedAt: "2026-11-10T08:10", by: "manjunath" },
   { id: "WO-2026-045", projectId: "iyer", taskId: "iyer-m5-ff-slab", trade: "Pour crew and pump", days: 1, startOn: "2026-12-03", status: "requested", requestedAt: "2026-11-10T08:35", by: "manjunath" },
-  { id: "WO-2026-046", projectId: "dsouza", taskId: "dsouza-m2-gf-blocks", trade: "Masonry crew", crew: "Hanumanthu and team", days: 24, startOn: "2026-11-02", status: "on-site", requestedAt: "2026-10-26T09:00", by: "ravi" },
-  { id: "WO-2026-047", projectId: "bhat", taskId: "bhat-m5-ff-slab", trade: "Shuttering crew", crew: "Mallesh and team", days: 6, startOn: "2026-11-02", status: "done", requestedAt: "2026-10-27T09:00", by: "ravi" },
-  { id: "WO-2026-048", projectId: "bhat", taskId: "bhat-m5-ff-slab", trade: "Pour crew and pump", days: 1, startOn: "2026-11-16", status: "booked", requestedAt: "2026-11-06T09:00", by: "ravi" },
+  { id: "WO-2026-047", projectId: "bhat", taskId: "bhat-m4-ff-blocks", trade: "Masonry crew", crew: "Shivappa and team", days: 24, startOn: "2026-10-12", status: "on-site", requestedAt: "2026-10-05T09:00", by: "ravi" },
+  { id: "WO-2026-048", projectId: "bhat", taskId: "bhat-m5-ff-slab", trade: "Shuttering crew", days: 6, startOn: "2026-11-23", status: "booked", requestedAt: "2026-11-06T09:00", by: "ravi" },
 ];
 
 /** A material a task will need that has not been requested yet. `material` is a catalogue id. */
-export type PlannedMaterial = { material: string; sub: string; qty: number; unit: string; neededBy: string };
+type PlannedMaterial = { material: string; sub: string; qty: number; unit: string; neededBy: string };
 
 /**
  * What a plan task needs on site, laid over the workflow. The task's name, dates, owner and
  * progress come from the plan; `id` is the plan task id, `${projectId}-${templateId}`.
  */
-export type SiteTaskSeed = {
+type SiteTaskSeed = {
   id: string;
   projectId: ProjectId;
   /** The workflow template task: "m4-ff-blocks". */
@@ -292,7 +264,7 @@ export type SiteTaskSeed = {
   /** Optional named steps; `stepsDone` of them are done. */
   steps?: string[];
   stepsDone?: number;
-  /** Material requests raised for this task: "MR-2026-0136", or one line, "MR-2026-0140#0140-2". */
+  /** Material requests raised for this task: "MR-2026-0136", or one line, "MR-2026-0136#0136-2". */
   requests: string[];
   /** Materials still to request. */
   materials: PlannedMaterial[];
@@ -330,34 +302,19 @@ export const seedSiteTasks: SiteTaskSeed[] = [
     ],
     workOrders: ["WO-2026-043", "WO-2026-044", "WO-2026-045"],
   }),
-  // Nair Farmhouse: milestone 8 under way, milestone 9 next.
-  siteTask("nair", "m8-plastering", {
-    area: "Internal and external",
-    requests: ["MR-2026-0124"],
-    materials: [{ material: "cement", sub: "PPC", qty: 180, unit: "bags", neededBy: "2026-11-18" }],
-    workOrders: ["WO-2026-031", "WO-2026-032"],
-  }),
-  siteTask("nair", "m8-tile-schedule", { requests: [], materials: [], workOrders: [] }),
-  siteTask("nair", "m9-flooring", {
-    area: "All floors and the pool deck",
-    requests: ["MR-2026-0140"],
-    materials: [{ material: "tiles", sub: "Vitrified 600 × 600 mm", qty: 240, unit: "sq ft", neededBy: "2026-12-02" }],
-    workOrders: ["WO-2026-033"],
-  }),
-  siteTask("nair", "m9-doors", { requests: [], materials: [], workOrders: ["WO-2026-034"] }),
-  // D'Souza Villa: milestone 2 under way.
-  siteTask("dsouza", "m2-gf-blocks", {
-    area: "Ground floor",
-    requests: ["MR-2026-0133", "MR-2026-0139"],
-    materials: [],
-    workOrders: ["WO-2026-046"],
-  }),
-  // Bhat Residence: milestone 5 under way.
-  siteTask("bhat", "m5-ff-slab", {
-    area: "First floor roof",
+  // Bhat Residence: stage 4 still open and late; stage 5 waits on it.
+  siteTask("bhat", "m4-ff-blocks", {
+    area: "First floor",
     requests: ["MR-2026-0141"],
     materials: [],
-    workOrders: ["WO-2026-047", "WO-2026-048"],
+    workOrders: ["WO-2026-047"],
+  }),
+  siteTask("bhat", "m4-door-frames", { area: "All floors", requests: [], materials: [], workOrders: [] }),
+  siteTask("bhat", "m5-ff-slab", {
+    area: "First floor roof",
+    requests: [],
+    materials: [],
+    workOrders: ["WO-2026-048"],
   }),
 ];
 

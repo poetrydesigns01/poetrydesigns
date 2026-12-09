@@ -4,6 +4,7 @@
 import { NPS_DESIGN, NPS_HANDOVER, seedDeskEvents, seedProspects, type DeskEventKind } from "./bd-data";
 import type { FirmEvent, LogEntry, PersonId, ProjectId } from "./firm-data";
 import { hours, inr } from "./format";
+import { delegationWords } from "./hierarchy";
 import { stageWords } from "./stage-requests";
 
 // The record log's line for the BD and architect refinement events (bd-data.ts). Kept apart
@@ -16,6 +17,7 @@ const DESK_KINDS = new Set<string>([
   "prospect.dropped",
   "prospect.reopened",
   "prospect.reassigned",
+  "prospect.contacted",
   "prospect.converted",
   "client-request.raised",
   "client-request.approved",
@@ -31,10 +33,11 @@ const DESK_KINDS = new Set<string>([
   "project.architect-invited",
   "project.architect-assigned",
   "project.architect-removed",
+  "project.delegated",
   "project.thumbnail-set",
 ] satisfies DeskEventKind[]);
 
-export function isDeskEvent(event: FirmEvent): event is Extract<FirmEvent, { kind: DeskEventKind }> {
+function isDeskEvent(event: FirmEvent): event is Extract<FirmEvent, { kind: DeskEventKind }> {
   return DESK_KINDS.has(event.kind);
 }
 
@@ -72,13 +75,18 @@ export function deskLogWords(
       return { action: `Reopened ${prospectName(event.prospectId)}.`, reason: event.note || undefined };
     case "prospect.reassigned":
       return { action: `Gave ${prospectName(event.prospectId)} to ${name(event.to)} from ${name(event.from)}.`, reason: event.reason };
+    case "prospect.contacted":
+      return {
+        action: `${event.how === "message" ? "Messaged" : event.how === "visit" ? "Met" : "Called"} ${prospectName(event.prospectId)}.`,
+        detail: event.note || undefined,
+      };
     case "prospect.converted":
       return {
         action: `Signed up ${prospectName(event.prospectId)}, ${inr(event.signUp.amount)} received.`,
         detail: event.signUp.reference || undefined,
       };
     case "client-request.raised": {
-      // The stage it was raised inside, when it names one: "in Milestone 5".
+      // The stage it was raised inside, when it names one: "in Stage 5".
       const where = event.request.stage ? ` in ${stageWords(event.request.stage).name}` : "";
       return {
         projectId: event.request.projectId,
@@ -118,9 +126,9 @@ export function deskLogWords(
     case "nps.answered":
       return {
         projectId: event.projectId,
-        // "Milestone 4" as the home card says it: in a client record line "milestone N" reads as an instalment.
+        // "Stage 4" as the home card says it.
         action: `Scored ${event.score} out of 10 after ${
-          event.milestone === NPS_DESIGN ? "the design" : event.milestone === NPS_HANDOVER ? "handover" : `Milestone ${event.milestone}`
+          event.milestone === NPS_DESIGN ? "the design" : event.milestone === NPS_HANDOVER ? "handover" : `stage ${event.milestone}`
         }.`,
         detail: event.comment || undefined,
       };
@@ -136,6 +144,8 @@ export function deskLogWords(
       };
     case "project.architect-removed":
       return { projectId: event.projectId, action: `Took ${name(event.personId)} off ${projectName(event.projectId)}.`, reason: event.reason || undefined };
+    case "project.delegated":
+      return { projectId: event.projectId, action: delegationWords(event, projectName(event.projectId), name) };
     case "project.thumbnail-set":
       return { projectId: event.projectId, action: event.dataUrl ? `Set the picture of ${projectName(event.projectId)}.` : `Took the picture off ${projectName(event.projectId)}.` };
   }

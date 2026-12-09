@@ -44,13 +44,8 @@ export function useOnce(key: string): [play: boolean, done: () => void] {
   return [play, done];
 }
 
-/** A click that came from the keyboard (Enter or Space) and not from a pointer. */
-export function isKeyboardClick(event: { detail: number }): boolean {
-  return event.detail === 0;
-}
-
 /** A short buzz where the device can. Never the only confirmation of anything. */
-export function vibrate(ms: number): void {
+function vibrate(ms: number): void {
   if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function" || reducedNow()) return;
   // Browsers block a buzz, and log it, until the page has been touched once.
   if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
@@ -61,25 +56,9 @@ export function vibrate(ms: number): void {
   }
 }
 
-/**
- * Lets an element travel from where it was to where it is now. Measure `first` in the
- * click handler, before the change, and call this once the element is in its new place.
- */
-export function moveFrom(el: HTMLElement, first: DOMRect, ms = 180): void {
-  if (reducedNow() || typeof el.animate !== "function") return;
-  const last = el.getBoundingClientRect();
-  const dx = first.left - last.left;
-  const dy = first.top - last.top;
-  if (dx === 0 && dy === 0) return;
-  el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
-    duration: ms,
-    easing: "cubic-bezier(0.2, 0.7, 0.2, 1)",
-  });
-}
+type HoldPhase = "idle" | "holding" | "rewinding";
 
-export type HoldPhase = "idle" | "holding" | "rewinding";
-
-export type HoldOptions = {
+type HoldOptions = {
   /** How long the hold takes once it has started, in ms. Default 900. */
   duration?: number;
   /** A release before this many ms is a tap. Default 200. */
@@ -96,7 +75,7 @@ export type HoldOptions = {
   onComplete: () => void;
 };
 
-export type HoldBind = {
+type HoldBind = {
   onPointerDown: (event: PointerEvent<HTMLElement>) => void;
   onPointerUp: (event: PointerEvent<HTMLElement>) => void;
   onPointerLeave: (event: PointerEvent<HTMLElement>) => void;

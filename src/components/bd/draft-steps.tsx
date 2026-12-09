@@ -31,6 +31,7 @@ import { formatDate, formatStampShort, inr } from "@/lib/format";
 import type { DraftSpecChange } from "@/lib/pricing-data";
 import { specSheetView } from "@/lib/pricing";
 import { findLine, SPEC_FOR_CATEGORY, type SpecId, type SpecSheet } from "@/lib/spec-sheets";
+import { instalmentName } from "@/lib/words";
 import { customerInitials, layoutCode, plotNumber, projectCode } from "@/lib/workflow-plan";
 import { StatusChip } from "@/components/register/status-chip";
 import { budgetWords, coordinateWords, draftName, parseMaps } from "./bd-words";
@@ -489,15 +490,17 @@ export function StepClient({ draft, locked, onSaved, primary }: StepProps) {
         </div>
         {underWay && (
           <div className="glass-inner grid gap-5 p-3 sm:grid-cols-3">
-            <Field label="Paid up to milestone">
+            <Field label="Paid up to">
               <select className={field} value={paidUpTo} onChange={(e) => setPaidUpTo(Number(e.target.value))}>
                 <option value={-1}>Nothing paid yet</option>
-                <option value={0}>Sign-up</option>
-                {milestones.map((m) => (
-                  <option key={m.n} value={m.n}>
-                    {m.n}. {m.name}
-                  </option>
-                ))}
+                <option value={0}>{instalmentName(0)}</option>
+                {milestones
+                  .filter((m) => m.n > 0)
+                  .map((m) => (
+                    <option key={m.n} value={m.n}>
+                      {instalmentName(m.n)}
+                    </option>
+                  ))}
               </select>
             </Field>
             <Field label="Hours used, before">
@@ -723,7 +726,16 @@ export function StepEstimate({ draft, locked, onSaved, primary, focus }: StepPro
         </Field>
         <Field
           label="Built-up area"
-          hint={draft.fromProspect ? `${draft.fromProspect.bedrooms} BHK · ${budgetWords(draft.fromProspect.budget)}` : undefined}
+          hint={
+            draft.fromProspect
+              ? [
+                  draft.fromProspect.bedrooms > 0 ? `${draft.fromProspect.bedrooms} BHK` : "",
+                  draft.fromProspect.budget > 0 ? budgetWords(draft.fromProspect.budget) : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || undefined
+              : undefined
+          }
         >
           <NumberInput value={area} onChange={setArea} unit="sq ft" step={50} wide />
         </Field>

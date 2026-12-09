@@ -32,8 +32,6 @@ export type DemoState = {
   trying: string[];
   /** Append-only; never edited or removed. */
   events: FirmEvent[];
-  /** Who each staff role is viewed as. `bd` is missing from a tab saved before Kavya signed in: read it with bdViewerOf. */
-  viewers: { architect: "vikram" | "ananya"; site: "suresh" | "manjunath"; finance: "prakash" | "divya"; bd?: "rohan" | "kavya" };
   lastRole: StaffRole;
   scope: Partial<Record<StaffRole, ProjectId | "all">>;
   clientProject: "iyer" | "iyer-cottage";
@@ -41,10 +39,7 @@ export type DemoState = {
   taught: { legend: boolean; hold: boolean };
   /** The "no signal" demo toggle on the site engineer's phone. */
   offline: boolean;
-  /**
-   * Who signed in on the first screen, with a demo account. It decides only whether the
-   * portal opens: "See it as" and the person switch change who is viewed, not this.
-   */
+  /** Who signed in on the first screen. Every screen is seen as this person (lib/demo-store.tsx, staffViewerOf). */
   session: DemoSession | null;
 };
 
@@ -57,7 +52,6 @@ const initialState: DemoState = {
   creditsRequested: false,
   trying: [],
   events: [],
-  viewers: { architect: "vikram", site: "suresh", finance: "prakash", bd: "rohan" },
   lastRole: "admin",
   scope: {},
   clientProject: "iyer",
@@ -68,11 +62,6 @@ const initialState: DemoState = {
 };
 
 export const DEMO_STORAGE_KEY = "poetry-demo-state";
-
-/** Who business development is viewed as: Rohan (the Business Head) unless Kavya signed in or was chosen. */
-export function bdViewerOf(viewers: DemoState["viewers"]): "rohan" | "kavya" {
-  return viewers.bd ?? "rohan";
-}
 
 /** The milestone waiting for her approval when the demo starts; its approval is also `paymentApproved`. */
 const SEED_DUE = milestones.find((m) => m.status === "awaiting-approval")?.id ?? -1;
@@ -240,33 +229,6 @@ export function useDemo() {
             ),
       );
     },
-    /**
-     * Older screens call this with no number; five hours is the usual ask. It is a client
-     * request now (fees.ts): it goes to the Project Head, whose approval works out the fee.
-     */
-    requestCredits: (hours?: unknown) => {
-      const now = read();
-      // Only the client raises requests: a staff login's tab records nothing.
-      if (now.session && now.session.role !== "client") return;
-      const asked = typeof hours === "number" && hours > 0 ? hours : 5;
-      write(
-        append(
-          { ...now, creditsRequested: true },
-          {
-            kind: "client-request.raised",
-            request: {
-              id: `req-iyer-e${now.events.length + 1}`,
-              projectId: "iyer",
-              type: "hours",
-              hours: asked,
-              title: `${asked} more advisory hours`,
-            },
-            by: "meera",
-          },
-          stampNow(),
-        ),
-      );
-    },
     /** Puts a pending change on the house to see what it would do, or takes it off again. */
     setTrying: (id: string, on: boolean) => {
       const rest = read().trying.filter((tried) => tried !== id);
@@ -332,18 +294,13 @@ export function useDemo() {
     record: (event: NewEvent) => write(applyEvent(read(), event, stampNow())),
 
     // ---- Signing in ----
-    /** Opens the portal as an account: one write sets the session, who is viewed and the staff role. */
+    /** Opens the portal as an account: one write sets the session and the staff role. */
     signIn: (account: DemoAccount) => {
       const now = read();
-      const { role, person } = account;
-      const viewers =
-        role === "architect" || role === "site" || role === "finance" || role === "bd"
-          ? ({ ...now.viewers, [role]: person } as DemoState["viewers"])
-          : now.viewers;
+      const { role } = account;
       write({
         ...now,
         session: { id: account.id, role, name: account.name },
-        viewers,
         lastRole: role === "client" ? now.lastRole : role,
       });
     },
@@ -353,8 +310,6 @@ export function useDemo() {
     },
 
     // ---- UI state ----
-    setViewer: <R extends keyof DemoState["viewers"]>(role: R, person: NonNullable<DemoState["viewers"][R]>) =>
-      write({ ...read(), viewers: { ...read().viewers, [role]: person } }),
     setLastRole: (role: StaffRole) => {
       if (read().lastRole !== role) write({ ...read(), lastRole: role });
     },
@@ -386,7 +341,7 @@ export function getDemoSnapshot(): DemoState {
   return typeof window === "undefined" ? initialState : read();
 }
 
-/** Clears everything done in this tab (events, viewers, scope, lessons, the no-signal toggle and the session). */
+/** Clears everything done in this tab (events, scope, lessons, the no-signal toggle and the session). */
 export function resetDemo(): void {
   try {
     window.sessionStorage.removeItem(storageKey);

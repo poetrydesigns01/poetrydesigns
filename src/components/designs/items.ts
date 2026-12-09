@@ -13,9 +13,9 @@ import type { ProjectedDesign } from "@/lib/projection";
 // stages comes from firm.designStages; a sheet that lives outside the stages (the kitchen
 // specification) is read from the older projection so its links keep working.
 
-export const PROJECT = "iyer" as const;
+const PROJECT = "iyer" as const;
 
-export type DrawingKind = "plan" | "elevation" | "boq" | "spec";
+type DrawingKind = "plan" | "elevation" | "boq" | "spec";
 
 export type ItemView = Omit<DesignItemView, "stage" | "preparedBy" | "projectId"> & {
   kind: DrawingKind;

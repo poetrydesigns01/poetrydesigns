@@ -20,12 +20,15 @@ import { useDemo, useFirm, useViewer } from "@/lib/demo-store";
 import type { PoView, RequestView } from "@/lib/firm";
 import type { PersonId, Vendor } from "@/lib/firm-data";
 import { datePart, daysBetween, formatShortDate, formatStampShort, inr } from "@/lib/format";
-import { MarkSeen, SeeAsLine } from "./mark-seen";
+import { postHolder } from "@/lib/posts";
+import { MarkSeen } from "./mark-seen";
 import { WaitingChip, requestChip } from "./request-words";
 import { numberFrom, perUnit, procuresFor, rateWords } from "./shared";
 import { WorkOrders } from "./work-orders";
 
-// One material request, for procurement. At the left what the site asked for and how much
+// One material request, for procurement and for accounts (who read it; procurement acts on
+// it). At the left what the site asked for, tagged with the project code, the stage and the
+// engineer who raised it, and how much
 // is ordered; at the right the Zoho PO: the file, its number, the vendor (with the last
 // rate for this material), quantity, rate and GST per line, and the totals. A PO that
 // covers part of a line leaves the rest to order, and another PO can be linked for it.
@@ -94,8 +97,10 @@ function LinkPo({ request, person }: { request: RequestView; person: PersonId })
     if (pause.pending !== null) return;
     const next: typeof errors = {};
     if (files.length === 0) next.files = "Choose the PO file.";
-    if (!/^PO-\d{4}-\d{4}$/.test(number)) next.poNo = "As in Zoho Books, like PO-2026-0422.";
-    else if (firm.pos.some((po) => po.no === number)) next.poNo = `${number} is already linked.`;
+    // Any number series Zoho Books is set to: only that it is written, short and not used before.
+    if (!number.trim()) next.poNo = "Write the PO number from Zoho Books.";
+    else if (number.trim().length > 30) next.poNo = "Up to 30 characters.";
+    else if (firm.pos.some((po) => po.no === number.trim())) next.poNo = `${number.trim()} is already linked.`;
     if (!vendor) next.vendor = "Choose the vendor.";
     const ordering = priced.filter((p) => p.v.qtyText.trim() !== "" && p.v.qtyText.trim() !== "0");
     if (ordering.length === 0) next.lines = "Write a quantity on at least one line.";
@@ -111,7 +116,7 @@ function LinkPo({ request, person }: { request: RequestView; person: PersonId })
 
     const { record } = demo;
     const po = {
-      no: number,
+      no: number.trim(),
       requestNo: request.no,
       projectId: request.projectId,
       n: request.n,
@@ -121,7 +126,7 @@ function LinkPo({ request, person }: { request: RequestView; person: PersonId })
       file: `${files[0]} (sample)`,
     };
     pause.start({
-      what: `${number} linked to ${request.no}`,
+      what: `${number.trim()} linked to ${request.no}`,
       origin: submitRef.current,
       commit: () => {
         record({ kind: "po.linked", po: { ...po, at: stampNow() }, by: person });
@@ -322,9 +327,11 @@ export function RequestDetail({ no }: { no: string }) {
   const project = firm.project(request.projectId);
   const raiser = firm.person(request.by);
   const canBuy = procuresFor(me.id, project);
-  // Who to hand over to: someone in this site's procurement the demo can show, else the first.
-  const team = project?.team.procurement ?? ["prakash"];
-  const buyer = firm.person(team.find((id) => id === "prakash" || id === "divya") ?? team[0]);
+  // Who buys for this site: the procurement lead when on its team, else the first of the team,
+  // else the procurement lead.
+  const team = project?.team.procurement ?? [];
+  const lead = postHolder(firm, "procurementLead")?.personId;
+  const buyer = firm.person((lead && team.includes(lead) ? lead : team[0]) ?? lead ?? "");
   const left = daysBetween(TODAY, request.neededBy);
   const open = request.status !== "Delivered";
 
@@ -342,7 +349,7 @@ export function RequestDetail({ no }: { no: string }) {
       <StaffBoard
         place="Requests"
         headline={request.no}
-        state={`${request.projectName} · Milestone ${request.n}`}
+        state={[request.projectName, request.projectCode, request.stageName].filter(Boolean).join(" · ")}
         chip={false}
         back={back}
       />
@@ -359,7 +366,20 @@ export function RequestDetail({ no }: { no: string }) {
                   {request.projectName}
                 </Link>
               </FactRow>
-              <FactRow label="Milestone">{request.n}</FactRow>
+              {request.projectCode && (
+                <FactRow label="Code">
+                  <span className="figure">{request.projectCode}</span>
+                </FactRow>
+              )}
+              <FactRow label="Stage">
+                <span className="inline-flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+                  <span>
+                    {request.n > 0 ? `${request.stageName} · ` : ""}
+                    {request.stageWork || "Before construction"}
+                  </span>
+                  {request.fromStage && <span className="glass-chip">Stage list</span>}
+                </span>
+              </FactRow>
               <FactRow label="Raised">{formatStampShort(request.sentAt || request.at)}</FactRow>
               <FactRow label="Needed by">
                 {formatShortDate(request.neededBy)}
@@ -373,7 +393,10 @@ export function RequestDetail({ no }: { no: string }) {
               <FactRow label="Waiting">{open ? <WaitingChip r={request} /> : "–"}</FactRow>
               <FactRow label="Raised by">
                 <span className="inline-flex flex-wrap items-center justify-end gap-x-3">
-                  <span>{raiser?.name ?? request.by}</span>
+                  <span>
+                    {request.raisedByName}
+                    {raiser?.title && <span className="text-13 text-ink-soft"> · {raiser.title}</span>}
+                  </span>
                   {raiser?.phone && (
                     <a
                       href={`tel:${raiser.phone.replace(/\s/g, "")}`}
@@ -419,21 +442,17 @@ export function RequestDetail({ no }: { no: string }) {
         <div className="grid content-start gap-5 lg:col-span-7">
           <Panel title={heading} strong>
             {!canBuy ? (
-              buyer && me.id !== buyer.id && (buyer.id === "prakash" || buyer.id === "divya") ? (
-                <SeeAsLine words={`With ${buyer.name}.`} person={{ id: buyer.id, first: buyer.first }} />
-              ) : (
-                <p className="px-1 text-15 text-ink-soft">With {buyer?.name ?? "procurement"}.</p>
-              )
+              <p className="px-1 text-15 text-ink-soft">With {buyer?.name ?? "procurement"}.</p>
             ) : request.status === "New" ? (
               <div className="grid justify-items-start gap-3 px-1">
-                <StatusChip tone="waiting">Not seen yet</StatusChip>
+                <StatusChip tone="waiting">New</StatusChip>
                 <MarkSeen no={request.no} person={me.id} primary className="min-h-12 w-full sm:w-auto" />
               </div>
             ) : request.status === "Seen" || request.status === "PO in part" ? (
               <LinkPo key={request.no} request={request} person={me.id} />
             ) : request.status === "PO uploaded" ? (
               <div className="grid justify-items-start gap-3 px-1">
-                <StatusChip tone="done">Ordered in full</StatusChip>
+                <StatusChip tone="done">PO sent</StatusChip>
                 <MarkDelivered request={request} person={me.id} />
               </div>
             ) : (

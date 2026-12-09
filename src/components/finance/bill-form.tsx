@@ -12,11 +12,12 @@ import { useDemo, useFirm } from "@/lib/demo-store";
 import type { PoView } from "@/lib/firm";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { addDays, formatShortDate, inr } from "@/lib/format";
+import { drawingGroupName, stageName } from "@/lib/words";
 import { rupeesFrom } from "./shared";
 
-// Entering a vendor's bill: money out, against one project and one milestone, before GST
+// Entering a vendor's bill: money out, against one project and one stage, before GST
 // with the GST in its own field. Choosing the PO it answers fills in the vendor, the
-// milestone and the PO's amount, and moves that PO from committed to spent once recorded.
+// stage and the PO's amount, and moves that PO from committed to spent once recorded.
 
 type Draft = {
   projectId: ProjectId | "";
@@ -104,7 +105,7 @@ export function BillForm({
   const readBack =
     project && vendor && draft.n !== "" && Number.isFinite(amount) && amount > 0
       ? `${draft.billNo.trim() || "A bill"} from ${vendor.name} for ${project.name}, ${
-          draft.n === "0" ? "sign-up" : `stage ${draft.n}`
+          draft.n === "0" ? "before stage 1" : `stage ${draft.n}`
         }: ${inr(amount)} before GST${Number.isFinite(gst) ? `, GST ${inr(gst)}` : ""}${draft.poNo ? `, against ${draft.poNo}` : ""}.`
       : "";
 
@@ -189,7 +190,7 @@ export function BillForm({
             <option value="">Choose</option>
             {project?.milestones.map((m) => (
               <option key={m.n} value={String(m.n)}>
-                {m.n === 0 ? "Sign-up" : `Stage ${m.n}`}
+                {m.n === 0 ? drawingGroupName(1) : stageName(m.n)}
               </option>
             ))}
           </select>
