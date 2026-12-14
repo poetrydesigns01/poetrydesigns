@@ -5,7 +5,6 @@
 
 import { useId } from "react";
 import { StatusChip } from "@/components/register/status-chip";
-import { TODAY } from "@/lib/demo-data";
 import { useFirm } from "@/lib/demo-store";
 import { dayWords } from "@/lib/drawing-schedule";
 import type { Firm } from "@/lib/firm";
@@ -13,6 +12,7 @@ import type { ProjectId } from "@/lib/firm-data";
 import { daysBetween, datePart, formatShortDate } from "@/lib/format";
 import type { SiteMilestoneView, Tone } from "@/lib/portal";
 import { Icon, PanelHead, dateSpan, type IconName } from "./site-kit";
+import { today } from "@/lib/clock";
 
 // What the site screens share about a stage: its line for a board, and what the site is
 // waiting for from the design side (design items and drawings not yet in).
@@ -60,7 +60,7 @@ function awaitedFor(firm: Firm, projectId: ProjectId): AwaitedItem[] {
       const item = items.find((i) => i.id === t.templateId);
       const withClient = t.clientApproves && item?.status === "waiting";
       const need = item?.neededBy ?? t.plannedEnd;
-      const since = withClient && item?.uploadedAt ? daysBetween(datePart(item.uploadedAt), TODAY) : 0;
+      const since = withClient && item?.uploadedAt ? daysBetween(datePart(item.uploadedAt), today()) : 0;
       const chip =
         t.daysLate > 0
           ? { words: `${dayWords(t.daysLate)} late`, tone: "late" as const }

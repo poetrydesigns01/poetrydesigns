@@ -1,12 +1,13 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { GST_RATE, TODAY, withGst } from "./demo-data";
+import { GST_RATE, withGst } from "./demo-data";
 import type { Firm } from "./firm";
 import { templateOf, type CategoryId, type ProjectId, type TemplateMilestone } from "./firm-data";
 import { addDays, inr, listWords } from "./format";
 import type { RevisedAddOnInput } from "./pricing-data";
 import type { RevisedPricingView } from "./pricing";
+import { today } from "./clock";
 
 // The estimate as pure arithmetic, so a server page, a client sheet and a check can all
 // work it out. Part A is the house: built-up area at the spec's rate per sq ft (the contract
@@ -332,7 +333,7 @@ function revisedEstimateInput(
     addOns: pricing.addOns.map((a) => ({ name: a.name, amount: a.amount })),
     plotPerimeter: project.plotPerimeter,
     partB,
-    issuedOn: pricing.issuedOn ?? TODAY,
+    issuedOn: pricing.issuedOn ?? today(),
     schedule: pricing.schedule.map((row) => row.amount),
     scheduleNote: pricing.gap.note ?? undefined,
   };
@@ -350,18 +351,19 @@ export function estimateInputFor(
 ): EstimateInput | null {
   const project = firm.project(projectId);
   const revised = firm.revisedPricingFor(projectId);
-  const draft = projectId === "kulkarni" ? firm.drafts.find((d) => d.id === "kulkarni") : undefined;
+  // The onboarding draft the project opened from (Kulkarni's in the sample, or any opened here).
+  const draft = firm.draftOfProject(projectId);
   const counts = options.agreed ? revised?.state === "approved" : revised?.forClient || options.draft;
   if (project && revised && counts)
-    return revisedEstimateInput(revised, project, draft?.step2?.partB ?? SIGNED_PART_B);
-  if (projectId === "kulkarni") {
+    return revisedEstimateInput(revised, project, draft?.step2?.partB ?? (project.portalFrom ? [] : SIGNED_PART_B));
+  if (draft) {
     const s1 = draft?.step1;
     const s2 = draft?.step2;
     if (!s2) return null;
     return {
       projectId,
-      name: s1?.name ?? project?.name ?? "Kulkarni Eco Home",
-      clients: s1?.clients ?? project?.clients ?? [],
+      name: s1?.name ?? project?.name ?? draft.prefill?.step1.clients[0] ?? "New client",
+      clients: s1?.clients ?? project?.clients ?? draft.prefill?.step1.clients ?? [],
       category: s2.category,
       area: s2.area,
       rate: s2.rate,
@@ -371,7 +373,7 @@ export function estimateInputFor(
       partB: s2.partB,
       // Not signed yet: the compound wall at the rack rate as it stands.
       wall: draft && !draftSigned(draft) ? partBRack(firm).wall : undefined,
-      issuedOn: TODAY,
+      issuedOn: today(),
       // A new project starts from the template as it stands now, edits included.
       milestones: firm.templates.find((t) => t.id === s2.category)?.milestones,
     };
@@ -383,11 +385,13 @@ export function estimateInputFor(
     clients: project.clients,
     category: project.category,
     // As signed: the original value at the signed rate.
-    area: Math.round(project.originalValue / project.ratePerSqFt),
+    // A running project entered without a rate keeps its built-up area (never a division by nothing).
+    area: project.ratePerSqFt > 0 ? Math.round(project.originalValue / project.ratePerSqFt) : project.builtUpArea,
     rate: project.ratePerSqFt,
     addOns: [],
     plotPerimeter: project.plotPerimeter,
-    partB: SIGNED_PART_B,
-    issuedOn: (project.signedOn ?? project.onboardedOn ?? TODAY).slice(0, 10),
+    // A running project brought in here entered no Part B: nothing around the house is billed.
+    partB: project.portalFrom ? [] : SIGNED_PART_B,
+    issuedOn: (project.signedOn ?? project.onboardedOn ?? today()).slice(0, 10),
   };
 }

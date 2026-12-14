@@ -191,6 +191,11 @@
 }
 
 /* Always holds a line, so a message never pushes the form about. */
+.lg-forgot {
+  margin-top: 6px;
+  text-align: center;
+}
+
 .lg-status {
   min-height: 1.3em;
   margin: 0;

@@ -2,12 +2,6 @@
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
 import {
-  changes,
-  credits as iyerCredits,
-  designs,
-  milestones,
-  project,
-  TODAY,
   withGst,
   type Change,
   type ChangeStatus,
@@ -17,16 +11,9 @@ import {
   type Milestone,
 } from "./demo-data";
 import {
+  postHolderId,
   LOW_HOURS,
-  designSummaries,
-  people,
-  projects,
-  seedAdditions,
-  seedDrafts,
-  seedLog,
-  seedPosts,
-  seedReceipts,
-  seedTasks,
+  type PostId,
   type CreditAddition,
   type FirmEvent,
   type LogEntry,
@@ -37,14 +24,18 @@ import {
   type ProjectId,
   type Receipt,
 } from "./firm-data";
-import { seedDesignItems, siteTaskTitle as planSiteTaskTitle } from "./portal-data";
+import { siteTaskTitle as planSiteTaskTitle } from "./portal-data";
 import { fallsInMilestone, instalmentOf, milestoneStage, workflowTask } from "./workflow-template";
 import { deskLogWords } from "./desk-log";
 import { pricingLogWords, pricingSentToClient } from "./pricing-log";
 import { drawingLogWords } from "./drawing-log";
 import { siteLogWords } from "./site-log";
+import { meetingChatWords, onboardLogWords } from "./onboard";
+import { siteChangeChatWords, siteChangeLogWords } from "./site-changes";
+import { instructionLogWords } from "./instructions";
+import { closeOutChatWords, closeOutLogWords } from "./close-out";
 import { progressEntries, weekPostedWords } from "./site-stages";
-import { seedProgress, type ProgressEntry } from "./site-data";
+import { type ProgressEntry } from "./site-data";
 import { drawingWords } from "./drawings";
 import { hoursBoughtInTab } from "./fees";
 import {
@@ -58,6 +49,9 @@ import {
   inrDelta,
   listWords,
 } from "./format";
+import { adoptState, sampleDate, today } from "./clock";
+import type { Dataset } from "./dataset";
+import { seedRecords } from "./seed";
 
 // One pure function turns the decisions made in this tab into everything a screen
 // shows: totals, dates, counts and sentences. No component works these out itself,
@@ -222,6 +216,8 @@ type DesignDecision = {
 
 /** The part of the demo state that derive() reads. */
 type DeriveInput = {
+  dataset?: Dataset;
+  day?: string;
   designDecisions: Record<string, DesignDecision>;
   changeDecisions: Record<string, { status: ChangeStatus; comment?: string; note?: string; decidedOn: string; at?: string }>;
   paymentApproved: boolean;
@@ -283,10 +279,16 @@ function landing(list: Change[], milestoneId: number): number {
   return sum(list.flatMap((change) => change.lands.filter((l) => l.milestoneId === milestoneId).map((l) => l.amount)));
 }
 
-/** The instalment that was waiting for her when the demo starts: 5. */
-const SEED_DUE = milestones.find((m) => m.status === "awaiting-approval")?.id ?? -1;
+/** The instalment that was waiting for her when the sample starts: 5 (-1 on empty data). */
+const seedDue = (): number => seedRecords().milestones.find((m) => m.status === "awaiting-approval")?.id ?? -1;
 
-const CLIENTS = new Set<PersonId>(["meera", "arjun"]);
+/** Whether a person is a client: the seed's clients and anyone added as a client in this tab. */
+export function isClientIn(id: PersonId, events: FirmEvent[] = []): boolean {
+  return (
+    seedRecords().people.some((p) => p.id === id && p.role === "client") ||
+    events.some((e) => e.kind === "person.added" && e.person.id === id && e.person.role === "client")
+  );
+}
 
 // ---- The record: events read as log lines and thread posts ----
 
@@ -294,16 +296,37 @@ const CLIENTS = new Set<PersonId>(["meera", "arjun"]);
 export function personName(id: PersonId, events: FirmEvent[] = []): string {
   const added = events.find((e) => e.kind === "person.added" && e.person.id === id);
   if (added && added.kind === "person.added") return added.person.name;
-  return people.find((p) => p.id === id)?.name ?? id;
+  return seedRecords().people.find((p) => p.id === id)?.name ?? id;
 }
 
-function projectName(id: ProjectId): string {
-  return projects.find((p) => p.id === id)?.name ?? id;
+/** A project as the seed has it, or as a running project brought in here (project.added). */
+function projectSeedOf(id: ProjectId, events: FirmEvent[] = []) {
+  return (
+    seedRecords().projects.find((p) => p.id === id) ??
+    events.flatMap((e) => (e.kind === "project.added" && e.project.id === id ? [e.project] : []))[0]
+  );
 }
 
-function milestoneOf(projectId: ProjectId, n: number) {
-  return projects.find((p) => p.id === projectId)?.milestones.find((m) => m.n === n);
+/** A project's name for the record: the seed's, a running project's, or the name it was opened with. */
+function projectName(id: ProjectId, events: FirmEvent[] = []): string {
+  const opened = events.find((e) => e.kind === "workspace.opened" && e.projectId === id);
+  return projectSeedOf(id, events)?.name ?? (opened?.kind === "workspace.opened" ? opened.name : undefined) ?? id;
 }
+
+function milestoneOf(projectId: ProjectId, n: number, events: FirmEvent[] = []) {
+  return projectSeedOf(projectId, events)?.milestones.find((m) => m.n === n);
+}
+
+const POST_WORDS: Record<PostId, string> = {
+  businessHead: "Business Head",
+  headArchitect: "Head Architect",
+  projectManager: "Project Manager",
+  procurementLead: "procurement lead",
+  accountant: "accountant",
+  admin: "admin",
+};
+
+const CATEGORY_WORDS: Record<string, string> = { "city-villa": "City villa", farmhouse: "Farmhouse", eco: "Eco", "cement-blocks": "Cement blocks" };
 
 /** "0034" from "PD/DL/2026-27/0034". */
 export function letterShort(letterNo: string): string {
@@ -311,7 +334,7 @@ export function letterShort(letterNo: string): string {
 }
 
 function taskTitle(taskId: string, events: FirmEvent[]): { title: string; person: PersonId; short?: string } | null {
-  const seed = seedTasks.find((t) => t.id === taskId);
+  const seed = seedRecords().tasks.find((t) => t.id === taskId);
   if (seed) return { title: seed.title, person: seed.person, short: seed.short };
   const assigned = events.find((e) => e.kind === "task.assigned" && e.task.id === taskId);
   return assigned && assigned.kind === "task.assigned"
@@ -322,11 +345,11 @@ function taskTitle(taskId: string, events: FirmEvent[]): { title: string; person
 function designTitle(projectId: ProjectId, designId: string): string {
   if (projectId === "iyer")
     return (
-      designs.find((d) => d.id === designId)?.title ??
-      seedDesignItems.find((d) => d.projectId === "iyer" && d.id === designId)?.title ??
+      seedRecords().designs.find((d) => d.id === designId)?.title ??
+      seedRecords().designItems.find((d) => d.projectId === "iyer" && d.id === designId)?.title ??
       designId
     );
-  return designSummaries.find((d) => d.designId === designId)?.title ?? designId;
+  return seedRecords().designSummaries.find((d) => d.designId === designId)?.title ?? designId;
 }
 
 /** One event as a line in the audit trail, or null for events that are not recorded there. */
@@ -336,9 +359,15 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
     id: `log-${event.id}`,
     at: event.at,
     by: event.by,
-    kind: (CLIENTS.has(event.by) ? "client" : "staff") as LogEntry["kind"],
+    kind: (isClientIn(event.by, events) ? "client" : "staff") as LogEntry["kind"],
   };
-  const total = (projectId: ProjectId, n: number) => withGst(milestoneOf(projectId, n)?.amount ?? 0).total;
+  const total = (projectId: ProjectId, n: number) => withGst(milestoneOf(projectId, n, events)?.amount ?? 0).total;
+  // ", ₹11,96,520" after an instalment, or nothing when the record has no amount for it (a house
+  // opened here keeps its schedule in the firm, not in the seed): never "₹0".
+  const totalWords = (projectId: ProjectId, n: number) => {
+    const t = total(projectId, n);
+    return t > 0 ? `, ${inr(t)}` : "";
+  };
   // Money rows are instalments ("Instalment 5", "Sign-up"); stage.done is construction milestone n.
   const instalmentWords = (n: number) => instalmentOf(n)?.label ?? (n === 0 ? "Sign-up" : `Instalment ${n}`);
   switch (event.kind) {
@@ -368,7 +397,7 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
       return {
         ...base,
         projectId: event.projectId,
-        action: `Marked ${projectName(event.projectId)} stage ${event.n} complete${
+        action: `Marked ${projectName(event.projectId, events)} stage ${event.n} complete${
           event.photos.length === 0 ? "" : event.photos.length === 1 ? ", with 1 photo" : `, with ${event.photos.length} photos`
         }.`,
         detail: event.note || undefined,
@@ -377,7 +406,7 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
       return {
         ...base,
         projectId: event.projectId,
-        action: `Raised the demand letter for ${projectName(event.projectId)} ${instalmentWords(event.n)}, letter ${event.letterNo}.`,
+        action: `Raised the demand letter for ${projectName(event.projectId, events)} ${instalmentWords(event.n)}, letter ${event.letterNo}.`,
       };
     case "stage.accepted":
       return { ...base, projectId: event.projectId, action: `Confirmed the work for ${instalmentWords(event.n)} as finished.` };
@@ -385,17 +414,18 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
       return {
         ...base,
         projectId: event.projectId,
-        action: `Approved payment for ${instalmentWords(event.n)}, ${inr(total(event.projectId, event.n))}.`,
+        action: `Approved payment for ${instalmentWords(event.n)}${totalWords(event.projectId, event.n)}.`,
         detail: event.note || undefined,
       };
     case "receipt.recorded": {
       const { receipt } = event;
-      const letter = milestoneOf(receipt.projectId, receipt.n)?.letterNo;
+      const letter = milestoneOf(receipt.projectId, receipt.n, events)?.letterNo;
       return {
         ...base,
         projectId: receipt.projectId,
         action: `Recorded ${inr(receipt.amount)} from the ${receipt.source === "bank" ? "bank" : "client"} for ${projectName(
           receipt.projectId,
+          events,
         )} ${instalmentWords(receipt.n)}${letter ? `, letter ${letterShort(letter)}` : ""}.`,
       };
     }
@@ -409,7 +439,7 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
       return {
         ...base,
         projectId: event.projectId,
-        action: `Raised a cost revision on ${projectName(event.projectId)}, ${lowerFirst(event.item)}, ${inrDelta(
+        action: `Raised a cost revision on ${projectName(event.projectId, events)}, ${lowerFirst(event.item)}, ${inrDelta(
           event.amount,
         )} and ${dayCount(event.days)}.`,
       };
@@ -452,7 +482,7 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
       return {
         ...base,
         projectId: event.addition.projectId,
-        action: `Added ${hours(event.addition.hours)} to ${projectName(event.addition.projectId)} after ${inr(
+        action: `Added ${hours(event.addition.hours)} to ${projectName(event.addition.projectId, events)} after ${inr(
           event.addition.amount,
         )} received.`,
         reason: event.addition.reason || undefined,
@@ -504,7 +534,7 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
         detail: event.comment || undefined,
       };
     case "change.decided": {
-      const change = changes.find((c) => c.id === event.changeId);
+      const change = seedRecords().changes.find((c) => c.id === event.changeId);
       const short = change?.short ?? event.changeId;
       return {
         ...base,
@@ -521,29 +551,47 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
     case "post.added": {
       const shared = event.post.photos.length + (event.post.images?.length ?? 0) + (event.post.files?.length ?? 0);
       const photos = shared === 0 ? "" : shared === 1 ? " a photo" : ` ${shared} photos`;
-      return { ...base, projectId: event.post.projectId, action: `Posted${photos} in the ${projectName(event.post.projectId)} thread.` };
+      return { ...base, projectId: event.post.projectId, action: `Posted${photos} in the ${projectName(event.post.projectId, events)} thread.` };
     }
     case "draft.saved": {
-      const client = seedDrafts.find((d) => d.id === event.draftId)?.step1?.clients[0];
+      const client = seedRecords().drafts.find((d) => d.id === event.draftId)?.step1?.clients[0];
       const draft = event.draftId === "kulkarni" ? "the Kulkarni Eco Home draft" : client ? `${client}’s draft` : "the new draft";
       return { ...base, action: `Saved step ${event.step} of ${draft}.` };
     }
     case "workspace.opened": {
-      const opened = projects.find((p) => p.id === event.projectId);
+      const opened = projectSeedOf(event.projectId, events);
+      const clients = event.clients ?? opened?.clients ?? [];
       return {
         ...base,
         projectId: event.projectId,
-        action: `Opened ${projectName(event.projectId)} and invited ${listWords(opened?.clients.slice(0, 1) ?? [])}.`,
+        action: `Opened ${event.name ?? projectName(event.projectId, events)} and invited ${listWords(clients.slice(0, 1))}.${event.suggested ? " The team is suggested for the Head Architect to confirm." : ""}`,
       };
     }
     case "invite.resent": {
-      const invited = projects.find((p) => p.id === event.projectId);
+      if (!event.projectId) return { ...base, action: `Sent the invite to ${name(event.personId ?? "")} again.` };
+      const invited = projectSeedOf(event.projectId, events);
       return {
         ...base,
         projectId: event.projectId,
-        action: `Sent the invite to ${invited?.clients[0] ?? "the client"} again.`,
+        action: `Sent the invite to ${event.personId ? name(event.personId) : (invited?.clients[0] ?? "the client")} again.`,
       };
     }
+    case "invite.created":
+      return { ...base, projectId: event.projectId, action: `Made an invite link for ${name(event.personId)}, who signs in as ${event.signInId}.` };
+    case "draft.created":
+      return { ...base, action: "Started a new client's draft." };
+    case "project.added":
+      return { ...base, projectId: event.project.id, action: `Brought ${event.project.name} into the portal, already being built.` };
+    case "posts.set":
+      return {
+        ...base,
+        action: event.people.length
+          ? `Made ${listWords(event.people.map((id) => name(id)))} ${POST_WORDS[event.post]}.`
+          : `Left ${POST_WORDS[event.post]} empty.`,
+        reason: event.reason,
+      };
+    case "stage-materials.set":
+      return { ...base, action: `Changed the materials of stage ${event.n} for ${CATEGORY_WORDS[event.category] ?? event.category}. New projects take it.`, reason: event.reason };
     case "person.added":
       return { ...base, action: `Added ${event.person.name}, ${lowerFirst(event.person.title)}.`, reason: event.reason };
     case "person.changed":
@@ -552,7 +600,7 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
       return {
         ...base,
         action: `Gave ${name(event.personId)} finance access on ${
-          event.scope === "all" ? "all projects" : listWords(event.scope.map(projectName))
+          event.scope === "all" ? "all projects" : listWords(event.scope.map((id) => projectName(id, events)))
         }.`,
         reason: event.reason,
       };
@@ -560,14 +608,23 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
       return {
         ...base,
         projectId: event.projectId,
-        action: `Made ${name(event.to)} Project Head of ${projectName(event.projectId)} in place of ${name(event.from)}.`,
+        action: `Made ${name(event.to)} Project Head of ${projectName(event.projectId, events)} in place of ${name(event.from)}.`,
         reason: event.reason,
       };
+    case "work.passed": {
+      const count = (n: number, one: string, tail = "") => (n > 0 ? `${n} ${one}${n === 1 ? "" : "s"}${tail}` : "");
+      const parts = [
+        count(new Set([...(event.tasks ?? []), ...(event.reviews ?? [])]).size, "task"),
+        count(event.instructions?.length ?? 0, "instruction"),
+        count(event.managing?.length ?? 0, "house", " as Project Manager"),
+      ].filter(Boolean);
+      return { ...base, action: `Passed ${name(event.from)}'s open work to ${name(event.to)}: ${listWords(parts)}.`, reason: event.reason };
+    }
     case "member.added":
       return {
         ...base,
         action: `Added ${name(event.personId)} to ${event.team}${
-          event.sites.length > 0 ? ` for ${listWords(event.sites.map(projectName))}` : ""
+          event.sites.length > 0 ? ` for ${listWords(event.sites.map((id) => projectName(id, events)))}` : ""
         }.`,
       };
     case "vendor.added":
@@ -582,7 +639,7 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
       return {
         ...base,
         projectId: event.projectId,
-        action: `Marked ${instalmentWords(event.n)} paid, ${inr(total(event.projectId, event.n))}.`,
+        action: `Marked ${instalmentWords(event.n)} paid${totalWords(event.projectId, event.n)}.`,
         detail: event.ref ? `Reference ${event.ref}` : undefined,
       };
     case "letter.requested":
@@ -601,7 +658,7 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
       return {
         ...base,
         projectId: event.projectId,
-        action: `Requested a work order on ${projectName(event.projectId)}: ${lowerFirst(event.trade)}, ${dayCount(event.days)} from ${formatShortDate(event.startOn)}.`,
+        action: `Requested a work order on ${projectName(event.projectId, events)}: ${lowerFirst(event.trade)}, ${dayCount(event.days)} from ${formatShortDate(event.startOn)}.`,
         detail: event.note || undefined,
       };
     case "work-order.booked":
@@ -620,13 +677,13 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
       return {
         ...base,
         projectId: event.projectId,
-        action: `Generated the plan for ${projectName(event.projectId)} from ${formatShortDate(event.preStart)}.`,
+        action: `Generated the plan for ${projectName(event.projectId, events)} from ${formatShortDate(event.preStart)}.`,
       };
     case "plan.task-assigned":
       return {
         ...base,
         projectId: event.projectId,
-        action: `Gave ${name(event.to)} ${projectName(event.projectId)}: ${workflowTask(event.taskId)?.name ?? event.taskId}.`,
+        action: `Gave ${name(event.to)} ${projectName(event.projectId, events)}: ${workflowTask(event.taskId)?.name ?? event.taskId}.`,
         reason: event.reason || undefined,
       };
     default: {
@@ -635,7 +692,11 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
         deskLogWords(event, events, projectName, name) ??
         pricingLogWords(event, projectName) ??
         drawingLogWords(event, events, projectName, name) ??
-        siteLogWords(event, projectName);
+        siteLogWords(event, projectName) ??
+        siteChangeLogWords(event, events, (id) => projectName(id, events)) ??
+        instructionLogWords(event, events, (id) => projectName(id, events), name) ??
+        closeOutLogWords(event, (id) => projectName(id, events)) ??
+        onboardLogWords(event, (id) => projectName(id, events), name);
       return words ? { ...base, ...words } : null;
     }
   }
@@ -648,7 +709,7 @@ function siteTaskTitle(taskId: string): string {
 /** The audit trail: the seed and every event that is recorded there, newest first. */
 export function recordLog(events: FirmEvent[]): LogEntry[] {
   const live = events.map((event) => logEntryOf(event, events)).filter((entry): entry is LogEntry => entry !== null);
-  return newestFirst([...seedLog, ...live]);
+  return newestFirst([...seedRecords().log, ...live]);
 }
 
 /** Sorts by time, newest first. Entries made at the same minute keep the later one first. */
@@ -702,7 +763,7 @@ export function threadPosts(events: FirmEvent[]): Post[] {
           projectId: event.projectId,
           by,
           at,
-          text: event.note || `${milestoneOf(event.projectId, event.n)?.name ?? `Stage ${event.n}`} is finished.`,
+          text: event.note || `${milestoneOf(event.projectId, event.n, events)?.name ?? `Stage ${event.n}`} is finished.`,
           photos: event.photos.slice(0, Math.max(0, 3 - images.length)),
           ...(images.length > 0 ? { images } : {}),
           storey: event.projectId === "iyer" ? storeyOfMilestone(event.n) : null,
@@ -817,21 +878,27 @@ export function threadPosts(events: FirmEvent[]): Post[] {
         });
         break;
       }
-      default:
+      default: {
+        // A client change's steps the client should see, as a system note in her chat (site-changes.ts).
+        // The first design meeting confirmed or moved reaches her Updates the same way (onboard.ts).
+        const words = siteChangeChatWords(event, events, (id) => personName(id, events)) ?? meetingChatWords(event, events, (id) => personName(id, events)) ?? closeOutChatWords(event);
+        if (words && "projectId" in event && typeof event.projectId === "string")
+          live.push({ id, projectId: event.projectId, by, at, text: words, photos: [], storey: null, kind: "decision" });
         break;
+      }
     }
   }
   // The weeks posted before the record begins each have their line too.
-  return newestFirst([...seedPosts, ...seedProgress.map((entry) => weekPost(`p-${entry.id}`, entry)), ...live]);
+  return newestFirst([...seedRecords().posts, ...seedRecords().progress.map((entry) => weekPost(`p-${entry.id}`, entry)), ...live]);
 }
 
 /** Every receipt on every project: the seed, one "Earlier payment" per other paid milestone, and this tab's. */
 export function allReceipts(events: FirmEvent[]): Receipt[] {
   const earlier: Receipt[] = [];
-  for (const p of projects) {
+  for (const p of seedRecords().projects) {
     for (const m of p.milestones) {
       if (m.state !== "paid") continue;
-      if (seedReceipts.some((r) => r.projectId === p.id && r.n === m.n)) continue;
+      if (seedRecords().receipts.some((r) => r.projectId === p.id && r.n === m.n)) continue;
       earlier.push({
         id: `r-${p.id}-${m.n}`,
         projectId: p.id,
@@ -840,12 +907,14 @@ export function allReceipts(events: FirmEvent[]): Receipt[] {
         source: "client",
         reference: "Earlier payment",
         on: m.paidOn ?? "",
-        by: "divya",
+        by: postHolderId("accountant") ?? "",
       });
     }
   }
+  // A running project brought in here carries the instalments received before the portal.
+  const opening = events.flatMap((e) => (e.kind === "project.added" ? e.receipts : []));
   const live = events.flatMap((e) => (e.kind === "receipt.recorded" ? [e.receipt] : []));
-  return [...seedReceipts, ...earlier, ...live];
+  return [...seedRecords().receipts, ...earlier, ...opening, ...live];
 }
 
 /** Is the split of a milestone waiting, approved or sent back? The newest proposal wins. */
@@ -883,9 +952,10 @@ export function scheduleChangeOf(
 }
 
 /** The newest version of an Iyer design or design item, counting versions uploaded in this tab. */
-export function latestVersionOf(designId: string, events: FirmEvent[] = []): number {
-  const design = designs.find((d) => d.id === designId);
-  const item = seedDesignItems.find((d) => d.projectId === "iyer" && d.id === designId);
+export function latestVersionOf(designId: string, events: FirmEvent[] = [], projectId: ProjectId = "iyer"): number {
+  // The sample's older design list belongs to Iyer Residence only.
+  const design = projectId === "iyer" ? seedRecords().designs.find((d) => d.id === designId) : undefined;
+  const item = seedRecords().designItems.find((d) => d.projectId === projectId && d.id === designId);
   // A stage item's own seed wins: its versions are what the client's Designs page shows.
   const seedLast = item
     ? (item.versions[item.versions.length - 1]?.version ?? 0)
@@ -894,12 +964,12 @@ export function latestVersionOf(designId: string, events: FirmEvent[] = []): num
       : 0;
   return events.reduce(
     (latest, e) =>
-      e.kind === "design.uploaded" && e.projectId === "iyer" && e.designId === designId ? Math.max(latest, e.version) : latest,
+      e.kind === "design.uploaded" && e.projectId === projectId && e.designId === designId ? Math.max(latest, e.version) : latest,
     seedLast,
   );
 }
 
-/** Her approvals before the demo, by anchor. */
+/** Her approvals before the record begins, by anchor, written on the sample's base day (derive moves them to the tab's with sampleDate). */
 const SEED_APPROVED: Record<string, string> = {
   agreement: "2026-05-26T18:20",
   "design:ground-floor-plan": "2026-06-24T20:45",
@@ -913,18 +983,20 @@ const SEED_APPROVED: Record<string, string> = {
 };
 
 export function derive(state: DeriveInput): Projection {
+  // The clock and the seed tell this state's dataset and day.
+  adoptState(state);
   const events = state.events ?? [];
   const iyerEvents = events.filter((e) => !("projectId" in e) || e.projectId === "iyer");
 
   // Addenda are numbered in the order she approved them, which is the order the decisions
   // were recorded in, so a number that has been given out never changes afterwards.
-  const firstAddendum = changes.filter((change) => change.addendum).length + 1;
+  const firstAddendum = seedRecords().changes.filter((change) => change.addendum).length + 1;
   const approvedInOrder = Object.keys(state.changeDecisions).filter(
     (id) =>
-      state.changeDecisions[id].status === "approved" && changes.find((c) => c.id === id)?.status === "pending",
+      state.changeDecisions[id].status === "approved" && seedRecords().changes.find((c) => c.id === id)?.status === "pending",
   );
   // Changes, with the decisions made in this tab applied.
-  const projectedChanges: ProjectedChange[] = changes.map((change) => {
+  const projectedChanges: ProjectedChange[] = seedRecords().changes.map((change) => {
     const decision = state.changeDecisions[change.id];
     const status = decision?.status ?? change.status;
     const place = approvedInOrder.indexOf(change.id);
@@ -939,13 +1011,14 @@ export function derive(state: DeriveInput): Projection {
   const tried = pending.filter((change) => change.trying);
   // The sample milestone amounts already hold every change that was approved before today.
   const approvedHere = projectedChanges.filter(
-    (change) => change.status === "approved" && changes.find((c) => c.id === change.id)?.status === "pending",
+    (change) => change.status === "approved" && seedRecords().changes.find((c) => c.id === change.id)?.status === "pending",
   );
 
-  const agreedValue = sum(milestones.map((m) => m.amount)) + sum(approvedHere.map((change) => change.cost));
+  const agreedValue = sum(seedRecords().milestones.map((m) => m.amount)) + sum(approvedHere.map((change) => change.cost));
   const triedCost = sum(tried.map((change) => change.cost));
   const triedDays = sum(tried.map((change) => change.delayDays));
-  const handoverAgreed = addDays(project.handoverOn, sum(approvedHere.map((change) => change.delayDays)));
+  const handoverOn = seedRecords().project.handoverOn || today();
+  const handoverAgreed = addDays(handoverOn, sum(approvedHere.map((change) => change.delayDays)));
   const handoverTried = addDays(handoverAgreed, triedDays);
 
   const receipts = allReceipts(events).filter((r) => r.projectId === "iyer");
@@ -954,10 +1027,10 @@ export function derive(state: DeriveInput): Projection {
     iyerEvents.find((e): e is Extract<FirmEvent, { kind: K }> => e.kind === kind && "n" in e && e.n === n);
 
   const agreedAmountOf = (id: number) =>
-    (milestones.find((m) => m.id === id)?.amount ?? 0) + landing(approvedHere, id);
+    (seedRecords().milestones.find((m) => m.id === id)?.amount ?? 0) + landing(approvedHere, id);
   const scheduleChange = scheduleChangeOf("iyer", iyerEvents, agreedAmountOf);
 
-  const projectedMilestones: ProjectedMilestone[] = milestones.map((milestone) => {
+  const projectedMilestones: ProjectedMilestone[] = seedRecords().milestones.map((milestone) => {
     const agreedAmount = agreedAmountOf(milestone.id);
     const triedAmount = agreedAmount + landing(tried, milestone.id);
     const agreedTotal = withGst(agreedAmount).total;
@@ -965,7 +1038,7 @@ export function derive(state: DeriveInput): Projection {
     // The waiting milestone's approval is also kept in `paymentApproved`, which the same
     // write sets; both are needed before it counts.
     const approvedEvent =
-      milestone.id === SEED_DUE && !state.paymentApproved ? undefined : find("payment.approved", milestone.id);
+      milestone.id === seedDue() && !state.paymentApproved ? undefined : find("payment.approved", milestone.id);
     // Instalment n falls due inside milestone n-1; that milestone's stage.done is the work behind it.
     const fallsIn = fallsInMilestone(milestone.id);
     const doneEvent = fallsIn > 0 ? find("stage.done", fallsIn) : undefined;
@@ -973,7 +1046,7 @@ export function derive(state: DeriveInput): Projection {
     const raised = milestone.status === "paid" || milestone.status === "awaiting-approval" || !!raisedEvent;
     const approved =
       milestone.status === "paid" ||
-      (milestone.id === SEED_DUE ? state.paymentApproved : !!approvedEvent);
+      (milestone.id === seedDue() ? state.paymentApproved : !!approvedEvent);
     const mine = receiptsFor(milestone.id);
     const received = sum(mine.map((r) => r.amount));
     let money: MoneyState = MONEY[milestone.status];
@@ -1014,7 +1087,7 @@ export function derive(state: DeriveInput): Projection {
 
   // A version uploaded in this tab is added to its design and waits for her again. A
   // decision belongs to the version it was made on.
-  const projectedDesigns: ProjectedDesign[] = designs.map((seedDesign) => {
+  const projectedDesigns: ProjectedDesign[] = seedRecords().designs.map((seedDesign) => {
     const uploads = iyerEvents.filter(
       (e): e is Extract<FirmEvent, { kind: "design.uploaded" }> =>
         e.kind === "design.uploaded" && e.designId === seedDesign.id,
@@ -1148,7 +1221,7 @@ export function derive(state: DeriveInput): Projection {
     });
   }
 
-  const approvedAt: Record<string, string> = { ...SEED_APPROVED };
+  const approvedAt: Record<string, string> = Object.fromEntries(Object.entries(SEED_APPROVED).map(([anchor, at]) => [anchor, sampleDate(at)]));
   for (const { design, status } of projectedDesigns) {
     const decision = state.designDecisions[design.id];
     if (status === "approved" && decision?.at) approvedAt[design.anchor] = decision.at;
@@ -1170,8 +1243,8 @@ export function derive(state: DeriveInput): Projection {
     {
       key: "agreement",
       title: "Construction agreement",
-      detail: `Signed on ${formatDate(project.agreementSignedOn)}.`,
-      date: project.agreementSignedOn,
+      detail: `Signed on ${formatDate(seedRecords().project.agreementSignedOn)}.`,
+      date: seedRecords().project.agreementSignedOn,
       anchor: "agreement",
       group: groupOf("agreement"),
     },
@@ -1206,10 +1279,10 @@ export function derive(state: DeriveInput): Projection {
   // and keeps it once the bank and she have paid.
   for (const milestone of projectedMilestones) {
     const approvedHereToo =
-      milestone.id === SEED_DUE ? state.paymentApproved : !!find("payment.approved", milestone.id);
+      milestone.id === seedDue() ? state.paymentApproved : !!find("payment.approved", milestone.id);
     if (!approvedHereToo || (milestone.money !== "approved" && milestone.money !== "paid")) continue;
     const anchor = `pay:${milestone.id}`;
-    const on = milestone.approvedAt ? datePart(milestone.approvedAt) : TODAY;
+    const on = milestone.approvedAt ? datePart(milestone.approvedAt) : today();
     const banked = sum(receiptsFor(milestone.id).filter((r) => r.source === "bank").map((r) => r.amount));
     agreed.push({
       key: anchor,
@@ -1234,7 +1307,7 @@ export function derive(state: DeriveInput): Projection {
 
   // The stop the site has reached is the last milestone whose work is finished. The house is
   // drawn for the seed's stops, so this does not move with stages marked done in the demo.
-  const reached = milestones.filter((m) => m.status === "paid" || m.status === "awaiting-approval");
+  const reached = seedRecords().milestones.filter((m) => m.status === "paid" || m.status === "awaiting-approval");
   const todayStop = reached.length > 0 ? reached[reached.length - 1].id : 0;
 
   const trialSentence =
@@ -1247,10 +1320,10 @@ export function derive(state: DeriveInput): Projection {
         }.`;
 
   // Advisory hours: the seed pools, hours bought, edits by the admin and consultations logged here.
-  const before: Pool = { ...iyerCredits.preConstruction };
-  const during: Pool = { ...iyerCredits.construction };
-  const added: CreditAddition[] = seedAdditions.filter((a) => a.projectId === "iyer");
-  const sessions: Session[] = iyerCredits.entries.map((entry, i) => ({ ...entry, id: `cr${i + 1}` }));
+  const before: Pool = { ...seedRecords().iyerCredits.preConstruction };
+  const during: Pool = { ...seedRecords().iyerCredits.construction };
+  const added: CreditAddition[] = seedRecords().additions.filter((a) => a.projectId === "iyer");
+  const sessions: Session[] = seedRecords().iyerCredits.entries.map((entry, i) => ({ ...entry, id: `cr${i + 1}` }));
   let requested: { hours: number; at: string } | null =
     state.creditsRequested &&
     !events.some(
@@ -1258,7 +1331,7 @@ export function derive(state: DeriveInput): Projection {
         (e.kind === "credits.requested" && e.projectId === "iyer") ||
         (e.kind === "client-request.raised" && e.request.projectId === "iyer" && e.request.type === "hours"),
     )
-      ? { hours: 5, at: TODAY }
+      ? { hours: 5, at: today() }
       : null;
   const bought = hoursBoughtInTab(events).filter((b) => b.projectId === "iyer");
   for (const e of iyerEvents) {

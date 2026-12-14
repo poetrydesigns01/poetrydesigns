@@ -14,7 +14,7 @@ import { Count, Icon, Panel, ROW_ACTION } from "./glass-kit";
 import { catalogueRowsOf, catalogueWords, cleanValue, UNITS, type CatalogueRow } from "./admin-data";
 import { StruckNote, TwoStepDelete } from "./two-step-delete";
 
-// The material catalogue the site engineers pick from: each material with its unit and
+// The material catalogue the project engineers pick from: each material with its unit and
 // sizes. The admin adds and renames through the pause and deletes in two steps with a
 // reason; a deleted line stays, struck, with who deleted it and why.
 
@@ -176,7 +176,7 @@ function AddSub({ row }: { row: CatalogueRow }) {
           kind: "catalogue.changed",
           change: catalogueWords.addSub(sub, row.name),
           edit: { op: "add-sub", itemId: row.id, sub },
-          by: "shalini",
+          by: demo.actor("admin"),
         });
         setName("");
       },
@@ -249,7 +249,7 @@ function RenameLine({
     setError("");
     pause.start({
       what: `Rename ${current} to ${to}`,
-      commit: () => demo.record({ kind: "catalogue.changed", change: words(to), edit: edit(to), by: "shalini" }),
+      commit: () => demo.record({ kind: "catalogue.changed", change: words(to), edit: edit(to), by: demo.actor("admin") }),
     });
   };
 
@@ -302,7 +302,7 @@ function AddMaterial({ names }: { names: string[] }) {
           kind: "catalogue.changed",
           change: catalogueWords.addItem(material, unit),
           edit: { op: "add-item", name: material, unit },
-          by: "shalini",
+          by: demo.actor("admin"),
         });
         setName("");
         setUnit(null);

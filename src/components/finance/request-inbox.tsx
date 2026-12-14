@@ -8,14 +8,13 @@ import { useScope } from "@/components/register/project-switch";
 import { StaffBoard } from "@/components/register/staff-board";
 import { EmptyCard } from "@/components/shared/empty-card";
 import { Segmented } from "@/components/site/site-kit";
-import { TODAY } from "@/lib/demo-data";
 import { useFirm, useViewer } from "@/lib/demo-store";
 import { emptyPlace } from "@/lib/empty-words";
-import { WEEK } from "@/lib/firm-data";
 import { datePart } from "@/lib/format";
 import { RequestGroups } from "./request-groups";
 import { inScope } from "./shared";
 import { WorkOrders } from "./work-orders";
+import { today, thisWeek } from "@/lib/clock";
 
 // Procurement's inbox, which accounts read too: every material request from the sites,
 // grouped by project and by the stage and task it is for, each tagged with the project code
@@ -39,7 +38,7 @@ export function RequestInbox() {
   const open = all.filter((r) => r.status === "New" || r.status === "Seen" || r.status === "PO in part");
   const ordered = all.filter((r) => r.status === "PO uploaded");
   const delivered = all.filter(
-    (r) => r.status === "Delivered" && r.deliveredAt && datePart(r.deliveredAt) >= WEEK.previousFrom && datePart(r.deliveredAt) <= TODAY,
+    (r) => r.status === "Delivered" && r.deliveredAt && datePart(r.deliveredAt) >= thisWeek().previousFrom && datePart(r.deliveredAt) <= today(),
   );
   const crews = inScope(firm.workOrders, scope).filter((w) => w.status === "requested");
 

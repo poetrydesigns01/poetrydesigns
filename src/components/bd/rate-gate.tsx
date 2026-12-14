@@ -9,18 +9,21 @@ import { Icon } from "@/components/admin/glass-kit";
 import { field } from "@/components/register/chips";
 import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
-import { useDemo, useFirm, useViewer } from "@/lib/demo-store";
+import { useDemo, useFirm } from "@/lib/demo-store";
 import type { DraftView } from "@/lib/firm";
 import { inr } from "@/lib/format";
 import type { RateApprovalStep, RateApprovalView } from "@/lib/rate-approval";
 import type { SpecId } from "@/lib/spec-sheets";
 import { draftName } from "./bd-words";
+import { useActor } from "./prospect-bits";
 import { postFirst } from "@/lib/posts";
 
 // A rate below the spec sheet in onboarding step 2 (Poetry, 3 Dec): it needs the Business
 // Head's yes before the agreement is saved or the workspace opened. A business executive asks
 // with a short reason; the Business Head approves or declines (with a note) here, or saves a
 // rate of his own, which counts as approved by him. An approval holds for that rate only.
+// Approve and Decline show only to whoever signed in holding the Business Head post, and are
+// recorded as them; anyone else (the admin too) sees who it waits for.
 
 type LiveState = "needed" | "requested" | "approved" | "declined";
 
@@ -107,7 +110,8 @@ export function RateGate({
 }) {
   const firm = useFirm();
   const demo = useDemo();
-  const me = useViewer("bd");
+  // The person signed in: every ask and answer is recorded as them.
+  const actor = useActor();
   const pause = usePause();
   const ids = useId();
   const view = useRateView(draft);
@@ -119,15 +123,18 @@ export function RateGate({
 
   const headId = firm.businessHead;
   const head = firm.person(headId)?.first ?? postFirst(firm, "businessHead");
-  const isHead = firm.isBusinessHead(me.id);
-  const isExec = me.role === "bd" && !isHead;
+  const isHead = firm.isBusinessHead(actor);
+  // Anyone who can make a draft (BD or an admin) asks the Business Head for a below-sheet rate.
+  const actorRole = firm.person(actor)?.role;
+  const isExec = (actorRole === "bd" || actorRole === "admin") && !isHead;
   const saved = draft.step2;
   const unsaved = !locked && (saved?.specId !== specId || saved?.rate !== rate);
   // The last request or decision for this very rate on this spec decides where it stands.
   const last = view?.steps.findLast((s) => s.specId === specId && s.rate === rate);
   const state: LiveState = last ? last.kind : "needed";
   const busy = pause.pending !== null;
-  const name = draftName(draft);
+  // While step 1 is not saved, a converted lead goes by the enquiry's owner.
+  const name = draftName({ id: draft.id, step1: draft.step1 ?? draft.prefill?.step1 });
 
   const close = () => {
     setForm(null);
@@ -149,8 +156,8 @@ export function RateGate({
       origin: event.currentTarget,
       commit: () => {
         // The approval is for the rate on record, so a changed spec or rate is saved with the ask.
-        if (unsaved && !saveDraftStep(draft.id, 2, data, me.id)) return;
-        if (requestRateApproval(draft.id, reason, me.id)) close();
+        if (unsaved && !saveDraftStep(draft.id, 2, data, actor)) return;
+        if (requestRateApproval(draft.id, reason, actor)) close();
       },
     });
   };
@@ -162,7 +169,7 @@ export function RateGate({
       what: `Rate ${inr(rate)} for ${name}, approved`,
       origin: event.currentTarget,
       commit: () => {
-        if (approveRate(draft.id, me.id)) close();
+        if (approveRate(draft.id, actor)) close();
       },
     });
   };
@@ -178,7 +185,7 @@ export function RateGate({
       what: `Rate ${inr(rate)} for ${name}, declined, back to ${owner}`,
       origin: event.currentTarget,
       commit: () => {
-        if (declineRate(draft.id, me.id, note)) close();
+        if (declineRate(draft.id, actor, note)) close();
       },
     });
   };
@@ -191,7 +198,8 @@ export function RateGate({
   const chip =
     unsaved && isHead && state !== "approved" ? (
       <StatusChip tone="progress">Approved when you save</StatusChip>
-    ) : state === "requested" ? (
+    ) : state === "requested" || (state === "needed" && !isHead && !isExec && !unsaved) ? (
+      // Anyone but an executive and the Business Head (the admin too) sees who it waits for.
       <StatusChip tone="waiting">Waiting for {isHead ? "you" : head}</StatusChip>
     ) : state === "approved" && last ? (
       <StatusChip tone="done">

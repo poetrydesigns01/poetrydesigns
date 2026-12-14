@@ -12,8 +12,8 @@ import { ScoreRing, useShowsScores, useShowsSiteScores, type RingScore } from "@
 import { NpsScore } from "@/components/shared/nps-score";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import type { Appraisal } from "@/lib/desk";
-import { performance, templateOf, type PerformanceRow } from "@/lib/firm-data";
-import { GlassTable, Initials, Meter, Panel, Segments, StatCard, StatRow } from "./glass-kit";
+import { templateOf, type PerformanceRow } from "@/lib/firm-data";
+import { Empty, GlassTable, Initials, Meter, Panel, Segments, StatCard, StatRow } from "./glass-kit";
 import {
   PERIOD_OPTIONS,
   SLOW_DAYS,
@@ -30,7 +30,7 @@ import {
 // long each waited on them (the average and the worst), what is overdue on them now, and for
 // business development and the Project Heads, client feedback (NPS, with its count). The
 // Score column is the drawing score of an architect and the delay score of the site team (the
-// Project Manager and his site engineers), each named under its ring. Sorted by the delay by
+// Project Manager and his project engineers), each named under its ring. Sorted by the delay by
 // default; each name opens a printable report. The juniors' task record follows.
 
 type Key = "tasks" | "onTimePercent" | "late" | "avgRevisions";
@@ -63,12 +63,12 @@ export function PerformancePage() {
   const admin = viewerIdOf("admin", demo.session);
   // Architect scores: the admin's own screen, but never for a junior architect signed in on it.
   const seesScores = useShowsScores(admin);
-  // Site delay scores: the same, never for a site engineer signed in on it.
+  // Site delay scores: the same, never for a project engineer signed in on it.
   const seesSiteScores = useShowsSiteScores(admin);
   const [periodId, setPeriodId] = useState<PeriodId>("cycle");
   const [teamSort, setTeamSort] = useState<TeamSort>("delay");
   const [sort, setSort] = useState<Key>("tasks");
-  const period = periodOf(periodId);
+  const period = periodOf(periodId, firm.appraisalPeriod);
 
   const team = appraised(firm.people).map((p) => firm.appraisal(p.id, period));
   const teamRows = sortTeam(team, teamSort);
@@ -78,10 +78,10 @@ export function PerformancePage() {
   const urgentNow = team.reduce((t, a) => t + a.overdueNow, 0);
   const nps = firm.npsFirm;
 
-  const rows = [...performance].sort((a, b) => b[sort] - a[sort]);
+  const rows = [...firm.performance].sort((a, b) => b[sort] - a[sort]);
   const name = (row: PerformanceRow) => firm.person(row.person)?.name ?? row.person;
   const kinds = (row: PerformanceRow) => row.byCategory.map((c) => templateOf(c.category).name).join(" · ");
-  const kindsDiffer = new Set(performance.map(kinds)).size > 1;
+  const kindsDiffer = new Set(firm.performance.map(kinds)).size > 1;
   const reportHref = (a: Appraisal) => `/staff/admin/performance/${a.personId}?period=${period.id}`;
 
   return (
@@ -204,53 +204,60 @@ export function PerformancePage() {
           />
         </Panel>
 
-        <Panel title="Juniors, tasks" aside={<Segments<Key> label="Sort juniors" value={sort} onChange={setSort} options={SORTS} />}>
-          <GlassTable<PerformanceRow>
-            caption="Juniors, last 90 days"
-            rows={rows}
-            rowKey={(r) => r.person}
-            wide="lg"
-            lead={(r) => (
-              <span className="flex items-center gap-2">
-                <Initials name={name(r)} />
-                {name(r)}
-              </span>
-            )}
-            chip={(r) => <span className="figure text-15">{r.onTimePercent}%</span>}
-            columns={[
-              {
-                label: "Junior",
-                cell: (r) => (
-                  <span className="flex items-center gap-2">
-                    <Initials name={name(r)} />
-                    <span className="grid">
-                      <span>{name(r)}</span>
-                      {kindsDiffer && <span className="text-13 font-normal text-ink-soft">{kinds(r)}</span>}
+        <Panel
+          title="Juniors, tasks"
+          aside={rows.length > 1 ? <Segments<Key> label="Sort juniors" value={sort} onChange={setSort} options={SORTS} /> : undefined}
+        >
+          {rows.length === 0 ? (
+            <Empty>No junior tasks counted yet. They appear here once juniors finish their first drawings.</Empty>
+          ) : (
+            <GlassTable<PerformanceRow>
+              caption="Juniors, last 90 days"
+              rows={rows}
+              rowKey={(r) => r.person}
+              wide="lg"
+              lead={(r) => (
+                <span className="flex items-center gap-2">
+                  <Initials name={name(r)} />
+                  {name(r)}
+                </span>
+              )}
+              chip={(r) => <span className="figure text-15">{r.onTimePercent}%</span>}
+              columns={[
+                {
+                  label: "Junior",
+                  cell: (r) => (
+                    <span className="flex items-center gap-2">
+                      <Initials name={name(r)} />
+                      <span className="grid">
+                        <span>{name(r)}</span>
+                        {kindsDiffer && <span className="text-13 font-normal text-ink-soft">{kinds(r)}</span>}
+                      </span>
                     </span>
-                  </span>
-                ),
-              },
-              { label: "Tasks", align: "right", width: "w-20", cell: (r) => <span className="figure">{r.tasks}</span> },
-              {
-                label: "On time",
-                width: "w-44",
-                cell: (r) => (
-                  <span className="grid gap-1">
-                    <span className="figure">{r.onTimePercent}%</span>
-                    <Meter value={r.onTimePercent / 100} tone={r.onTimePercent >= 80 ? "done" : "waiting"} label={`${name(r)}, on time`} />
-                  </span>
-                ),
-              },
-              {
-                label: "Late",
-                align: "right",
-                width: "w-20",
-                cell: (r) => <span className={`figure ${r.late > 0 ? "late-text" : "font-normal"}`}>{r.late}</span>,
-              },
-              { label: "Revisions", align: "right", width: "w-24", cell: (r) => <span className="figure font-normal">{r.avgRevisions.toFixed(1)}</span> },
-              { label: "Days", align: "right", width: "w-20", cell: (r) => <span className="figure font-normal">{r.avgDays.toFixed(1)}</span> },
-            ]}
-          />
+                  ),
+                },
+                { label: "Tasks", align: "right", width: "w-20", cell: (r) => <span className="figure">{r.tasks}</span> },
+                {
+                  label: "On time",
+                  width: "w-44",
+                  cell: (r) => (
+                    <span className="grid gap-1">
+                      <span className="figure">{r.onTimePercent}%</span>
+                      <Meter value={r.onTimePercent / 100} tone={r.onTimePercent >= 80 ? "done" : "waiting"} label={`${name(r)}, on time`} />
+                    </span>
+                  ),
+                },
+                {
+                  label: "Late",
+                  align: "right",
+                  width: "w-20",
+                  cell: (r) => <span className={`figure ${r.late > 0 ? "late-text" : "font-normal"}`}>{r.late}</span>,
+                },
+                { label: "Revisions", align: "right", width: "w-24", cell: (r) => <span className="figure font-normal">{r.avgRevisions.toFixed(1)}</span> },
+                { label: "Days", align: "right", width: "w-20", cell: (r) => <span className="figure font-normal">{r.avgDays.toFixed(1)}</span> },
+              ]}
+            />
+          )}
         </Panel>
       </div>
     </>

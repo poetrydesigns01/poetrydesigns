@@ -3,13 +3,17 @@
  */
 "use client";
 
+import { projectionFor } from "@/components/client-home/data";
+import { NoHouse } from "@/components/client-home/no-house";
 import { CLIENT_PAGE, PageHead } from "@/components/client-home/page-frame";
 import { AgreementPages } from "@/components/record/agreement-pages";
 import { DecisionLog } from "@/components/record/decision-log";
 import { SpecCard } from "@/components/specs/spec-card";
 import { withGst } from "@/lib/demo-data";
-import { useFirm, useProjection } from "@/lib/demo-store";
+import { useClientHouse, useFirm, useProjection } from "@/lib/demo-store";
+import type { ProjectView } from "@/lib/firm";
 import { datePart, formatDate, inr, inrDelta } from "@/lib/format";
+import { clientMoney } from "@/lib/money";
 import { PRICE_WORDS } from "@/lib/words";
 
 // Her agreement and every decision since, as proof. Nothing here can be changed: the
@@ -18,17 +22,25 @@ import { PRICE_WORDS } from "@/lib/words";
 // letter is paid with GST, then the net cost (the signed contract value with every addendum
 // since) before GST, second and smaller; the contract value itself
 // stays as signed (Poetry, 4 Dec). The spec she is building to sits on the right of the agreement and opens
-// its sheet. Each client project stays on its own: this is always Iyer Residence.
+// its sheet. Each house stays on its own: this is the house she is looking at.
+
 
 export default function RecordPage() {
+  const house = useClientHouse();
+  if (!house.project) return <NoHouse title="Agreement and record" />;
+  return <Record project={house.project} />;
+}
+
+function Record({ project }: { project: ProjectView }) {
   const firm = useFirm();
   const projection = useProjection();
-  const project = firm.project("iyer");
-  if (!project) return null;
+  const own = projectionFor(project.id, projection);
 
-  const area = Math.round(project.originalValue / project.ratePerSqFt);
-  const now = projection.agreedValue;
+  const area = project.ratePerSqFt > 0 ? Math.round(project.originalValue / project.ratePerSqFt) : project.builtUpArea;
+  // The same net cost her Home, Changes and Payments read: a change she approved on site is in it.
+  const now = clientMoney(firm, project.id)?.netCost ?? project.netCost.amount;
   const history = project.valueHistory;
+  const log = own ? own.log : firm.log.filter((entry) => entry.projectId === project.id && entry.kind === "client");
 
   return (
     <div className={CLIENT_PAGE}>
@@ -55,9 +67,15 @@ export default function RecordPage() {
             {history.map((row, i) => (
               <li key={`${row.label}-${row.at}`} className="flex items-baseline justify-between gap-3">
                 <span className="min-w-0">
-                  <span className="block text-15">{i === 0 ? `${PRICE_WORDS.contract} · ${area.toLocaleString("en-IN")} sq ft` : row.label}</span>
+                  <span className="block text-15">{i === 0 ? (area > 0 ? `${PRICE_WORDS.contract} · ${area.toLocaleString("en-IN")} sq ft` : PRICE_WORDS.contract) : row.label}</span>
                   <span className="block text-13 text-lime/75">
-                    {i === 0 ? `${inr(project.ratePerSqFt)} per sq ft` : row.at ? formatDate(datePart(row.at)) : ""}
+                    {i === 0
+                      ? project.ratePerSqFt > 0
+                        ? `${inr(project.ratePerSqFt)} per sq ft`
+                        : ""
+                      : row.at
+                        ? formatDate(datePart(row.at))
+                        : ""}
                   </span>
                 </span>
                 <span className="figure whitespace-nowrap text-15">{i === 0 ? inr(row.amount) : inrDelta(row.amount)}</span>
@@ -73,18 +91,19 @@ export default function RecordPage() {
             </h2>
             <span className="glass-chip chip-locked">View only</span>
           </div>
-          <AgreementPages house="iyer" />
+          <AgreementPages house={project.id} />
         </section>
 
-        <SpecCard projectId="iyer" specId={project.specId} className="lg:col-start-2 xl:col-start-3 xl:row-start-1" />
+        <SpecCard projectId={project.id} specId={project.specId} className="lg:col-start-2 xl:col-start-3 xl:row-start-1" />
       </div>
 
       <section aria-labelledby="record-log" className="glass-strong grid gap-2 p-2 sm:p-3">
         <h2 id="record-log" className="lettering px-3 pt-2 text-ink-soft">
           Decisions
         </h2>
-        <DecisionLog entries={projection.log} />
+        <DecisionLog entries={log} />
       </section>
     </div>
   );
 }
+

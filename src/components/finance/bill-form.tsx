@@ -7,13 +7,13 @@ import { useRef, useState } from "react";
 import { field } from "@/components/register/chips";
 import { Field } from "@/components/register/field";
 import { usePause } from "@/components/register/recording-pause";
-import { TODAY } from "@/lib/demo-data";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import type { PoView } from "@/lib/firm";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { addDays, formatShortDate, inr } from "@/lib/format";
 import { drawingGroupName, stageName } from "@/lib/words";
 import { rupeesFrom } from "./shared";
+import { today as clockToday } from "@/lib/clock";
 
 // Entering a vendor's bill: money out, against one project and one stage, before GST
 // with the GST in its own field. Choosing the PO it answers fills in the vendor, the
@@ -41,7 +41,7 @@ function draftFrom(po: PoView | undefined, projectId: ProjectId | ""): Draft {
     amount: po ? String(po.amount) : "",
     gst: po ? String(po.gst) : "",
     gstTouched: false,
-    on: TODAY,
+    on: clockToday(),
   };
 }
 
@@ -118,7 +118,7 @@ export function BillForm({
     if (!draft.billNo.trim()) next.billNo = "Write the bill number from the vendor's bill.";
     if (!Number.isFinite(amount) || amount <= 0) next.amount = "Write the amount before GST, in rupees.";
     if (!Number.isFinite(gst) || gst < 0) next.gst = "Write the GST, in rupees. Write 0 if there is none.";
-    if (!draft.on || draft.on > TODAY) next.on = "The date cannot be after today.";
+    if (!draft.on || draft.on > clockToday()) next.on = "The date cannot be after today.";
     setErrors(next);
     if (Object.keys(next).length > 0 || !project || !vendor) return;
 
@@ -240,8 +240,8 @@ export function BillForm({
             className={field}
             type="date"
             value={draft.on}
-            min={addDays(TODAY, -90)}
-            max={TODAY}
+            min={addDays(clockToday(), -90)}
+            max={clockToday()}
             onChange={(event) => set({ on: event.target.value })}
           />
         </Field>
@@ -249,7 +249,7 @@ export function BillForm({
       {readBack && (
         <p className="text-15">
           {readBack}
-          {draft.on !== TODAY && ` Dated ${formatShortDate(draft.on)}.`}
+          {draft.on !== clockToday() && ` Dated ${formatShortDate(draft.on)}.`}
         </p>
       )}
       <div>

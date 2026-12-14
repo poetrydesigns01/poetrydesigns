@@ -5,17 +5,21 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { TODAY } from "@/lib/demo-data";
 import { datePart, formatShortDate, formatStampShort } from "@/lib/format";
 import { saturdayOnOrBefore, type ClientWeek } from "@/lib/site-stages";
 import { ArrowIcon } from "./icons";
 import { postedWords, WeekBar, WeekPhotos, WeekVideos } from "./week-kit";
+import { today } from "@/lib/clock";
 
 // The week on site, as the site team posted it for her on Saturday: the photos large across
 // the panel (one lead, four beside it, each opening full size), then how far the stage has
 // got, the stage and the day, and the remarks written for her. Earlier weeks are one tap away on the row of dates. Nothing
-// internal shows here: no timings, no scores. WeekBody and WeekPicker are also what the
-// staff's project record draws a week with.
+// internal shows here: no timings, no scores, and no names from the site: she reads "Posted by
+// the site team" (Poetry, 12 Dec). WeekBody and WeekPicker are also what the staff's project
+// record draws a week with, where the poster's name stays.
+
+/** Who posted a week's photos, as the client reads it. */
+export const SITE_TEAM_WORDS = "Posted by the site team";
 
 /** The dates on the row: the newest weeks; the rest are on the timeline, inside their stage. */
 const WEEKS_ON_ROW = 4;
@@ -25,7 +29,18 @@ const WEEKS_ON_ROW = 4;
  * `stack` (her home): the photos across the whole panel, the words under them. `beside` (the
  * staff's record): the photos at the left, the words at the right once the panel is wide.
  */
-export function WeekBody({ week, aside, layout = "stack" }: { week: ClientWeek; aside?: ReactNode; layout?: "stack" | "beside" }) {
+export function WeekBody({
+  week,
+  aside,
+  layout = "stack",
+  byTeam = false,
+}: {
+  week: ClientWeek;
+  aside?: ReactNode;
+  layout?: "stack" | "beside";
+  /** The client's screens: the remarks say "Posted by the site team", not the engineer's name. */
+  byTeam?: boolean;
+}) {
   const caption = `${postedWords(week)} · ${week.work}`;
   return (
     <div className="week-body" data-layout={layout}>
@@ -52,8 +67,7 @@ export function WeekBody({ week, aside, layout = "stack" }: { week: ClientWeek; 
           <figure className="glass-inner grid gap-1.5 px-3.5 py-3">
             <blockquote className="text-17 leading-snug text-ink">{week.remarks}</blockquote>
             <figcaption className="text-13 text-ink-soft">
-              {week.byName}
-              {week.byTitle ? ` · ${week.byTitle}` : ""}
+              {byTeam ? SITE_TEAM_WORDS : `${week.byName}${week.byTitle ? ` · ${week.byTitle}` : ""}`}
             </figcaption>
           </figure>
         )}
@@ -65,7 +79,7 @@ export function WeekBody({ week, aside, layout = "stack" }: { week: ClientWeek; 
 
 /** Whether the newest week is last Saturday's (or newer): "This week on site" then, "Latest from site" when older. */
 export function freshWeek(weeks: ClientWeek[]): boolean {
-  return weeks.length > 0 && weeks[0].week >= saturdayOnOrBefore(TODAY);
+  return weeks.length > 0 && weeks[0].week >= saturdayOnOrBefore(today());
 }
 
 /** The row of dates under a week: the newest few, the one shown pressed, and a way to the rest. */
@@ -146,7 +160,7 @@ export function WeekOnSite({ weeks, allHref }: { weeks: ClientWeek[]; allHref?: 
         </span>
       </div>
 
-      <WeekBody week={week} />
+      <WeekBody week={week} byTeam />
 
       <WeekPicker weeks={weeks} shown={week.id} onChoose={setChosen} allHref={allHref} />
     </section>

@@ -1,7 +1,6 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { TODAY } from "@/lib/demo-data";
 import type { CatalogueLine, Firm, ProjectView, StampView } from "@/lib/firm";
 import type {
   CatalogueUnit,
@@ -12,9 +11,9 @@ import type {
   StaffRole,
   Template,
 } from "@/lib/firm-data";
-import { WEEK } from "@/lib/firm-data";
 import { datePart, formatDate, formatShortDate, inr } from "@/lib/format";
 import { FINANCE_AREA } from "@/lib/words";
+import { today, thisWeek } from "@/lib/clock";
 
 // The admin's view of the firm, worked out from the same store as every other screen. The
 // record keeps admin changes as plain sentences ("Added '4 inch' to Solid blocks in the
@@ -35,7 +34,7 @@ type Struck = { at: string; by: PersonId; reason: string };
 /** A date as the record says it: "10 Nov", or "10 Nov 2025" when it is from another year. */
 export function dayWords(iso: string): string {
   const day = datePart(iso);
-  return day.slice(0, 4) === TODAY.slice(0, 4) ? formatShortDate(day) : formatDate(day);
+  return day.slice(0, 4) === today().slice(0, 4) ? formatShortDate(day) : formatDate(day);
 }
 
 /** A project's stage as the staff screens show it: "Stage 4" rather than "Building, stage 4". */
@@ -48,7 +47,7 @@ export function stageChip(p: Pick<ProjectView, "stageWords">): string {
 export const ROLE_GROUP: Record<Person["role"], string> = {
   bd: "Business development",
   architect: "Architects",
-  // The Project Manager and the site engineers under him.
+  // The Project Manager and the project engineers under him.
   site: "Site team",
   finance: FINANCE_AREA,
   admin: "Admin",
@@ -118,25 +117,19 @@ export function peopleOf(firm: Firm, events: FirmEvent[]): PersonView[] {
     const projects = live
       .filter((p) => {
         const t = p.team;
+        if (person.role === "client") return firm.isClientOf(p.id, person.id);
         return (
           t.poc === person.id ||
           t.head === person.id ||
           t.architects.includes(person.id) ||
           t.engineers.includes(person.id) ||
           t.procurement.includes(person.id) ||
-          (person.role === "client" && p.clientEmail === person.email)
+          t.manager === person.id
         );
       })
       .map((p) => ({ id: p.id, name: p.name, head: p.team.head === person.id, poc: p.team.poc === person.id }));
-    // Meera and Arjun share both houses.
-    const clientProjects =
-      person.role === "client" && projects.length === 0 && (person.id === "meera" || person.id === "arjun")
-        ? live
-            .filter((p) => p.id === "iyer" || p.id === "iyer-cottage")
-            .map((p) => ({ id: p.id, name: p.name, head: false, poc: false }))
-        : projects;
     const onboarded = live.filter((p) => p.onboardedBy === person.id).length;
-    return { ...person, projects: clientProjects, onboarded, stamps: stamps.reverse() };
+    return { ...person, projects, onboarded, stamps: stamps.reverse() };
   });
 }
 
@@ -246,6 +239,6 @@ export function logKinds(entry: { kind: string; action: string }): LogFilter[] {
 export function inRange(at: string, range: "week" | "month" | "all"): boolean {
   if (range === "all") return true;
   const day = datePart(at);
-  if (range === "month") return day.slice(0, 7) === TODAY.slice(0, 7);
-  return day >= WEEK.from && day <= WEEK.to;
+  if (range === "month") return day.slice(0, 7) === today().slice(0, 7);
+  return day >= thisWeek().from && day <= thisWeek().end;
 }

@@ -5,12 +5,15 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { RequestRows, StageChangeAsk } from "@/components/hours/client-requests";
-import { TODAY } from "@/lib/demo-data";
+import { ClientChangeChip, ClientChangeList, useClientChanges } from "@/components/site-changes/client-changes";
+import { beforePortal, BEFORE_PORTAL_WORDS } from "@/lib/clean-start";
+import { useFirm } from "@/lib/demo-store";
 import type { ProjectId } from "@/lib/firm-data";
 import { formatDate, formatShortDate } from "@/lib/format";
 import type { TimelineInstalment, TimelineStage, TimelineView } from "@/lib/portal";
 import { requestAnchor, stageAnchor } from "@/lib/project-routes";
 import type { ClientWeek } from "@/lib/site-stages";
+import type { SiteChangeView } from "@/lib/site-changes";
 import type { StageKey, StageRequests } from "@/lib/stage-requests";
 import { dateRangeWords, instalmentName, stageFigure } from "@/lib/words";
 import { CheckIcon } from "./icons";
@@ -26,15 +29,18 @@ import {
   StageMark,
   weekSpan,
 } from "./week-gantt";
+import { today } from "@/lib/clock";
 
 // Her stage list: one row per workflow stage with its dates, the instalment that opens it (a
 // brick pill with its due week's date until the project reaches that week, plain after; phones only,
 // the week chart above shows them from 768 px), and its expected finish. A stage opens on tap:
 // the weeks the site posted while it was built (photos, how far, remarks), the requests she
-// raised inside it with where each stands (and a cost to approve), and "Request a change"
-// while the stage is not finished. The stage in hand starts open. What is already finished
-// folds into one line each (before construction, stages done) and opens on tap, so the list
-// stays short. A link to "#stage-m5" or "#request-<id>" opens that stage.
+// raised inside it with where each stands (and a cost to approve), and "Request change"
+// while the stage is not finished. On a house being built, a construction stage's change is a
+// change on site: her changes there show where they stand, the days the stage has been on hold
+// at her request and her next step (components/site-changes). The stage in hand starts open.
+// What is already finished folds into one line each (before construction, stages done) and
+// opens on tap, so the list stays short. A link to "#stage-m5" or "#request-<id>" opens that stage.
 
 function subscribeHash(onChange: () => void) {
   window.addEventListener("hashchange", onChange);
@@ -50,7 +56,7 @@ function readHash(): string {
 }
 
 function when(iso: string): string {
-  return iso.slice(0, 4) === TODAY.slice(0, 4) ? formatShortDate(iso) : formatDate(iso);
+  return iso.slice(0, 4) === today().slice(0, 4) ? formatShortDate(iso) : formatDate(iso);
 }
 
 function Pins({ list }: { list: TimelineInstalment[] }) {
@@ -108,6 +114,10 @@ type Asking = {
   mayAsk: boolean;
   /** The request a link named. */
   focusId: string | null;
+  /** The house is being built: a construction stage takes a change on site. */
+  building: boolean;
+  /** Her changes on site, the client they are made as, and whether her tab may raise one on a stage. */
+  site: { me: string; forStage: (n: number) => SiteChangeView[]; mayRaise: (n: number) => boolean };
 };
 
 function Row({
@@ -121,6 +131,7 @@ function Row({
   onToggle,
   asking,
   rowRef,
+  earlier = false,
 }: {
   stage: TimelineStage;
   pins: TimelineInstalment[];
@@ -134,10 +145,17 @@ function Row({
   onToggle: () => void;
   asking: Asking | null;
   rowRef: (el: HTMLLIElement | null) => void;
+  /** Finished before the house joined the portal: "Before the portal" instead of its date. */
+  earlier?: boolean;
 }) {
   const state = stage.state;
-  const canAsk = !!asking?.mayAsk && !!group?.canRequest;
-  const openable = weeks.length > 0 || (!!asking && !!group && (group.requests.length > 0 || canAsk));
+  const n = stage.milestone;
+  // A construction stage of a house being built takes a change on site; any other a request.
+  const onSite = !!asking?.building && n !== null;
+  const changes = asking && n !== null ? asking.site.forStage(n) : [];
+  const canAsk = !!asking?.mayAsk && (onSite && n !== null ? asking.site.mayRaise(n) : !!group?.canRequest);
+  const openable =
+    weeks.length > 0 || changes.length > 0 || (!!asking && (canAsk || (!!group && group.requests.length > 0)));
   const panelId = `stage-panel-${stage.id}`;
   const body = (
     <>
@@ -156,10 +174,14 @@ function Row({
         </span>
       </span>
       <span className="grid justify-items-end gap-0.5 text-right">
-        <span className="figure text-15 whitespace-nowrap text-ink">
-          <span className="sr-only">{stage.doneOn ? "Finished " : "Expected "}</span>
-          {when(stage.doneOn ?? stage.expectedEnd)}
-        </span>
+        {earlier ? (
+          <span className="text-13 whitespace-nowrap text-ink-soft">{BEFORE_PORTAL_WORDS}</span>
+        ) : (
+          <span className="figure text-15 whitespace-nowrap text-ink">
+            <span className="sr-only">{stage.doneOn ? "Finished " : "Expected "}</span>
+            {when(stage.doneOn ?? stage.expectedEnd)}
+          </span>
+        )}
         {added > 0 && (
           <span className="late-text text-13">
             +{added}d<span className="sr-only"> from your changes</span>
@@ -168,6 +190,7 @@ function Row({
         {lockedFirst && stage.milestone && <span className="text-13 text-ink-soft">After instalment {stage.milestone}</span>}
         <span className="flex flex-wrap items-center justify-end gap-1">
           <WeeksChip n={weeks.length} />
+          <ClientChangeChip changes={changes} />
           <RequestChip group={group} />
         </span>
       </span>
@@ -213,9 +236,10 @@ function Row({
       {openable && open && (
         <div id={panelId} className="grid gap-3 pt-1 sm:pl-[34px]">
           <StageWeeks weeks={weeks} stageName={stage.short} />
-          {asking && group && (
+          {asking && (
             <div className="grid gap-2">
-              <RequestRows requests={group.requests} label={`Your requests in ${stage.short}`} focusId={asking.focusId} />
+              <ClientChangeList changes={changes} me={asking.site.me} mayAct={asking.mayAsk} label={`Your changes in ${stage.short}`} />
+              {group && <RequestRows requests={group.requests} label={`Your requests in ${stage.short}`} focusId={asking.focusId} />}
               {canAsk && <StageChangeAsk projectId={asking.projectId} stage={stage.id} stageName={stage.short} />}
             </div>
           )}
@@ -267,15 +291,18 @@ export function TimelineList({
   weeks = [],
   projectId,
   mayAsk = false,
+  portalFrom,
 }: {
   timeline: TimelineView;
   /** The weeks the site posted for her (firm.clientWeekly), newest first: each shows inside its stage. */
   weeks?: ClientWeek[];
-  /** Her requests by stage (firm.requestsByStage): each stage then opens to them and to "Request a change". */
+  /** Her requests by stage (firm.requestsByStage): each stage then opens to them and to "Request change". */
   requests?: StageRequests[];
   projectId?: ProjectId;
   /** This tab may ask for a change: the client herself, not a staff login looking at her pages. */
   mayAsk?: boolean;
+  /** The day a house brought in while being built joined the portal: stages finished before it say "Before the portal". */
+  portalFrom?: string;
 }) {
   const { stages, instalments } = timeline;
   const hash = useSyncExternalStore(subscribeHash, readHash, () => "");
@@ -289,7 +316,10 @@ export function TimelineList({
     null;
   const focusId = requests?.flatMap((g) => g.requests).find((r) => requestAnchor(r.id) === hash)?.id ?? null;
   const current = stages.find((s) => s.state === "current")?.id ?? null;
-  const asking: Asking | null = requests && projectId ? { projectId, mayAsk, focusId } : null;
+  const firm = useFirm();
+  const site = useClientChanges(projectId);
+  const building = firm.project(projectId ?? "")?.phase === "building";
+  const asking: Asking | null = requests && projectId ? { projectId, mayAsk, focusId, building, site } : null;
 
   useEffect(() => {
     if (focusStage) rows.current.get(focusStage)?.scrollIntoView({ block: "start" });
@@ -298,7 +328,18 @@ export function TimelineList({
   const pinsFor = (id: string) => instalments.filter((i) => instalmentOpens(i) === id);
   const firstLocked = stages.find((s) => s.locked && s.state !== "done")?.id ?? null;
   const anyAhead = instalments.some(instalmentAhead);
-  const isOpen = (id: StageKey) => toggled[id] ?? (id === focusStage || id === current);
+  // A stage with a change of hers still open on site starts open too: its next step may be hers.
+  const changeOpen = (id: StageKey) => {
+    const n = stages.find((s) => s.id === id)?.milestone ?? null;
+    return n !== null && site.forStage(n).some((c) => c.open);
+  };
+  const isOpen = (id: StageKey) => toggled[id] ?? (id === focusStage || id === current || changeOpen(id));
+  const earlier = (stage: TimelineStage) => stage.state === "done" && beforePortal({ portalFrom }, stage.doneOn);
+  /** A folded run's dates, or "Before the portal" when every stage in it finished before then. */
+  const runWords = (list: TimelineStage[]) =>
+    list.every(earlier)
+      ? BEFORE_PORTAL_WORDS
+      : dateRangeWords(list[0].expectedStart, list[list.length - 1].doneOn ?? list[list.length - 1].expectedEnd);
   const row = (stage: TimelineStage) => (
     <Row
       key={stage.id}
@@ -311,6 +352,7 @@ export function TimelineList({
       open={isOpen(stage.id)}
       onToggle={() => setToggled((t) => ({ ...t, [stage.id]: !isOpen(stage.id) }))}
       asking={asking}
+      earlier={earlier(stage)}
       rowRef={(el) => {
         if (el) rows.current.set(stage.id, el);
         else rows.current.delete(stage.id);
@@ -351,7 +393,7 @@ export function TimelineList({
         {preDone ? (
           <Folded
             title="Before construction"
-            weeks={dateRangeWords(pre[0].expectedStart, pre[pre.length - 1].doneOn ?? pre[pre.length - 1].expectedEnd)}
+            weeks={runWords(pre)}
             count={pre.length}
             startOpen={holds(pre)}
           >
@@ -363,7 +405,7 @@ export function TimelineList({
         {folded.length > 0 && (
           <Folded
             title={`Stages 1–${folded.length}`}
-            weeks={dateRangeWords(folded[0].expectedStart, folded[folded.length - 1].doneOn ?? folded[folded.length - 1].expectedEnd)}
+            weeks={runWords(folded)}
             count={folded.length}
             startOpen={holds(folded)}
           >

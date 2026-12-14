@@ -9,7 +9,7 @@ import { todayBoard, type TodayBoard, type TodayScope } from "./today-count";
 
 // Finance Today split by person (step 1, D6). The procurement lead and procurement staff see
 // requests, crews to book and late deliveries; the accountant sees what clients say they have
-// paid, letters to raise and bills to enter. Every list is over the projects the person holds
+// paid, letters to raise, letters overdue and bills to enter. Every list is over the projects the person holds
 // (the procurement lead and the accountant hold every opened project; procurement staff only
 // those handed to them), within the project scope. The "Waiting on you" rows and their count
 // are today-count's: these lists are the panels under them and carry no count of their own.
@@ -30,7 +30,7 @@ export type AccountsQueues = {
   board: TodayBoard;
   /** The client says she has paid: confirm once it shows in the bank. */
   toConfirm: PaymentStageView[];
-  /** The work is done: raise the demand letter. */
+  /** The work is done (or part of a sign-up is in) and no letter is out: raise the demand letter. Each is a "Raise the letter" row on the board. */
   toRaise: PaymentStageView[];
   /** POs whose bill is to be entered (the accountant's own Today rows). */
   bills: PoView[];
@@ -53,7 +53,7 @@ export function financeQueues(firm: Firm, person: PersonId, scope: TodayScope): 
       side,
       board,
       toConfirm: stages.filter((s) => s.state === "client-paid"),
-      toRaise: stages.filter((s) => s.state === "work-done"),
+      toRaise: stages.filter((s) => s.canRaiseLetter),
       bills: firm.pos.filter((po) => billIds.has(po.no)),
     };
   }

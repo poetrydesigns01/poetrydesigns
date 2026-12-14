@@ -4,7 +4,8 @@
 "use client";
 
 import Link from "next/link";
-import { CLIENT, PROJECT, progressOf } from "@/components/client-home/data";
+import { progressOf } from "@/components/client-home/data";
+import { NoHouse } from "@/components/client-home/no-house";
 import { ArrowIcon } from "@/components/client-home/icons";
 import { CLIENT_PAGE, PageHead } from "@/components/client-home/page-frame";
 import { TimelineList } from "@/components/client-home/timeline-list";
@@ -13,22 +14,31 @@ import "@/components/client-home/home.css";
 import { useAsksAsClient } from "@/components/hours/client-requests";
 import { StatusChip } from "@/components/register/status-chip";
 import { clientProgress } from "@/lib/client-next";
-import { useFirm } from "@/lib/demo-store";
+import { useClientHouse, useFirm } from "@/lib/demo-store";
+import type { PersonId } from "@/lib/firm-data";
+import type { ProjectView } from "@/lib/firm";
 import { addDays, dayCount, formatDate } from "@/lib/format";
 
-// Iyer Residence timeline: planned and expected handover, the weekly plan as on Poetry's
+// The timeline of the house she is looking at: planned and expected handover, the weekly plan as on Poetry's
 // schedule sheet (from 768 px), then her stages: each opens to the weeks the site posted while
-// it was built (photos, how far, remarks), the requests she raised inside it and "Request a
-// change" while it is not finished (the only place she asks for one); then the days her
-// approved changes added, and what the changes waiting on her would add.
+// it was built (photos, how far, remarks), the requests and changes on site she raised inside it
+// and "Request change" while it is not finished (the only place she asks for one); then the
+// days her approved changes added, and what the changes waiting on her would add.
 
 export default function TimelinePage() {
+  const house = useClientHouse();
+  if (!house.project) return <NoHouse title="Timeline" />;
+  return <Timeline project={house.project} viewer={house.personId ?? ""} />;
+}
+
+function Timeline({ project, viewer }: { project: ProjectView; viewer: PersonId }) {
   const firm = useFirm();
   const asClient = useAsksAsClient();
-  const timeline = firm.timeline(PROJECT);
-  const site = firm.siteStage(PROJECT);
-  const requests = firm.requestsByStage(PROJECT, CLIENT);
-  const weeks = firm.clientWeekly(PROJECT, CLIENT);
+  const projectId = project.id;
+  const timeline = firm.timeline(projectId);
+  const site = firm.siteStage(projectId);
+  const requests = firm.requestsByStage(projectId, viewer);
+  const weeks = firm.clientWeekly(projectId, viewer);
 
   if (!timeline) {
     return (
@@ -40,7 +50,7 @@ export default function TimelinePage() {
   }
 
   // The whole house as staff cards show it: one figure, worded "42% complete".
-  const progress = progressOf(timeline, site, clientProgress(firm, PROJECT));
+  const progress = progressOf(timeline, site, clientProgress(firm, projectId));
   const pendingDays = timeline.pending.reduce((total, c) => total + c.days, 0);
   const approved = [...timeline.inPlan, ...timeline.changes];
   const onPlan = timeline.handoverPlanned === timeline.handoverExpected;
@@ -53,7 +63,13 @@ export default function TimelinePage() {
         {progress.percent > 0 && <span className="glass-chip chip-progress">{progress.completeWords}</span>}
       </PageHead>
 
-      {onPlan ? (
+      {project.phase === "handed-over" ? (
+        <section className="glass-strong flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 py-4" aria-label="Handover">
+          <p className="lettering text-ink-soft">Handed over</p>
+          <p className="figure text-22 text-ink">{formatDate(project.handedOverOn ?? timeline.handoverExpected)}</p>
+          <StatusChip tone="done">Your home is ready</StatusChip>
+        </section>
+      ) : onPlan ? (
         <section className="glass-strong flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 py-4" aria-label="Handover">
           <p className="lettering text-ink-soft">Handover</p>
           <p className="figure text-22 text-ink">{formatDate(timeline.handoverExpected)}</p>
@@ -84,7 +100,14 @@ export default function TimelinePage() {
       <div className="hidden md:block">
         <WeekGantt timeline={timeline} />
       </div>
-      <TimelineList timeline={timeline} requests={requests} weeks={weeks} projectId={PROJECT} mayAsk={asClient} />
+      <TimelineList
+        timeline={timeline}
+        requests={requests}
+        weeks={weeks}
+        projectId={projectId}
+        mayAsk={asClient}
+        portalFrom={project.portalFrom}
+      />
 
       <div className="grid items-start gap-4 md:grid-cols-2 lg:gap-5">
         <section className="glass flex flex-col p-2 sm:p-3" aria-labelledby="added-title">

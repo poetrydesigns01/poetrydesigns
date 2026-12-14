@@ -7,7 +7,7 @@ import { Count, Empty, Initials, Panel } from "@/components/admin/glass-kit";
 import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
 import type { ArchitectMember, ArchitectStrengths, ArchitectSuggestion } from "@/lib/desk";
-import { useDemo, useFirm } from "@/lib/demo-store";
+import { useDemo, useFirm, useSeesArchitectScores, useSessionPerson } from "@/lib/demo-store";
 import { templateOf, type PersonId, type ProjectId } from "@/lib/firm-data";
 import { datePart, formatShortDate } from "@/lib/format";
 import { ProjectSiteTeam } from "./site-team";
@@ -18,7 +18,9 @@ import { useProjectViewer } from "./viewer";
 // they have worked on, how often their drawings pass first time and how fast they turn work
 // round. Invite asks the junior first; Assign puts them on at once. The studio's Team page
 // stays the place to watch each person's work. Then the site team: the Project Manager and the
-// site engineers under him on this project.
+// project engineers under him on this project. How each architect works (turnaround, first-time
+// passes) is for the Project Head, the senior architects and the admin only; everyone else reads
+// the names (Poetry, 12 Dec: scores for seniors and the Project Head).
 
 /** Two or three facts that say why someone fits: "4 city villas · 3.2 d turnaround · 80% first time". */
 export function fitFacts(s: ArchitectStrengths, suggestion?: ArchitectSuggestion): string[] {
@@ -27,7 +29,7 @@ export function fitFacts(s: ArchitectStrengths, suggestion?: ArchitectSuggestion
     kind,
     s.avgTurnaroundDays !== null ? `${s.avgTurnaroundDays.toFixed(1)} d turnaround` : null,
     s.firstTimePercent !== null ? `${s.firstTimePercent}% first time` : s.onTimePercent !== null ? `${s.onTimePercent}% on time` : null,
-    `${s.liveProjects} live`,
+    s.liveProjects > 0 ? `${s.liveProjects} live` : null,
   ].filter((f): f is string => Boolean(f));
   return facts.slice(0, 3);
 }
@@ -41,13 +43,19 @@ export function ProjectTeam({ projectId }: { projectId: ProjectId }) {
   const demo = useDemo();
   const pause = usePause();
   const viewer = useProjectViewer();
+  const seesScores = useSeesArchitectScores(viewer.id);
+  const me = useSessionPerson();
   const p = firm.project(projectId);
   if (!p || p.phase === "draft") return null;
 
   const team = firm.architectTeam(projectId);
   const head = firm.person(team.head);
-  const canManage = viewer.id === team.head || viewer.admin;
-  const by: PersonId = viewer.admin ? "shalini" : viewer.id;
+  // Managing the team (and reading how each architect works) follows whoever signed in: the
+  // Project Head or the admin, never a screen viewed as them from someone else's login.
+  const signedInMay = me === null || me === team.head || firm.person(me)?.role === "admin";
+  const canManage = (viewer.id === team.head || viewer.admin) && signedInMay;
+  const showsFacts = canManage || seesScores;
+  const by: PersonId = viewer.admin ? demo.actor("admin") : viewer.id;
   const ranked = firm.suggestArchitects(projectId);
   const suggestions = canManage && p.phase !== "handed-over" ? ranked : [];
   const mine = team.members.find((m) => m.personId === viewer.id && m.state === "invited");
@@ -72,7 +80,7 @@ export function ProjectTeam({ projectId }: { projectId: ProjectId }) {
         <span className="grid min-w-0 justify-items-start gap-1">
           <span className="max-w-full truncate text-15 font-semibold">{name}</span>
           <span className="max-w-full text-13 text-ink-soft">
-            {m.state === "invited" ? `${since(m.since)} · ${firstOf(m.by)}` : facts.join(" · ")}
+            {m.state === "invited" ? `${since(m.since)} · ${firstOf(m.by)}` : showsFacts ? facts.join(" · ") : "Architect"}
           </span>
           <StatusChip tone={m.state === "invited" ? "waiting" : "done"}>{m.state === "invited" ? "Invited" : "Assigned"}</StatusChip>
         </span>

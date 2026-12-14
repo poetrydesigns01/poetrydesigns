@@ -1,20 +1,15 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { TODAY } from "./demo-data";
 import type { ProjectView, RequestView } from "./firm";
 import type { CatalogueItem, FirmEvent, Person, PersonId, Post, ProjectId, Receipt } from "./firm-data";
 import { addDays, datePart, daysBetween, formatShortDate } from "./format";
-import { requestStatusWords, stageName } from "./words";
+import { receivedLeftWords, requestStatusWords, stageName } from "./words";
 import {
   changeStartsAt,
   DESIGN_STAGES,
   PAYMENT_DAYS,
   REQUEST_LEAD_DAYS,
-  seedDesignItems,
-  seedSiteTasks,
-  seedThreadReads,
-  seedWorkOrders,
   siteTaskTitle,
   DESIGN_SHEETS,
   DESIGN_TITLES,
@@ -42,6 +37,9 @@ import {
   type WorkflowStageId,
   type WorkflowTrack,
 } from "./workflow-template";
+import { today } from "./clock";
+import { numbersInOrder, nextUnder, yearPrefix } from "./doc-numbers";
+import { seedRecords } from "./seed";
 
 // The redesigned portal's derivations: payment gating, stage-wise design items, the
 // timeline, chat ticks and site tasks. Pure: worked out from the seed in portal-data.ts,
@@ -82,8 +80,18 @@ export type PaymentStageView = {
   received: number;
   outstanding: number;
   state: PaymentState;
-  /** "Locked", "Demand letter raised", "Payment made", "Payment received", ... */
+  /**
+   * The staff's words: "Locked", "Demand letter raised", "Payment made", "Payment received", ...
+   * "Demand letter raised" only when there is a letter (`hasLetter`): money received with no
+   * letter yet (a booking token against the sign-up) reads "Letter to raise".
+   */
   status: string;
+  /** The client's words: the same, but "Letter coming" where staff read "Letter to raise". */
+  clientStatus: string;
+  /** A demand letter was raised for it (in the seed or in this tab). */
+  hasLetter: boolean;
+  /** Part received: "₹2,50,000 received, ₹1,48,840 left" (with GST), the same on every screen; "" otherwise. */
+  partWords: string;
   tone: Tone;
   /** How far the work before its due point has got. */
   work: "not-started" | "in-progress" | "done";
@@ -420,8 +428,10 @@ export type SiteTaskView = {
    * is not marked complete yet. Only the site's open stage takes work.
    */
   locked: boolean;
-  /** Why, in words, when locked: "Instalment 5 not in", "Opens when stage 4 is complete". */
+  /** Why, in words, when locked: "Instalment 5 not in", "Opens when stage 4 is complete". Money: never on a site screen. */
   lockWords: string | null;
+  /** The same for the site, never naming a payment: "Waiting to open", "Opens when stage 4 is complete", "Opens after stage 4". */
+  siteLockWords: string | null;
   /** Past its planned end and not finished. */
   late: boolean;
   /** A design task the client still has to approve. */
@@ -454,8 +464,10 @@ export type SiteMilestoneView = {
   blockedBy: number | null;
   /** The stage that must be marked complete first (the next milestone always waits on the one in hand); null for the one in hand. */
   waitsOn: number | null;
-  /** Why, in words, when locked: "Instalment 5 not in", "Opens when stage 4 is complete", "Opens after stage 4 and instalment 5". */
+  /** Why, in words, when locked: "Instalment 5 not in", "Opens when stage 4 is complete", "Opens after stage 4 and instalment 5". Money: never on a site screen. */
   lockWords: string | null;
+  /** The same for the site, never naming a payment: "Waiting to open", "Opens when stage 4 is complete", "Opens after stage 4". */
+  siteLockWords: string | null;
   /** The site's own figure from its newest weekly upload for the milestone, when there is one (`reported`); else the average of the tasks' progress. */
   percent: number;
   /** The percent is the weekly upload's figure. */
@@ -476,7 +488,7 @@ export type SiteStageView = SiteMilestoneView & {
 /** Whether a material request is early enough: raised at least REQUEST_LEAD_DAYS before it is needed. */
 export function checkLeadTime(
   neededBy: string,
-  raisedOn: string = TODAY,
+  raisedOn: string = today(),
 ): { ok: boolean; days: number; earliestNeededBy: string; requestBy: string } {
   const days = daysBetween(datePart(raisedOn), neededBy);
   return {
@@ -519,18 +531,28 @@ function designVersions(
 
 /** The seeded design item of a project, if any. */
 function designSeedOf(projectId: ProjectId, id: string): DesignItemSeed | undefined {
-  return seedDesignItems.find((d) => d.projectId === projectId && d.id === id);
+  return seedRecords().designItems.find((d) => d.projectId === projectId && d.id === id);
 }
 
-/** Where a seeded design item stands, as a plan task: approved is done, anything uploaded is in progress. */
-export function seededDesignState(
+/** Whether this tab holds an upload of a design item: it then stands by its own versions, on any house. */
+function hasDesignUpload(projectId: ProjectId, id: string, events: FirmEvent[]): boolean {
+  return events.some((e) => e.kind === "design.uploaded" && e.projectId === projectId && e.designId === id);
+}
+
+/**
+ * Where a design item stands, as a plan task: approved by the client is done, anything uploaded
+ * is in progress. Every house is read the same way: a seeded item from its seed and this tab's
+ * uploads and decisions, an item with no seed from this tab's alone. Null only for an item with
+ * no seed and nothing uploaded here: it follows its plan task.
+ */
+export function designTaskState(
   projectId: ProjectId,
   id: string,
   events: FirmEvent[],
 ): { state: "done" | "in-progress" | "not-started"; doneOn?: string; startedOn?: string } | null {
   const seed = designSeedOf(projectId, id);
-  if (!seed) return null;
-  const versions = designVersions(projectId, id, seed.versions, events);
+  if (!seed && !hasDesignUpload(projectId, id, events)) return null;
+  const versions = designVersions(projectId, id, seed?.versions ?? [], events);
   const latest = versions[versions.length - 1];
   if (!latest) return { state: "not-started" };
   const startedOn = datePart(versions[0].uploadedAt);
@@ -568,7 +590,6 @@ type Portal = {
   nextWorkOrderNo: string;
 };
 
-const CLIENT_IDS = new Set<PersonId>(["meera", "arjun"]);
 
 function sum(values: number[]): number {
   return values.reduce((total, value) => total + value, 0);
@@ -701,7 +722,7 @@ export function derivePortal(input: PortalInput): Portal {
     ];
 
     const weeks: TimelineWeek[] = [];
-    const isNow = (start: string, end: string) => start <= TODAY && TODAY <= end;
+    const isNow = (start: string, end: string) => start <= today() && today() <= end;
     for (let w = 1; w < WORKFLOW_TEMPLATE.overlap.pre; w++) {
       const start = weekStart(plan, "pre", w);
       const end = weekEnd(plan, "pre", w);
@@ -727,7 +748,8 @@ export function derivePortal(input: PortalInput): Portal {
       todayWeek: plan.todayWeek,
       extraDays: sum(approved.map((c) => c.days)),
       handoverPlanned: handover.plannedEnd,
-      handoverExpected: handover.expectedEnd,
+      // Once the house is handed over, the day it was: never a planned week still ahead.
+      handoverExpected: handover.state === "done" && handover.doneOn ? handover.doneOn : handover.expectedEnd,
       changes: approved,
       inPlan,
       pending,
@@ -772,8 +794,12 @@ export function derivePortal(input: PortalInput): Portal {
       else state = "open";
 
       const letterRaisedAt = m.raisedAt ?? raisedEvent?.at;
+      // A letter really exists: raised in the seed or here. A booking token against the sign-up
+      // makes the row "due" (the rest may be paid and recorded) with no letter behind it.
+      const hasLetter = !!m.letterNo || !!letterRaisedAt;
+      const noLetter = state === "due" && !hasLetter;
       const dueDate = raised && letterRaisedAt ? addDays(datePart(letterRaisedAt), PAYMENT_DAYS) : null;
-      const overdueDays = state === "due" && dueDate ? Math.max(0, daysBetween(dueDate, TODAY)) : 0;
+      const overdueDays = state === "due" && dueDate ? Math.max(0, daysBetween(dueDate, today())) : 0;
       const status =
         state === "paid"
           ? "Payment received"
@@ -782,7 +808,9 @@ export function derivePortal(input: PortalInput): Portal {
             : state === "due"
               ? overdueDays > 0
                 ? `Overdue ${overdueDays} ${overdueDays === 1 ? "day" : "days"}`
-                : "Demand letter raised"
+                : noLetter
+                  ? "Letter to raise"
+                  : "Demand letter raised"
               : state === "work-done"
                 ? requested
                   ? "Letter requested"
@@ -798,7 +826,9 @@ export function derivePortal(input: PortalInput): Portal {
           : state === "due"
             ? overdueDays > 0
               ? "late"
-              : "done"
+              : noLetter
+                ? "waiting"
+                : "done"
             : state === "client-paid" || state === "work-done"
               ? "waiting"
               : state === "locked"
@@ -807,7 +837,7 @@ export function derivePortal(input: PortalInput): Portal {
 
       const inst = instalmentOf(m.n);
       const fallsIn = fallsInMilestone(m.n);
-      const plannedDueDate = plan && inst ? weekStart(plan, inst.clock, inst.week) : (p.signedOn ?? TODAY);
+      const plannedDueDate = plan && inst ? weekStart(plan, inst.clock, inst.week) : (p.signedOn ?? today());
       const expectedDueDate = addDays(plannedDueDate, extra ? extra(fallsIn || null) : 0);
       const unlocks = inst?.unlocks ?? null;
       list.push({
@@ -824,10 +854,13 @@ export function derivePortal(input: PortalInput): Portal {
         outstanding: Math.max(0, m.total - received),
         state,
         status,
+        clientStatus: noLetter && overdueDays === 0 ? "Letter coming" : status,
+        hasLetter,
+        partWords: receivedLeftWords(received, m.total),
         tone,
         work,
         workDoneAt:
-          m.fallsInDoneOn && m.fallsInDoneOn <= (letterRaisedAt ? datePart(letterRaisedAt) : TODAY) ? m.fallsInDoneOn : undefined,
+          m.fallsInDoneOn && m.fallsInDoneOn <= (letterRaisedAt ? datePart(letterRaisedAt) : today()) ? m.fallsInDoneOn : undefined,
         dueWeek: inst?.week ?? 1,
         dueClock: inst?.clock ?? "pre",
         // The week the instalment is now expected in, as a date (no week codes): a client change can move it later.
@@ -850,7 +883,8 @@ export function derivePortal(input: PortalInput): Portal {
         locked: state === "locked",
         blockedBy: state === "locked" && previous ? previous.n : null,
         canRequestLetter: state === "work-done" && !requested,
-        canRaiseLetter: state === "work-done",
+        // Also the rest of a sign-up that came in part with no letter behind it.
+        canRaiseLetter: state === "work-done" || noLetter,
         canMarkPaid: state === "due",
         canConfirm: state === "due" || state === "client-paid",
       });
@@ -879,13 +913,14 @@ export function derivePortal(input: PortalInput): Portal {
           dueEnd: addDays(dueStart, 6),
           dueDate: s.dueDate,
           reached:
-            TODAY >= dueStart ||
+            today() >= dueStart ||
             s.state === "work-done" ||
             s.state === "due" ||
             s.state === "client-paid" ||
             s.state === "paid",
           state: s.state,
-          status: s.status,
+          // The client reads this too: "Letter coming", never the staff's "Letter to raise".
+          status: s.clientStatus,
           tone: s.tone,
         };
       });
@@ -902,10 +937,11 @@ export function derivePortal(input: PortalInput): Portal {
       const items: DesignItemView[] = s.tasks.map((id) => {
         const task = plan.tasks.find((t) => t.templateId === id) as PlanTaskView | undefined;
         const seed = designSeedOf(p.id, id);
-        // Without a seed, an item follows its plan task: done is approved, under way is waiting.
+        // Without a seed, an item uploaded in this tab stands by its own versions (the plan task
+        // follows them); one never uploaded here follows its plan task: done is approved.
         const base: DesignItemVersionSeed[] = seed
           ? seed.versions
-          : task && task.state === "done"
+          : task && task.state === "done" && !hasDesignUpload(p.id, id, events)
             ? [
                 {
                   version: 1,
@@ -973,10 +1009,10 @@ export function derivePortal(input: PortalInput): Portal {
   // ---- Chat ----
   const chats = new Map<ProjectId, ChatPost[]>();
   const reads = [
-    ...seedThreadReads,
+    ...seedRecords().threadReads,
     ...of("thread.read").map((e) => ({ projectId: e.projectId, by: e.by, at: e.at })),
   ];
-  const sideOf = (id: PersonId): "client" | "team" => (CLIENT_IDS.has(id) ? "client" : "team");
+  const sideOf = (id: PersonId): "client" | "team" => (personOf(id)?.role === "client" ? "client" : "team");
   const byProject = new Map<ProjectId, Post[]>();
   for (const post of input.posts) byProject.set(post.projectId, [...(byProject.get(post.projectId) ?? []), post]);
   for (const [projectId, list] of byProject) {
@@ -1002,7 +1038,7 @@ export function derivePortal(input: PortalInput): Portal {
           const otherActs = side === "client" ? teamActs : clientActs;
           ticks = otherReads.some((at) => at >= post.at)
             ? "read"
-            : otherActs.some((at) => at > post.at) || datePart(post.at) < TODAY
+            : otherActs.some((at) => at > post.at) || datePart(post.at) < today()
               ? "delivered"
               : "sent";
         }
@@ -1036,11 +1072,13 @@ export function derivePortal(input: PortalInput): Portal {
     done: "Done",
   };
   const WORK_TONE: Record<WorkOrderStatus, Tone> = { requested: "waiting", booked: "progress", "on-site": "progress", done: "done" };
-  const firstWorkOrder = Math.max(30, ...seedWorkOrders.map((w) => Number(w.id.slice(-3)))) + 1;
+  // Each work order asked for here is numbered under the year it was asked in ("WO-2027-001").
+  const seededWorkOrders = seedRecords().workOrders.map((w) => w.id);
+  const liveWorkOrderIds = numbersInOrder("WO", of("work-order.requested").map((e) => e.at), seededWorkOrders, 3);
   const workOrders: WorkOrderView[] = [
-    ...seedWorkOrders.map((w) => ({ ...w })),
+    ...seedRecords().workOrders.map((w) => ({ ...w })),
     ...of("work-order.requested").map((e, i) => ({
-      id: `WO-2026-${String(firstWorkOrder + i).padStart(3, "0")}`,
+      id: liveWorkOrderIds[i],
       projectId: e.projectId,
       taskId: e.taskId,
       trade: e.trade,
@@ -1099,7 +1137,7 @@ export function derivePortal(input: PortalInput): Portal {
   const progressOf = (taskId: string) => [...of("site-task.progress")].reverse().find((e) => e.taskId === taskId);
 
   const siteTaskOf = (p: ProjectView, task: PlanTaskView, design: DesignItemView | undefined): SiteTaskView => {
-    const seed = seedSiteTasks.find((t) => t.id === task.id);
+    const seed = seedRecords().siteTasks.find((t) => t.id === task.id);
     const refs = seed?.requests ?? [];
     // "MR-2026-0136#0136-2" links one line of a request; a bare number links every line.
     const linked = [
@@ -1131,7 +1169,7 @@ export function derivePortal(input: PortalInput): Portal {
           neededBy: m.neededBy,
           requestBy: lead.requestBy,
           short: !lead.ok,
-          daysToRequest: daysBetween(TODAY, lead.requestBy),
+          daysToRequest: daysBetween(today(), lead.requestBy),
         };
       });
     const materials = [...linked, ...planned];
@@ -1157,12 +1195,12 @@ export function derivePortal(input: PortalInput): Portal {
       ...gate.toReceive.map((d) => ({ kind: "drawing" as const, label: `${d.sheet} rev ${d.rev} to receive`, days: 0 })),
       ...materials
         .filter((m) =>
-          m.status === "to-request" ? m.daysToRequest < 0 : m.status !== "delivered" && daysBetween(m.neededBy, TODAY) > 0,
+          m.status === "to-request" ? m.daysToRequest < 0 : m.status !== "delivered" && daysBetween(m.neededBy, today()) > 0,
         )
         .map((m) => ({
           kind: "material" as const,
           label: `${catalogueName(m.material)} ${m.status === "to-request" ? "to request" : "late"}`,
-          days: m.status === "to-request" ? -m.daysToRequest : daysBetween(m.neededBy, TODAY),
+          days: m.status === "to-request" ? -m.daysToRequest : daysBetween(m.neededBy, today()),
         })),
     ];
     const percent = task.percent;
@@ -1184,6 +1222,7 @@ export function derivePortal(input: PortalInput): Portal {
       state: task.state === "done" ? "done" : percent > 0 || task.state === "in-progress" ? "in-progress" : "not-started",
       locked: task.state === "locked",
       lockWords: task.state === "locked" && task.milestone !== null ? `Instalment ${task.milestone} not in` : null,
+      siteLockWords: task.state === "locked" ? "Waiting to open" : null,
       late: task.late,
       waitingForClient,
       materials,
@@ -1213,10 +1252,13 @@ export function derivePortal(input: PortalInput): Portal {
           : stage.locked
             ? `Instalment ${n} not in`
             : null;
+      // The site's words: the stage before, or only "Waiting to open"; never the instalment.
+      const siteLockWords =
+        waitsOn !== null ? (stage.locked ? `Opens after stage ${waitsOn}` : `Opens when stage ${waitsOn} is complete`) : stage.locked ? "Waiting to open" : null;
       const tasks = stage.tasks
         .filter((t) => t.track === "engineering" || t.track === "design")
         .map((t) => siteTaskOf(p, t, items.find((i) => i.id === t.templateId)))
-        .map((t) => (waitsOn !== null && t.track === "engineering" ? { ...t, locked: true, lockWords } : t));
+        .map((t) => (waitsOn !== null && t.track === "engineering" ? { ...t, locked: true, lockWords, siteLockWords } : t));
       const stageInfo = milestoneStage(n);
       const site = tasks.filter((t) => t.track === "engineering");
       const begun = site.some((t) => t.state !== "not-started");
@@ -1232,6 +1274,7 @@ export function derivePortal(input: PortalInput): Portal {
         blockedBy: stage.locked ? n : null,
         waitsOn,
         lockWords,
+        siteLockWords,
         percent: stage.reported ? stage.percent : tasks.length > 0 ? Math.round(sum(tasks.map((t) => t.percent)) / tasks.length) : 0,
         reported: stage.reported,
         tasks,
@@ -1253,6 +1296,6 @@ export function derivePortal(input: PortalInput): Portal {
     sites,
     workOrders,
     drawings: drawingViews,
-    nextWorkOrderNo: `WO-2026-${String(firstWorkOrder + of("work-order.requested").length).padStart(3, "0")}`,
+    nextWorkOrderNo: nextUnder(yearPrefix("WO", today()), [...seededWorkOrders, ...liveWorkOrderIds], 3),
   };
 }

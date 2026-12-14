@@ -13,9 +13,9 @@ import { useProjectViewer } from "./viewer";
 import "./site-progress.css";
 
 // The site team on one project: the Project Manager, who runs every site, and under him the
-// site engineers he has put on this one. Where the site stands (its stage and the stage's
+// project engineers he has put on this one. Where the site stands (its stage and the stage's
 // clock) sits beside the title. The delay score shows as a chip only to those who may see it:
-// the Project Manager and the admin, never a site engineer, an architect or anyone else.
+// the Project Manager and the admin, never a project engineer, an architect or anyone else.
 
 export function ProjectSiteTeam({ projectId }: { projectId: ProjectId }) {
   const firm = useFirm();
@@ -24,7 +24,8 @@ export function ProjectSiteTeam({ projectId }: { projectId: ProjectId }) {
   const p = firm.project(projectId);
   if (!p || p.phase === "draft") return null;
 
-  const manager = firm.person(firm.projectManager);
+  // The Project Manager named on the project (a running project's picker), else the post's.
+  const manager = firm.person(p.team.manager ?? firm.projectManager);
   const engineers = p.team.engineers
     .filter((id) => !firm.isProjectManager(id))
     .map((id) => firm.person(id))

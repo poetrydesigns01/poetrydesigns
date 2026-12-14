@@ -28,12 +28,11 @@ function isSpecEvent(e: FirmEvent): e is SpecEvent {
   return SPEC_KINDS.has(e.kind);
 }
 
-const ADMIN: PersonId = "shalini";
 
-export function SpecsTab() {
+export function SpecsTab({ initialSpec }: { initialSpec?: SpecId }) {
   const demo = useDemo();
   const firm = useFirm();
-  const [chosen, setChosen] = useState<SpecId>("cb6");
+  const [chosen, setChosen] = useState<SpecId>(initialSpec ?? "cb6");
   const sheet = firm.spec(chosen);
   const events = demo.events.filter(isSpecEvent).filter((e) => e.specId === chosen);
   const lastRate = events.findLast((e) => e.kind === "spec.rate-set");
@@ -94,7 +93,7 @@ function RateEditor({ sheet, last, chooser }: { sheet: SpecSheet; last?: SpecEve
       what: `${sheet.code} rate, ${inr(to)} per sq ft`,
       origin,
       commit: () => {
-        demo.setSpecRate(sheet.id, to, reason, ADMIN);
+        demo.setSpecRate(sheet.id, to, reason, demo.actor("admin"));
       },
     });
   };
@@ -318,7 +317,7 @@ function MasterLine({
     pause.start({
       what: `${particular} on ${sheet.code}`,
       commit: () => {
-        demo.editSpecLine(sheet.id, line.id, { particular, spec, status: v.status }, v.reason, ADMIN);
+        demo.editSpecLine(sheet.id, line.id, { particular, spec, status: v.status }, v.reason, demo.actor("admin"));
         onOpen(false);
       },
     });
@@ -335,7 +334,7 @@ function MasterLine({
           line.id,
           { particular: original.particular, spec: original.spec, status: original.status },
           "Back to the sheet",
-          ADMIN,
+          demo.actor("admin"),
         );
         onOpen(false);
       },
@@ -350,7 +349,7 @@ function MasterLine({
     pause.start({
       what: `Remove ${line.particular} from ${sheet.code}`,
       commit: () => {
-        demo.removeSpecLine(sheet.id, line.id, why, ADMIN);
+        demo.removeSpecLine(sheet.id, line.id, why, demo.actor("admin"));
         onOpen(false);
       },
     });
@@ -463,7 +462,7 @@ function AddLine({
     pause.start({
       what: `Add ${particular} to ${sheet.code}`,
       commit: () => {
-        demo.addSpecLine(sheet.id, sectionId, { particular, spec: v.spec.trim(), status: v.status }, v.reason, ADMIN);
+        demo.addSpecLine(sheet.id, sectionId, { particular, spec: v.spec.trim(), status: v.status }, v.reason, demo.actor("admin"));
         onOpen(false);
       },
     });

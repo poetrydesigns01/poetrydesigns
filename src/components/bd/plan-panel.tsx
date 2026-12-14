@@ -4,13 +4,12 @@
 "use client";
 
 import { useId, useState } from "react";
-import { dated, day, Empty, IconCheck, Panel } from "@/components/architect/glass-ui";
+import { dated, day, Empty, IconCheck, Panel, rowBtn, rowPrimary } from "@/components/architect/glass-ui";
 import { planChip, PlanStrip, STAGE_TONE, weekNowLabel, weeksLabel, type StripRow } from "@/components/architect/plan-bits";
 import { field } from "@/components/register/chips";
 import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
-import { TODAY } from "@/lib/demo-data";
-import { useDemo, useFirm, useViewer } from "@/lib/demo-store";
+import { useDemo, useFirm } from "@/lib/demo-store";
 import type { DraftView, Firm } from "@/lib/firm";
 import type { ProjectId } from "@/lib/firm-data";
 import { datePart, shortWeekdayDate } from "@/lib/format";
@@ -18,9 +17,12 @@ import type { Tone } from "@/lib/portal";
 import { defaultConstructionStart, mondayOf, stageDates, type PlanTaskView, type PlanView } from "@/lib/workflow-plan";
 import { WORKFLOW_TEMPLATE } from "@/lib/workflow-template";
 import { stageName } from "@/lib/words";
+import { today as clockToday } from "@/lib/clock";
+import { useActor } from "./prospect-bits";
 
 // The end of onboarding: the project code and the plan generated from Poetry's workflow
-// template, every stage on its planned weeks. Also every task the workbook gives the business
+// template when the workspace opened (from the signing week; BD may move its start until
+// construction begins), every stage on its planned weeks. Also every task the workbook gives the business
 // team (as manager or support), which BD follows on Today. The floor plan drafts and the 3D
 // elevation options fold into one row each, with a count of the client's approvals.
 
@@ -169,11 +171,11 @@ function Figure({ label, value }: { label: string; value: string }) {
 function Generate({ draft, id }: { draft: DraftView; id: ProjectId }) {
   const demo = useDemo();
   const firm = useFirm();
-  const meId = useViewer("bd").id;
+  const actor = useActor();
   const pause = usePause();
   const startId = useId();
   const p = firm.project(id);
-  const signed = draft.step3?.signedOn ?? (draft.openedAt ? datePart(draft.openedAt) : TODAY);
+  const signed = draft.step3?.signedOn ?? (draft.openedAt ? datePart(draft.openedAt) : clockToday());
   const [start, setStart] = useState(() => mondayOf(signed));
   if (!p) return null;
 
@@ -200,7 +202,7 @@ function Generate({ draft, id }: { draft: DraftView; id: ProjectId }) {
     pause.start({
       what: `Plan for ${p.name}, from ${shortWeekdayDate(from)}`,
       origin,
-      commit: () => record({ kind: "plan.generated", projectId: id, preStart: from, by: meId }),
+      commit: () => record({ kind: "plan.generated", projectId: id, preStart: from, by: actor }),
     });
   };
 
@@ -241,6 +243,65 @@ function Generate({ draft, id }: { draft: DraftView; id: ProjectId }) {
   );
 }
 
+/**
+ * "Change the start week": the plan is made when the workspace opens, from the signing week.
+ * Until construction begins BD may move its start; the plan is laid again from that week.
+ */
+function ChangeStart({ id, plan }: { id: ProjectId; plan: PlanView }) {
+  const demo = useDemo();
+  const firm = useFirm();
+  const actor = useActor();
+  const pause = usePause();
+  const startId = useId();
+  const [open, setOpen] = useState(false);
+  const [start, setStart] = useState(plan.preStart);
+  const p = firm.project(id);
+  if (!p || p.phase !== "invited" || plan.todayWeek >= 1) return null;
+  const save = (origin: HTMLElement) => {
+    if (pause.pending !== null || start === plan.preStart) return setOpen(false);
+    const { record } = demo;
+    const from = start;
+    pause.start({
+      what: `Plan for ${p.name}, from ${shortWeekdayDate(from)}`,
+      origin,
+      commit: () => {
+        record({ kind: "plan.generated", projectId: id, preStart: from, by: actor });
+        setOpen(false);
+      },
+    });
+  };
+  return (
+    <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+      {open ? (
+        <>
+          <label htmlFor={startId} className="grid gap-1">
+            <span className="text-15 font-semibold">New start week</span>
+            <input
+              id={startId}
+              type="date"
+              className={`${field} min-w-0`}
+              value={start}
+              onChange={(e) => {
+                if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) setStart(mondayOf(e.target.value));
+              }}
+            />
+          </label>
+          <button type="button" className={rowPrimary} aria-disabled={pause.pending !== null || undefined} onClick={(e) => save(e.currentTarget)}>
+            Move the plan
+          </button>
+          <button type="button" className={rowBtn} onClick={() => (setOpen(false), setStart(plan.preStart))}>
+            Cancel
+          </button>
+        </>
+      ) : (
+        <button type="button" className={rowBtn} onClick={() => setOpen(true)}>
+          Change the start week
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** After: the code, the weeks, and the business team's tasks on it. */
 function Generated({ id, plan }: { id: ProjectId; plan: PlanView }) {
   const firm = useFirm();
@@ -256,6 +317,7 @@ function Generated({ id, plan }: { id: ProjectId; plan: PlanView }) {
           <Figure label="Handover" value={handover ? dated(handover) : "Not set"} />
         </div>
       </div>
+      <ChangeStart key={plan.preStart} id={id} plan={plan} />
       <PlanStrip rows={stripRows(plan)} today={todayOf(plan)} label="Planned weeks" />
       <section aria-label="Business team" className="grid gap-1">
         <h3 className="px-1 text-15 font-semibold text-ink">Business team</h3>

@@ -4,27 +4,48 @@
 "use client";
 
 import Link from "next/link";
+import { useId } from "react";
 import { dayWords } from "@/components/admin/admin-data";
 import { Count, GlassTable, inrShort, Panel, StatCard, StatRow, WaitChip } from "@/components/admin/glass-kit";
 import { requestChip } from "@/components/finance/request-words";
 import { useStaffRole } from "@/components/register/staff-shell";
 import { StatusChip } from "@/components/register/status-chip";
-import { useFirm } from "@/lib/demo-store";
+import { HouseFacts, SpecSections } from "@/components/specs/house-sheet";
+import { useFirm, useSeesMoney } from "@/lib/demo-store";
 import type { PoView, RequestView } from "@/lib/firm";
 import type { ProjectId } from "@/lib/firm-data";
 import { inr } from "@/lib/format";
 import type { WorkOrderView } from "@/lib/portal";
+import { canSeeMoney } from "@/lib/visibility";
 import { stageTag } from "./record-kit";
 
-// What the site has asked for on this project and how procurement answered: the material
-// requests with their status and how long each has waited, the POs sent to vendors, and the
-// work orders for labour and services.
+// The Specification sheet tab (the address keeps /materials; Poetry, 12 Dec): the house's facts
+// (the PID: floor to floor height, plinth, lintel, walls, concrete) and its specification, then,
+// for everyone but the site, the material orders: what the site has asked for and how
+// procurement answered (the material requests with their status and how long each has waited,
+// the POs sent to vendors, and the work orders for labour and services). The site reads the
+// sheet without a rate, a price or an extra charge, and orders material inside the open stage.
 
 export function ProjectMaterials({ projectId }: { projectId: ProjectId }) {
   const firm = useFirm();
   const role = useStaffRole();
+  const money = useSeesMoney() && canSeeMoney(role);
   const p = firm.project(projectId);
   if (!p || p.phase === "draft") return null;
+  return (
+    <div className="grid gap-5 @container">
+      <HouseFacts projectId={projectId} />
+      <SpecSections projectId={projectId} moneyFree={!money} />
+      {role !== "site" && <MaterialOrders projectId={projectId} money={money} />}
+    </div>
+  );
+}
+
+/** The project's material requests, POs and work orders, under one heading. PO values only for the roles that see money. */
+function MaterialOrders({ projectId, money }: { projectId: ProjectId; money: boolean }) {
+  const firm = useFirm();
+  const role = useStaffRole();
+  const headId = useId();
   const requests = firm.requests.filter((r) => r.projectId === projectId).sort((a, b) => b.at.localeCompare(a.at));
   const open = requests.filter((r) => !r.queued && (r.status === "New" || r.status === "Seen" || r.status === "PO in part"));
   const pos = firm.pos.filter((po) => po.projectId === projectId).sort((a, b) => b.at.localeCompare(a.at));
@@ -52,8 +73,11 @@ export function ProjectMaterials({ projectId }: { projectId: ProjectId }) {
   };
 
   return (
-    <div className="grid gap-5 @container">
-      <StatRow cols={4} label="Materials at a glance">
+    <section aria-labelledby={headId} className="grid gap-5 pt-3">
+      <h2 id={headId} className="display text-22 text-ink">
+        Material orders
+      </h2>
+      <StatRow cols={money ? 4 : 3} label="Material orders at a glance">
         <StatCard label="Requests" value={requests.length} icon="box" />
         <StatCard
           label="Waiting on a PO"
@@ -61,7 +85,7 @@ export function ProjectMaterials({ projectId }: { projectId: ProjectId }) {
           sub={open.some((r) => r.late) ? <span className="late-text">{open.filter((r) => r.late).length} late</span> : undefined}
           icon="clock"
         />
-        <StatCard label="Ordered" value={inrShort(pos.reduce((t, po) => t + po.amount, 0))} sub="Before GST" icon="truck" />
+        {money && <StatCard label="Ordered" value={inrShort(pos.reduce((t, po) => t + po.amount, 0))} sub="Before GST" icon="truck" />}
         <StatCard label="Delivered" value={delivered} icon="check" />
       </StatRow>
 
@@ -133,7 +157,7 @@ export function ProjectMaterials({ projectId }: { projectId: ProjectId }) {
                 ),
               },
               { label: "Date", width: "w-24", cell: (po) => <span className="font-normal">{dayWords(po.at)}</span> },
-              { label: "With GST", align: "right", cell: (po) => <span className="figure">{inr(po.total)}</span> },
+              ...(money ? [{ label: "With GST", align: "right" as const, cell: (po: PoView) => <span className="figure">{inr(po.total)}</span> }] : []),
               {
                 label: "Bill",
                 phone: false,
@@ -175,6 +199,6 @@ export function ProjectMaterials({ projectId }: { projectId: ProjectId }) {
           />
         </Panel>
       </div>
-    </div>
+    </section>
   );
 }

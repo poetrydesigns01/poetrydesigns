@@ -10,7 +10,6 @@ import { useOnHidden, usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
 import { ICON_ACTION } from "@/components/specs/edit-lines";
 import { useDemo, useFirm } from "@/lib/demo-store";
-import type { PersonId } from "@/lib/firm-data";
 import { formatStampShort } from "@/lib/format";
 import { rackRateWords, type RackRateView } from "@/lib/pricing";
 import { rackRateFields, type RackRateField, type RackRateId } from "@/lib/pricing-data";
@@ -21,7 +20,6 @@ import { Count, Icon, Panel, ROW_ACTION } from "./glass-kit";
 // changes each figure through the pause; one not entered is marked "To enter", and a new
 // revised pricing line asks for its figure until it is. Lines already saved keep theirs.
 
-const ADMIN: PersonId = "shalini";
 
 const BASIS_WORDS: Record<RackRateView["basis"], string> = {
   sum: "Lump sum",
@@ -176,7 +174,7 @@ function RackForm({
     pause.start({
       what: changes.length === 1 && changes[0].to === null ? `${fieldWhat(rate, changes[0].f)}, cleared` : `${rate.name} rack rate, ${words}`,
       commit: () => {
-        for (const c of changes) demo.setRackRate(rate.id, c.f, c.to, why, ADMIN);
+        for (const c of changes) demo.setRackRate(rate.id, c.f, c.to, why, demo.actor("admin"));
         onSaved();
       },
     });

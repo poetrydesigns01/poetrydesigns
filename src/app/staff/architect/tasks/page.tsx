@@ -3,7 +3,7 @@
  */
 import { ArchitectTasks } from "@/components/architect/tasks";
 
-// The architect's own task sheet, the week's hours, and time logged inline.
+// The architect's task sheet, the week's hours, and what he sent to site.
 export default function ArchitectTasksPage() {
   return <ArchitectTasks />;
 }

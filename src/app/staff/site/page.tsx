@@ -3,7 +3,7 @@
  */
 import { SiteToday } from "@/components/site/site-today";
 
-// The Project Manager's Today for one site: the stage board, the open stage, and the week's photos.
+// The site's Today: what waits on the person across every house they hold; the Project Manager also sees who is holding things up.
 export default function SitePage() {
   return <SiteToday />;
 }

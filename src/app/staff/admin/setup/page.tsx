@@ -1,9 +1,15 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
+import { Suspense } from "react";
 import { SetupPage } from "@/components/admin/setup-page";
 
-// Category templates, the material catalogue, vendors, the email rules and the platform.
+// Project types, specs, rack rates, drawings, stage materials, the catalogue, vendors, fees,
+// notifications and the platform. The tab is in the address, so the page waits for it.
 export default function AdminSetupPage() {
-  return <SetupPage />;
+  return (
+    <Suspense>
+      <SetupPage />
+    </Suspense>
+  );
 }

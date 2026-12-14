@@ -698,4 +698,4 @@ export const seedContacts: ContactSeed[] = [
 ];
 
 /** The appraisal period screens open on. */
-export const APPRAISAL_PERIOD = { from: "2026-05-01", to: "2026-11-11", label: "May to Nov 2026" };
+export const APPRAISAL_PERIOD = { from: "2026-05-01", to: "2026-11-11", label: "{{2026-05-01..2026-11-11|month-range}}" };

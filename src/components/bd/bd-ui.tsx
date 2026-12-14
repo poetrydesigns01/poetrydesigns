@@ -4,6 +4,27 @@
 "use client";
 
 import { useId } from "react";
+import { StaffBoard } from "@/components/register/staff-board";
+import { EmptyCard } from "@/components/shared/empty-card";
+
+// Small pieces shared by the business development screens: a segmented choice and the card an
+// address with no such lead, client or estimate shows. The tab title a record names is in
+// components/shared/tab-title.ts.
+
+/**
+ * An address whose lead, client or estimate this tab does not hold (an old link, or one typed
+ * in): the board with the way back, and one plain card. Never a 404 or a crash.
+ */
+export function MissingRecord({ place, words, back }: { place: string; words: string; back: { label: string; href: string } }) {
+  return (
+    <>
+      <StaffBoard place={place} headline="Not found" back={back} chip={false} />
+      <div className="mt-6 grid gap-4 lg:mt-8">
+        <EmptyCard words={words} icon="alert" action={back} />
+      </div>
+    </>
+  );
+}
 
 // A segmented choice on glass: every option on screen, the chosen one filled rosewood. Used
 // for filters (level, mine or everyone) and for the enquiry form's one-of choices.

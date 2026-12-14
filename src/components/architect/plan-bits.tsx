@@ -1,13 +1,13 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { TODAY } from "@/lib/demo-data";
-import { addDays, daysBetween } from "@/lib/format";
-import type { PlanStageState, PlanTaskView, PlanView } from "@/lib/workflow-plan";
+import { addDays } from "@/lib/format";
+import { mondayOf as calendarMonday, type PlanStageState, type PlanTaskView, type PlanView } from "@/lib/workflow-plan";
 import type { WorkflowClock } from "@/lib/workflow-template";
 import type { Tone } from "@/lib/portal";
 import { dateRangeWords, weeksSpanWords } from "@/lib/words";
 import { day } from "./glass-ui";
+import { today as clockToday } from "@/lib/clock";
 
 // The plan, drawn and said the same way on the studio and business development screens:
 // a task's dates ("16 Nov – 13 Dec", never week codes), whether a task falls in this week,
@@ -41,11 +41,13 @@ function weekNow(plan: Pick<PlanView, "todayWeek" | "todayPreWeek">, clock: Work
   return clock === "pre" ? plan.todayPreWeek : plan.todayWeek;
 }
 
-/** "Week of 9 Nov" (this week's Monday), or "Starts 16 Nov" before the plan's first week. */
+/**
+ * "Week of 7 Dec" (this calendar week's Monday, on the real calendar, whatever weekday the plan's
+ * own weeks start on), or "Starts 16 Nov" before the plan's first week.
+ */
 export function weekNowLabel(plan: Pick<PlanView, "todayWeek" | "todayPreWeek" | "preStart">): string {
   if (plan.todayWeek < 1 && plan.todayPreWeek < 1) return `Starts ${day(plan.preStart)}`;
-  const weeks = Math.max(0, Math.floor(daysBetween(plan.preStart, TODAY) / 7));
-  return `Week of ${day(addDays(plan.preStart, weeks * 7))}`;
+  return `Week of ${day(calendarMonday(clockToday()))}`;
 }
 
 /** The task's planned weeks include this week. */
@@ -111,8 +113,9 @@ const AXIS: { clock: WorkflowClock; week: number; slot: number }[] = [
 ];
 
 /**
- * The Monday each mark falls on, read from the rows' own dates (a row's start is the Monday of
- * its first week), so the axis says dates rather than week codes. "" when no row gives a date.
+ * The Monday each mark falls on, read from the rows' own dates (a row's start is the start of
+ * its first week), so the axis says dates rather than week codes: the calendar Monday of that
+ * week, as the plan's weeks may start on another weekday. "" when no row gives a date.
  */
 function axisDates(rows: StripRow[]): string[] {
   const mondayOf = (clock: WorkflowClock): string | null => {
@@ -124,7 +127,7 @@ function axisDates(rows: StripRow[]): string[] {
   const preStart = pre ?? (build ? addDays(build, -PRE_SLOTS * 7) : null);
   return AXIS.map((a) => {
     const base = a.clock === "pre" ? preStart : build;
-    return base ? day(addDays(base, (a.week - 1) * 7)) : "";
+    return base ? day(calendarMonday(addDays(base, (a.week - 1) * 7))) : "";
   });
 }
 

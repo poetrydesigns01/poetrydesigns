@@ -3,15 +3,10 @@
  */
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { MISSING_TITLE } from "@/app/shared-metadata";
-import { requestNumberOf } from "@/app/staff/request-guard";
 
-// One of the site's requests, named by its number. Only request numbers open.
+// One of the site's requests. Any number opens; the page says when no request has it.
 
-export async function generateMetadata({ params }: { params: Promise<{ no: string }> }): Promise<Metadata> {
-  const no = requestNumberOf((await params).no);
-  return { title: no ? `${no} · My requests` : MISSING_TITLE };
-}
+export const metadata: Metadata = { title: "Request · My requests" };
 
 export default function SiteRequestLayout({ children }: { children: ReactNode }) {
   return children;

@@ -1,25 +1,14 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { HEAD_ARCHITECT } from "./drawing-schedule";
-import {
-  BUSINESS_HEAD,
-  PROCUREMENT_LEAD,
-  PROJECT_MANAGER,
-  isAccounts,
-  type Person,
-  type PersonId,
-  type ProjectId,
-} from "./firm-data";
+import { DEFAULT_POSTS, isAccounts, postHolders, type Person, type PersonId, type PostId, type ProjectId } from "./firm-data";
 import { roleWordsFor, type PeopleGroup } from "./words";
 
-// The firm's posts and who holds each, read from the people as the firm has them (events
-// applied), so a screen never writes a demo person's name itself. The heads are still named in
-// one place each (firm-data.ts, drawing-schedule.ts); the accountant and the admin are whoever
-// holds the access or the role. A post nobody active holds reads as null, and its words fall
-// back to the role ("the Head Architect").
+// The firm's posts and who holds each, as the tab's state has them (the admin sets them on
+// People; firm.postHolders), so a screen never writes a person's name itself. A post nobody active
+// holds reads as null, and its words fall back to the role ("the Head Architect").
 
-export type Post = "businessHead" | "headArchitect" | "projectManager" | "procurementLead" | "accountant" | "admin";
+export type Post = PostId;
 
 /** A post's title: "Business Head", "Accountant". */
 export const POST_TITLES: Record<Post, string> = {
@@ -31,6 +20,26 @@ export const POST_TITLES: Record<Post, string> = {
   admin: "Admin",
 };
 
+/** Whether a post may have more than one holder (only the Project Manager's). */
+export const POST_MANY: Record<Post, boolean> = {
+  businessHead: false,
+  headArchitect: false,
+  projectManager: true,
+  procurementLead: false,
+  accountant: false,
+  admin: false,
+};
+
+/** The staff role each post's holder must have. */
+export const POST_ROLE: Record<Post, Person["role"]> = {
+  businessHead: "bd",
+  headArchitect: "architect",
+  projectManager: "site",
+  procurementLead: "finance",
+  accountant: "finance",
+  admin: "admin",
+};
+
 export type PostHolderView = {
   post: Post;
   personId: PersonId;
@@ -40,30 +49,38 @@ export type PostHolderView = {
   email: string;
 };
 
-type PeopleSource = { people: Person[] };
+type PeopleSource = { people: Person[]; postHolders?: Record<Post, PersonId[]> };
 
 function view(post: Post, p: Person | undefined): PostHolderView | null {
   if (!p || !p.active) return null;
   return { post, personId: p.id, name: p.name, first: p.first, phone: p.phone ?? "", email: p.email ?? "" };
 }
 
-/** Who holds a post now, or null. */
+/** The ids holding a post, as the firm has them (firm.postHolders), else as last derived. */
+function holderIds(firm: PeopleSource, post: Post): PersonId[] {
+  return firm.postHolders?.[post] ?? postHolders(post) ?? DEFAULT_POSTS[post];
+}
+
+/** Every active holder of a post (the Project Manager's may have several). */
+export function postHoldersOf(firm: PeopleSource, post: Post): PostHolderView[] {
+  return holderIds(firm, post)
+    .map((id) => view(post, firm.people.find((p) => p.id === id)))
+    .filter((v): v is PostHolderView => v !== null);
+}
+
+/** Who holds a post now (the first holder), or null. */
 export function postHolder(firm: PeopleSource, post: Post): PostHolderView | null {
-  const byId = (id: PersonId) => firm.people.find((p) => p.id === id);
-  switch (post) {
-    case "businessHead":
-      return view(post, byId(BUSINESS_HEAD));
-    case "headArchitect":
-      return view(post, byId(HEAD_ARCHITECT));
-    case "projectManager":
-      return view(post, byId(PROJECT_MANAGER));
-    case "procurementLead":
-      return view(post, byId(PROCUREMENT_LEAD));
-    case "accountant":
-      return view(post, firm.people.find((p) => p.active && isAccounts(p)));
-    case "admin":
-      return view(post, firm.people.find((p) => p.active && p.role === "admin"));
-  }
+  const held = postHoldersOf(firm, post)[0];
+  if (held) return held;
+  // Older states named no accountant or admin: whoever holds the access or the role.
+  if (post === "accountant") return view(post, firm.people.find((p) => p.active && isAccounts(p)));
+  if (post === "admin") return view(post, firm.people.find((p) => p.active && p.role === "admin"));
+  return null;
+}
+
+/** The posts a person holds, in the panel's order. */
+export function postsOf(firm: PeopleSource, person: PersonId): Post[] {
+  return (Object.keys(POST_TITLES) as Post[]).filter((post) => holderIds(firm, post).includes(person));
 }
 
 /** The holder's first name, or the role in words when nobody holds the post: "Vikram", "the Head Architect". */
@@ -114,8 +131,20 @@ export function titleOf(person: Pick<Person, "role" | "access" | "title">): stri
 
 /**
  * The Project Manager as the client's contact while her house is being built (D10), with the
- * phone to call; null before building starts, after handover, or when nobody holds the post.
+ * phone to call: the one named on the project (a running project's picker), else the post's
+ * first holder. Null before building starts, after handover, or when nobody is there to call.
  */
-export function buildingContact(firm: PeopleSource & { project: (id: ProjectId) => { phase: string } | undefined }, projectId: ProjectId): PostHolderView | null {
-  return firm.project(projectId)?.phase === "building" ? postHolder(firm, "projectManager") : null;
+export function buildingContact(
+  firm: PeopleSource & { project: (id: ProjectId) => { phase: string; team: { manager?: PersonId } } | undefined },
+  projectId: ProjectId,
+): PostHolderView | null {
+  const project = firm.project(projectId);
+  if (project?.phase !== "building") return null;
+  return projectManagerOf(firm, project) ?? postHolder(firm, "projectManager");
+}
+
+/** The Project Manager named on a project (team.manager, when that person is active), or null. */
+export function projectManagerOf(firm: PeopleSource, project: { team: { manager?: PersonId } } | null | undefined): PostHolderView | null {
+  const id = project?.team.manager;
+  return id ? view("projectManager", firm.people.find((p) => p.id === id)) : null;
 }

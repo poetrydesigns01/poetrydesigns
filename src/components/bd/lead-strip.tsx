@@ -10,6 +10,7 @@ import { StatusChip } from "@/components/register/status-chip";
 import { DESK_HREF, type LeadRow } from "@/lib/desk";
 import { useFirm } from "@/lib/demo-store";
 import { AssignLead, LogContact, useAssignOptions } from "./lead-actions";
+import { NewClientButton } from "./new-client";
 import { SourceIcon, SourceTile } from "./lead-source";
 import { useMe } from "./prospect-bits";
 
@@ -18,7 +19,8 @@ import { useMe } from "./prospect-bits";
 // rows are firm.leadInbox(person), the same rows the headline counts: the Business Head sees
 // every new lead (an executive's carries her name) and gives one away from its row; an
 // executive sees her own. A row opens its prospect; "Called" ends "new" (or the follow-up).
-// With nothing waiting it is one quiet line.
+// With nothing waiting it is one quiet line. "+ New client" stands beside "New enquiry", for a
+// client who comes without an enquiry.
 //
 // A row lays itself out by its own width (container queries): it is about 334 px on a phone
 // and 470 to 700 px beside the rail. The row decides the picture tile (from 480 px; narrower,
@@ -112,10 +114,13 @@ export function BdLeadStrip() {
             <span className="figure inline-grid h-6 min-w-6 place-items-center rounded-full bg-ink/10 px-2 text-13 text-ink">{inbox.count}</span>
           )}
         </h2>
-        <Link href={`${DESK_HREF.prospects}/new`} className={rowBtn}>
-          <IconPlus />
-          New enquiry
-        </Link>
+        <span className="flex flex-wrap items-center gap-2">
+          <Link href={`${DESK_HREF.prospects}/new`} className={rowBtn}>
+            <IconPlus />
+            New enquiry
+          </Link>
+          <NewClientButton className={rowBtn} />
+        </span>
       </header>
 
       {inbox.count === 0 ? (

@@ -7,17 +7,17 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { Brand } from "@/components/brand";
-import { TODAY } from "@/lib/demo-data";
-import { weekdayDate } from "@/lib/format";
 import { HOME_HREF, HOME_LABEL, TODAY_HREF } from "@/lib/staff-routes";
 import { PersonMenu } from "./person-menu";
 import { ProjectSwitch } from "./project-switch";
 import { useStaffRole } from "./staff-shell";
+import { LiveClock } from "@/components/shared/live-clock";
 
-// The head of every staff page, one compact rosewood glass hero: the place and the date,
-// one short headline, at most one state line and one primary button, and from 1024 px the
-// project chip with the one picture under it. On a phone the board is the top of the
-// screen, so it also carries the wordmark, the chip and the person menu in its first row.
+// The head of every staff page, one compact rosewood glass hero: the place, the date and the
+// time of day (the live clock, drawn once the page is live), one short headline, at most one
+// state line and one primary button, and from 1024 px the project chip with the one picture
+// under it. On a phone the board is the top of the screen, so it also carries the wordmark,
+// the chip and the person menu in its first row.
 // A role's Today is the second page, opened from a project's card: its board leads with the
 // way back to Projects, on every width, beside the place and the date.
 
@@ -95,7 +95,8 @@ export function StaffBoard({
         {/* A back link already says where the page sits, so it takes the eyebrow's place. */}
         {!back && !onToday && (
           <p className="lettering text-lime/70">
-            {place} · {weekdayDate(TODAY)}
+            {place}
+            <LiveClock withDay before=" · " />
           </p>
         )}
         {!back && onToday && (
@@ -107,7 +108,8 @@ export function StaffBoard({
               {HOME_LABEL}
             </Link>
             <p className="lettering text-lime/70">
-              {place} · {weekdayDate(TODAY)}
+              {place}
+              <LiveClock withDay before=" · " />
             </p>
           </div>
         )}

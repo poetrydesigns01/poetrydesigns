@@ -48,3 +48,48 @@ export function homeHref(role: unknown): string {
   if (role === "client") return CLIENT_HOME;
   return isStaffRole(role) ? HOME_HREF[role] : "/";
 }
+
+// ---- The site's and the architect's places (Poetry, 12 Dec) ----
+
+/** The site rail's list places (engineer and Project Manager): instructions and holds, urgent drawings, material requests. */
+export const SITE_PLACE_HREF = {
+  tasks: "/staff/site/tasks",
+  drawings: "/staff/site/drawings",
+  requests: "/staff/site/requests",
+} as const;
+
+/** The architect rail's list places: the task sheet and "Sent to site", urgent drawings, requests he handles, the design drawing shelf. */
+export const ARCHITECT_PLACE_HREF = {
+  tasks: "/staff/architect/tasks",
+  drawings: "/staff/architect/drawings",
+  requests: "/staff/architect/requests",
+  designs: "/staff/architect/designs",
+} as const;
+
+/** The id of one instruction or hold on a Tasks page: "instruction-in-e40", "instruction-hold:sc-e12" is written "instruction-hold-sc-e12". */
+export function instructionAnchor(id: string): string {
+  return `instruction-${id.replace(/:/g, "-")}`;
+}
+
+/** Money in, the accountant's page. */
+export const MONEY_IN_HREF = "/staff/finance/money";
+
+/** The id of one instalment's row on Money in: "pay-iyer-5" (the sign-up is 0). */
+export function moneyRowAnchor(projectId: string, n: number): string {
+  return `pay-${projectId}-${n}`;
+}
+
+/** Money in, at one instalment's row: where an accountant's "Raise the letter" and "Overdue" rows open. */
+export function moneyRowHref(projectId: string, n: number): string {
+  return `${MONEY_IN_HREF}#${moneyRowAnchor(projectId, n)}`;
+}
+
+/** The architect's Tasks page with the "Send instruction to site" form open for a house and stage. */
+export function ARCHITECT_SEND_HREF(projectId: string, n: number): string {
+  return `${ARCHITECT_PLACE_HREF.tasks}?send=1&project=${encodeURIComponent(projectId)}&stage=${n}`;
+}
+
+/** The site Tasks page (the Project Manager's) with the "Send to engineers" form open for a house and stage. */
+export function SITE_SEND_HREF(projectId: string, n: number): string {
+  return `${SITE_PLACE_HREF.tasks}?send=1&project=${encodeURIComponent(projectId)}&stage=${n}`;
+}

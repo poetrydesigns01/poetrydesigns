@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { useId } from "react";
-import { Count, GlassTable, Icon, Panel } from "@/components/admin/glass-kit";
+import { Count, GlassTable, Panel } from "@/components/admin/glass-kit";
 import { WaitingPanel } from "@/components/admin/today-desk";
 import { useScope } from "@/components/register/project-switch";
 import { StaffBoard } from "@/components/register/staff-board";
@@ -20,17 +20,18 @@ import { emptyProjects } from "@/lib/empty-words";
 import type { Firm, RequestView } from "@/lib/firm";
 import { financeQueues, type AccountsQueues, type ProcurementQueues } from "@/lib/finance-today";
 import type { PersonId } from "@/lib/firm-data";
-import { formatShortDate, inr } from "@/lib/format";
-import type { PaymentStageView } from "@/lib/portal";
-import { instalmentTitle, LIST_WORDS, PRICE_WORDS } from "@/lib/words";
+import { formatShortDate } from "@/lib/format";
+import { LIST_WORDS } from "@/lib/words";
 import { WorkOrders } from "./work-orders";
 
 // Procurement and accounts, Today: one screen per side of the work (step 1, D6). The
 // procurement lead and procurement staff see the requests waiting on them, crews to book and
-// deliveries running late; the accountant sees what clients say they have paid, the bills to
-// enter and anything else on her list, then letters to raise. Each list covers only the
-// projects the person holds. The headline counts the "Waiting on you" rows and nothing else,
-// so it agrees with the rail's Today badge; the panels under it carry no count of their own.
+// deliveries running late; the accountant sees what clients say they have paid, the letters to
+// raise, the letters overdue, the bills to enter and anything else on her list. Each list covers
+// only the projects the person holds. The headline counts the "Waiting on you" rows and nothing
+// else, so it agrees with the rail's Today badge; the panels under it carry no count of their
+// own. A letter to raise and an overdue letter are rows of that list (14 Dec): money that waits
+// on the office is never under "All clear".
 
 export function FinanceToday() {
   const firm = useFirm();
@@ -131,6 +132,8 @@ function LateDeliveries({ rows }: { rows: RequestView[] }) {
 /** The accountant's "Waiting on you" rows, by the queue each belongs to. */
 const GROUPS: { title: string; test: (item: AttentionItem) => boolean }[] = [
   { title: "Client says paid", test: (x) => x.id.startsWith("confirm:") },
+  { title: "Letters to raise", test: (x) => x.id.startsWith("raise:") },
+  { title: "Overdue", test: (x) => x.id.startsWith("overdue:") },
   { title: "Bills to enter", test: (x) => x.id.startsWith("bill:") },
 ];
 
@@ -153,15 +156,14 @@ function AccountsToday({ queues, person }: { queues: AccountsQueues; person: Per
       />
       <div className="mt-6 grid gap-5">
         <GroupedWaiting items={board.items} urgent={board.urgent} firm={firm} person={person} />
-        {toRaise.length > 0 && <LettersToRaise rows={toRaise} />}
       </div>
     </>
   );
 }
 
 /**
- * "Waiting on you" in the accountant's queues: what clients say they have paid, the bills to
- * enter, then anything else. One heading and one count over all of them, the same rows as the
+ * "Waiting on you" in the accountant's queues: what clients say they have paid, letters to raise,
+ * letters overdue, the bills to enter, then anything else. One heading and one count over all of them, the same rows as the
  * headline; each group is a part of that list, never counted twice.
  */
 function GroupedWaiting({ items, urgent, firm, person }: { items: AttentionItem[]; urgent: number; firm: Firm; person: PersonId }) {
@@ -190,54 +192,5 @@ function GroupedWaiting({ items, urgent, firm, person }: { items: AttentionItem[
         ))
       )}
     </section>
-  );
-}
-
-/** Instalments whose work is done: the demand letter goes out from Money in. Not counted as waiting. */
-function LettersToRaise({ rows }: { rows: PaymentStageView[] }) {
-  const firm = useFirm();
-  return (
-    <Panel
-      title="Letters to raise"
-      aside={
-        <Link href="/staff/finance/money" className="link inline-flex min-h-11 items-center gap-1 text-15">
-          Money in <Icon name="arrow" />
-        </Link>
-      }
-    >
-      <GlassTable<PaymentStageView>
-        caption="Letters to raise"
-        rows={rows}
-        rowKey={(s) => `${s.projectId}:${s.n}`}
-        wide="md"
-        chip={(s) => (
-          <span className="grid justify-items-end">
-            <span className="figure text-15">{inr(s.outstanding)}</span>
-            <span className="text-13 text-ink-soft">{PRICE_WORDS.withGst}</span>
-          </span>
-        )}
-        columns={[
-          {
-            label: "Instalment",
-            cell: (s) => (
-              <span className="grid min-w-0">
-                <span>{firm.project(s.projectId)?.name ?? s.projectId}</span>
-                <span className="text-13 font-normal text-ink-soft">
-                  {instalmentTitle(s.n)} · {s.dueWeekLabel.charAt(0).toLowerCase()}
-                  {s.dueWeekLabel.slice(1)}
-                </span>
-              </span>
-            ),
-          },
-          {
-            label: `Amount, ${PRICE_WORDS.withGst}`,
-            align: "right",
-            width: "w-40",
-            phone: false,
-            cell: (s) => <span className="figure whitespace-nowrap">{inr(s.outstanding)}</span>,
-          },
-        ]}
-      />
-    </Panel>
   );
 }

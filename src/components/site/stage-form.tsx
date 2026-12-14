@@ -12,25 +12,22 @@ import type { ProjectView } from "@/lib/firm";
 import type { PersonId } from "@/lib/firm-data";
 import { datePart, shortWeekdayDate } from "@/lib/format";
 import type { SiteTaskView } from "@/lib/portal";
+import { COMPLETE_STAGE_PROBLEM_WORDS, type CompleteProblem } from "@/lib/role-screen";
 import type { StageView } from "@/lib/site-stages";
 import { GateBlock } from "./drawings";
 import { Icon, PanelHead, type IconName } from "./site-kit";
 import { PROGRESS_ANCHOR } from "./stage-board";
 import { stageFigure, stageName } from "@/lib/words";
 
-// Marking the open stage complete. The tile turns orange, the next instalment falls due, and
-// the next stage opens by itself once finance records that instalment. One checklist: the
-// instalment received, the work at 100%, the stage's photos posted, no work waiting on
-// drawings. The photos are the ones already posted for the stage in Progress (the newest
-// week's): nothing is picked again here. The button opens only when all are met, and asks once
-// more before it records.
+// Marking the open stage complete. The tile turns orange and the next stage opens by itself
+// once the office has done its part. One checklist, with no money in it (the site never sees a
+// payment, Poetry 12 Dec): the work at 100%, the stage's photos posted, no work waiting on
+// drawings. The photos are the ones already posted for the stage (the newest week's): nothing
+// is picked again here. A stage held by a client change or a stop or hold order cannot be
+// completed; it says so in place of the button. The button opens only when all are met, and
+// asks once more before it records.
 
 type Check = { key: string; icon: IconName; label: string; value: string; met: boolean; blocked?: boolean };
-
-const REFUSED: Record<"not-allowed" | "not-open", string> = {
-  "not-allowed": "This site is not yours to complete",
-  "not-open": "This stage is not open",
-};
 
 function CheckTile({ check }: { check: Check }) {
   const tone = check.met ? "bg-kota/15 text-kota" : check.blocked ? "bg-ink/10 text-ink" : "bg-brass/15 text-brass-deep";
@@ -56,6 +53,8 @@ export function CompleteStage({
   tasks,
   person,
   id,
+  problem = null,
+  photosAnchor = PROGRESS_ANCHOR,
 }: {
   project: ProjectView;
   /** The site's open stage. */
@@ -64,6 +63,10 @@ export function CompleteStage({
   tasks: SiteTaskView[];
   person: PersonId;
   id?: string;
+  /** Why it may not be completed now, from the stage screen (firm.stageScreen): "on-hold" says so in place of the button. */
+  problem?: CompleteProblem | null;
+  /** The id of the photos section the "Post photos" link jumps to. */
+  photosAnchor?: string;
 }) {
   const demo = useDemo();
   const firm = useFirm();
@@ -72,7 +75,7 @@ export function CompleteStage({
   const [note, setNote] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [noteError, setNoteError] = useState(false);
-  const [refused, setRefused] = useState<keyof typeof REFUSED | null>(null);
+  const [refused, setRefused] = useState<CompleteProblem | null>(null);
   const yes = useRef<HTMLButtonElement>(null);
 
   // The confirm replaces the button that asked for it: keep the keyboard on it.
@@ -95,17 +98,26 @@ export function CompleteStage({
     : [];
   const postedOn = week ? shortWeekdayDate(datePart(week.at)) : "";
 
+  // Held by a client change or an order (a pause order too): nothing completes it until the hold is lifted.
+  const held = stage.onHold || stage.paused || problem === "on-hold";
   const checks: Check[] = [
-    { key: "pay", icon: "rupee", label: stage.payment.label, value: "Received", met: true },
     { key: "work", icon: "hammer", label: `${stageName(stage.n)} work`, value: stage.percent >= 100 || !tasksDone ? `${stage.percent}%` : "Tasks done", met: worked },
     { key: "photos", icon: "camera", label: "Photos", value: week ? `${week.photoCount} posted` : "None posted", met: week !== null },
     ...(gated.length > 0
       ? [{ key: "drawings", icon: "sheet" as const, label: "Drawings", value: `${gated.length} ${gated.length === 1 ? "task" : "tasks"} waiting`, met: false, blocked: true }]
       : []),
   ];
-  const ready = checks.every((c) => c.met);
+  const ready = !held && checks.every((c) => c.met);
   // The first check not met says why the button is shut.
-  const reason = gated.length > 0 ? "Waiting on drawings" : !worked ? `${stageFigure(stage.n, stage.percent)} done` : !week ? "Post this stage's photos first" : null;
+  const reason = held
+    ? "On hold"
+    : gated.length > 0
+      ? "Waiting on drawings"
+      : !worked
+        ? `${stageFigure(stage.n, stage.percent)} done`
+        : !week
+          ? "Post this stage's photos first"
+          : null;
   const canPick = worked && gated.length === 0;
 
   const ask = () => {
@@ -127,7 +139,7 @@ export function CompleteStage({
       commit: () => {
         const result = completeStage(project.id, n, input, person);
         setConfirming(false);
-        if (!result.ok) return setRefused(result.reason);
+        if (!result.ok) return setRefused(result.problem ?? result.reason);
         setNote("");
       },
     });
@@ -139,7 +151,14 @@ export function CompleteStage({
     <section id={id} className="site-jump glass-strong grid gap-4 p-3 sm:p-4" aria-labelledby={`${ids}-title`}>
       <PanelHead id={`${ids}-title`} title={`Complete stage ${n}`} icon="flag" />
 
-      <ul className={`grid gap-2 ${checks.length > 3 ? "sm:grid-cols-2" : "sm:grid-cols-3"}`} aria-label="Checks">
+      {held && (
+        <p className="late-text flex items-center gap-2 text-15" role="status">
+          <Icon name="pause" className="size-4.5" />
+          {COMPLETE_STAGE_PROBLEM_WORDS["on-hold"]}
+        </p>
+      )}
+
+      <ul className={`grid gap-2 ${checks.length > 2 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`} aria-label="Checks">
         {checks.map((c) => (
           <CheckTile key={c.key} check={c} />
         ))}
@@ -175,7 +194,7 @@ export function CompleteStage({
               </p>
             </div>
           ) : (
-            <a href={`#${PROGRESS_ANCHOR}`} className="btn btn-glass gap-2 justify-self-start">
+            <a href={`#${photosAnchor}`} className="btn btn-glass gap-2 justify-self-start">
               <Icon name="camera" />
               Post photos
             </a>
@@ -208,16 +227,13 @@ export function CompleteStage({
 
       {refused && (
         <p className="late-text text-15" role="alert">
-          {REFUSED[refused]}
+          {COMPLETE_STAGE_PROBLEM_WORDS[refused]}
         </p>
       )}
 
       {confirming && ready ? (
         <div className="glass-inner grid gap-3 p-3" role="group" aria-label="Confirm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-15 font-semibold text-ink">Mark stage {n} complete?</p>
-            {n < 10 && <span className="lettering text-ink-soft">Instalment {n + 1} falls due</span>}
-          </div>
+          <p className="text-15 font-semibold text-ink">Mark stage {n} complete?</p>
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -236,7 +252,7 @@ export function CompleteStage({
         </div>
       ) : (
         <button type="button" className="btn btn-primary w-full gap-2" aria-disabled={!ready || busy ? true : undefined} onClick={ask}>
-          <Icon name={gated.length > 0 ? "lock" : "flag"} />
+          <Icon name={held ? "pause" : gated.length > 0 ? "lock" : "flag"} />
           {reason ?? `Mark stage ${n} complete`}
         </button>
       )}

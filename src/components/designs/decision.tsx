@@ -5,9 +5,10 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { usePause } from "@/components/register/recording-pause";
-import { useDemo } from "@/lib/demo-store";
+import { useClientHouse, useDemo } from "@/lib/demo-store";
 import { CheckIcon, PencilIcon, QuoteIcon } from "./icons";
-import { proofStamp, type ItemView } from "./items";
+import { BEFORE_PORTAL_WORDS } from "@/lib/clean-start";
+import { proofStamp, useBeforePortal, type ItemView } from "./items";
 
 // Approve or Modify, the same in a table row and in the viewer. Approve asks once more;
 // Modify opens a comment box, the only place she types. Either waits five seconds before it is
@@ -32,6 +33,9 @@ export function useDecision(item: ItemView, onDecided?: () => void) {
 
   const pending = pause.pending !== null;
   const { decideDesign } = demo;
+  // The house she is looking at as she presses the button: a house switch inside the pause
+  // leaves the decision on this one.
+  const { projectId } = useClientHouse();
 
   return {
     mode,
@@ -51,12 +55,13 @@ export function useDecision(item: ItemView, onDecided?: () => void) {
       setMode("idle");
     },
     approve: (origin?: HTMLElement | null) => {
-      if (pending) return;
+      if (pending || !projectId) return;
+      const house = projectId;
       pause.start({
         what: `Your approval of ${item.title} v${item.version}`,
         origin,
         commit: () => {
-          decideDesign(item.id, "approved");
+          decideDesign(house, item.id, "approved");
           setDecided(true);
           onDecided?.();
           setMode("idle");
@@ -67,12 +72,13 @@ export function useDecision(item: ItemView, onDecided?: () => void) {
     send: (origin?: HTMLElement | null): boolean => {
       const text = comment.trim();
       if (!text) return false;
-      if (pending) return true;
+      if (pending || !projectId) return true;
+      const house = projectId;
       pause.start({
         what: `Your changes to ${item.title} v${item.version}`,
         origin,
         commit: () => {
-          decideDesign(item.id, "changes-requested", text);
+          decideDesign(house, item.id, "changes-requested", text);
           setComment("");
           setDecided(true);
           onDecided?.();
@@ -179,6 +185,7 @@ export function DecisionProof({
   words?: boolean;
 }) {
   const proofRef = useRef<HTMLDivElement>(null);
+  const earlier = useBeforePortal(item.decidedAt);
   useEffect(() => {
     if (focus) proofRef.current?.focus();
   }, [focus]);
@@ -199,7 +206,7 @@ export function DecisionProof({
           {approved ? <CheckIcon className="size-4" /> : <PencilIcon className="size-4" />}
         </span>
         <span className={words ? "font-semibold" : "sr-only"}>{what}</span>
-        <span className={`figure ${words ? soft : "text-ink-soft"}`}>{proofStamp(item.decidedAt)}</span>
+        <span className={`figure ${words ? soft : "text-ink-soft"}`}>{earlier ? BEFORE_PORTAL_WORDS : proofStamp(item.decidedAt)}</span>
       </p>
       {!approved && item.comment && (
         <p className={`flex gap-1.5 text-15 ${soft}`}>

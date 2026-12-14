@@ -14,7 +14,8 @@ import type { AllProjectsCard, CardMarker, ProjectCard } from "@/lib/projects-ho
 // One project on the staff's first page, to pick like a profile: its picture, with the round
 // figure of what waits on the viewer there in the top corner and the most pressing marker on
 // the picture ("Photos due Sat"); then its name, its stage in a few words and how far the
-// whole job has got. The whole card is one link: it sets the project and opens Today. The head
+// whole job has got. The whole card is one link: it sets the project and opens the card's href
+// (the project screen for the site and the architects, Today for the rest). The head
 // of a line also gets a quiet foot, above the link: who is on the project now, and "Assign".
 
 /** "Three waiting, one urgent" for the screen reader; the round badge shows the figure. */
@@ -98,7 +99,7 @@ export function ProjectCardTile({
   foot,
 }: {
   card: ProjectCard;
-  /** Sets the role's project to this one; the link then opens Today. */
+  /** Sets the role's project to this one; the link then opens the card's href. */
   onPick: () => void;
   /** The head of a line's foot: who is on it and "Assign". */
   foot?: ReactNode;

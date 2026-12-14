@@ -196,7 +196,10 @@ function week(
  * from 24 Oct but one: Bhat Residence has nothing for 7 Nov, so its photos are late.
  */
 export const seedProgress: ProgressEntry[] = [
-  // Iyer Residence: the ground floor roof slab finished on 25 Oct; the first floor walls since.
+  // Iyer Residence: the ground floor roof slab finished on 28 Oct; the first floor walls since.
+  // The last stage 3 week is four days before the stage change and the first stage 4 week three
+  // days after it, so a tab's whole-week move (at most three days off its day shift) keeps
+  // every upload inside its stage.
   week("iyer", "2026-10-24T17:10", "manjunath", 3, 95, "The roof slab is cast and curing. The shuttering comes off this week.", [
     "curing",
     "slab-pour",

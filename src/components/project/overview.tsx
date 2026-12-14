@@ -8,7 +8,7 @@ import { dayWords, stageChip } from "@/components/admin/admin-data";
 import { Count, Empty, Icon, Initials, inrShort, Panel, StatCard } from "@/components/admin/glass-kit";
 import { StatusChip } from "@/components/register/status-chip";
 import { ThumbnailUpload } from "@/components/shared/thumbnail-upload";
-import { useFirm } from "@/lib/demo-store";
+import { useFirm, useSeesMoney, useSeesNetCost } from "@/lib/demo-store";
 import type { FeeView } from "@/lib/fees";
 import { SITE_ROLE_WORDS, type PersonId, type ProjectId } from "@/lib/firm-data";
 import { datePart, formatShortDate, hours, inr, listWords } from "@/lib/format";
@@ -16,7 +16,10 @@ import type { Tone } from "@/lib/portal";
 import { instalmentsPaid } from "@/lib/money";
 import { PROJECT_HREF } from "@/lib/project-routes";
 import { withProjectCodes } from "@/lib/project-label";
+import { canSeeMoney, canSeeNetCost } from "@/lib/visibility";
 import { PRICE_WORDS, stageFigure } from "@/lib/words";
+import { ClientSignIn, clientsToSignIn } from "./client-sign-in";
+import { NewClientPanels, TeamSuggestedPanel } from "./onboard-panels";
 import { currentStage, Fact, StageStrip, Stats } from "./record-kit";
 import { requestTitle } from "./requests";
 import { SiteWeeks } from "./site-progress";
@@ -28,11 +31,18 @@ import { useProjectViewer } from "./viewer";
 // figure as its card and the client's home, with the open stage's own figure and clock under it),
 // the week on site (the photos, % complete and remarks the site posted on Saturday, as the
 // client sees them), the contract as a list of facts, the team as rows (the Project Manager and
-// the site engineers by their own titles), the
+// the project engineers by their own titles), the
 // hand-off note, the instalments as one strip with the one that matters now, the client's
 // latest score (0 to 10; the NPS counts each client's latest answer, so a project shows that
 // score, not an NPS of its own), the architect fees, and (for the Project Head and the admin)
-// the project's picture.
+// the project's picture. The clients' sign-in (S5) leads the page while one of them still has
+// to sign in and the viewer sends invites (business development, the admin); otherwise it sits
+// under the team.
+//
+// Business development, finance and the admin read it (the site and the architects open the
+// shared project screen instead). The Net cost is theirs alone (canSeeNetCost); a role that
+// sees no money at all (canSeeMoney) reads the built-up area for the contract value, the house
+// for the contract, and no instalments, rate or fees.
 
 type Member = { id: PersonId; role: string };
 
@@ -54,6 +64,8 @@ const FEE_CHIP: Record<FeeView["state"], { words: string; tone: Tone }> = {
 export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
   const firm = useFirm();
   const viewer = useProjectViewer();
+  const money = useSeesMoney() && canSeeMoney(viewer.role);
+  const net = useSeesNetCost() && canSeeNetCost(viewer.role);
   const p = firm.project(projectId);
   if (!p || p.phase === "draft") return null;
 
@@ -66,7 +78,7 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
   // The area as signed: the original value at the signed rate (as the Estimate works it out).
   const signedArea = p.ratePerSqFt > 0 ? Math.round(p.originalValue / p.ratePerSqFt) : 0;
 
-  const stages = firm.payments(p.id);
+  const stages = money ? firm.payments(p.id) : [];
   const now = currentStage(stages);
   const timeline = firm.timeline(p.id);
   // One whole-project figure, the same as the cards and the client's home: "42% complete". The
@@ -86,24 +98,38 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
   p.team.engineers.forEach((id) => add(id, firm.isProjectManager(id) ? SITE_ROLE_WORDS.role : SITE_ROLE_WORDS.engineer));
   p.team.procurement.forEach((id) => add(id, "Procurement"));
   const onboarder = firm.person(p.onboardedBy)?.name ?? p.onboardedBy;
+  const sendsInvites = viewer.role === "bd" || viewer.admin;
+  const signInFirst = sendsInvites && clientsToSignIn(firm, p.id);
 
   // Columns follow the tab's own width: from 1280 px the chat panel sits beside it.
   return (
     <div className="grid gap-5 @container">
       {invite && <InviteCard projectId={p.id} invite={invite} />}
+      {signInFirst && <ClientSignIn projectId={p.id} canSend={sendsInvites} />}
+      {/* A team the portal suggested when the workspace opened before step 4, until it is confirmed. */}
+      <TeamSuggestedPanel projectId={p.id} />
 
       <Stats cols={3} label="At a glance">
         {/* The contract stays as signed; addenda move the net cost (Poetry, 4 Dec). */}
-        <StatCard
-          label={PRICE_WORDS.contract}
-          value={inrShort(p.signedContract.amount)}
-          sub={
-            p.netCostChanged
-              ? `${PRICE_WORDS.net} ${inrShort(p.netCost.amount)} · both ${PRICE_WORDS.beforeGst}`
-              : "Before GST"
-          }
-          icon="file"
-        />
+        {money ? (
+          <StatCard
+            label={PRICE_WORDS.contract}
+            value={inrShort(p.signedContract.amount)}
+            sub={
+              net && p.netCostChanged
+                ? `${PRICE_WORDS.net} ${inrShort(p.netCost.amount)} · both ${PRICE_WORDS.beforeGst}`
+                : "Before GST"
+            }
+            icon="file"
+          />
+        ) : (
+          <StatCard
+            label="Built-up"
+            value={p.builtUpArea > 0 ? p.builtUpArea.toLocaleString("en-IN") : "–"}
+            sub={p.builtUpArea > 0 ? "sq ft" : "Not entered"}
+            icon="file"
+          />
+        )}
         <StatCard
           label="Complete"
           value={`${progress.percent}%`}
@@ -153,9 +179,11 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
                   <span className="truncate text-15 font-semibold">{now.name}</span>
                 </span>
                 <span className="flex flex-wrap items-center gap-3">
+                  {/* Received in part: what is left, and what came in, as Money in says it. */}
                   <span className="grid justify-items-end">
-                    <span className="figure text-17">{inr(now.total)}</span>
+                    <span className="figure text-17">{inr(now.partWords ? now.outstanding : now.total)}</span>
                     <span className="text-13 text-ink-soft">{PRICE_WORDS.withGst}</span>
+                    {now.partWords && <span className="figure text-13 text-ink-soft">{now.partWords}</span>}
                   </span>
                   <StatusChip tone={now.tone}>{now.status}</StatusChip>
                 </span>
@@ -166,7 +194,7 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
       )}
 
       <div className="grid gap-5 @2xl:grid-cols-2">
-        <Panel title="Contract">
+        <Panel title={money ? "Contract" : "House"}>
           {/* Category and code are in the header above, so they are not said twice. */}
           <dl className="grid grid-cols-2 gap-x-6 px-1 [&>div:last-child]:border-b-0">
             <Fact label="Clients" wide>
@@ -174,7 +202,13 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
             </Fact>
             <Fact label="Signed">{p.signedOn ? dayWords(p.signedOn) : "–"}</Fact>
             <Fact label="Built-up">
-              <span className="figure">{p.builtUpArea.toLocaleString("en-IN")}</span> sq ft
+              {p.builtUpArea > 0 ? (
+                <>
+                  <span className="figure">{p.builtUpArea.toLocaleString("en-IN")}</span> sq ft
+                </>
+              ) : (
+                <span className="text-ink-soft">Not entered</span>
+              )}
               {/* An addendum may have added area since signing: say the signed figure too, so it
                   agrees with the Estimate and the agreement ("3,200 sq ft at ₹2,600"). */}
               {signedArea > 0 && signedArea !== p.builtUpArea && (
@@ -183,15 +217,29 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
                 </span>
               )}
             </Fact>
-            <Fact label="Rate">
-              <span className="figure">{inr(p.ratePerSqFt)}</span> / sq ft
-            </Fact>
+            {money && (
+              <Fact label="Rate">
+                {p.ratePerSqFt > 0 ? (
+                  <>
+                    <span className="figure">{inr(p.ratePerSqFt)}</span> / sq ft
+                  </>
+                ) : (
+                  <span className="text-ink-soft">Not entered</span>
+                )}
+              </Fact>
+            )}
             <Fact label="Perimeter">
-              <span className="figure">{p.plotPerimeter}</span> ft
+              {p.plotPerimeter > 0 ? (
+                <>
+                  <span className="figure">{p.plotPerimeter}</span> ft
+                </>
+              ) : (
+                <span className="text-ink-soft">Added on the first site visit</span>
+              )}
             </Fact>
             <Fact label="Address" wide>
               <span className="block">
-                Layout <span className="figure">{p.layout}</span> · Plot <span className="figure">{p.plotNo}</span>
+                Layout <span className="figure">{p.layout.toUpperCase()}</span> · Plot <span className="figure">{p.plotNo}</span>
               </span>
               {p.address}
             </Fact>
@@ -230,6 +278,11 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
         </Panel>
       </div>
 
+      {/* A new client's first design meeting, documents and details, once there is any. */}
+      <NewClientPanels projectId={p.id} />
+
+      {!signInFirst && <ClientSignIn projectId={p.id} canSend={sendsInvites} />}
+
       <div className={`grid items-start gap-5 @xl:grid-cols-2 ${mayPicture ? "@4xl:grid-cols-3" : ""}`}>
         <Panel title="Client score" aside={latest ? <span className="glass-chip">{latest.point}</span> : undefined}>
           {latest ? (
@@ -257,39 +310,41 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
           )}
         </Panel>
 
-        <Panel title="Fees" aside={<Count n={fees.length} />}>
-          {fees.length === 0 ? (
-            <Empty>No fees</Empty>
-          ) : (
-            <ul className="grid gap-1">
-              {fees.map((f) => {
-                const r = firm.clientRequest(f.requestId);
-                const chip = FEE_CHIP[f.state];
-                return (
-                  <li key={f.requestId} className="glass-row flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2.5">
-                    <span className="grid min-w-0 flex-[1_1_9rem]">
-                      <span className="truncate text-15 font-semibold">{r ? requestTitle(r) : f.requestId}</span>
-                      <span className="truncate text-13 text-ink-soft">
-                        {[hours(f.hours), f.invoiceNo ?? formatShortDate(datePart(f.generatedAt))].join(" · ")}
+        {money && (
+          <Panel title="Fees" aside={<Count n={fees.length} />}>
+            {fees.length === 0 ? (
+              <Empty>No fees</Empty>
+            ) : (
+              <ul className="grid gap-1">
+                {fees.map((f) => {
+                  const r = firm.clientRequest(f.requestId);
+                  const chip = FEE_CHIP[f.state];
+                  return (
+                    <li key={f.requestId} className="glass-row flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2.5">
+                      <span className="grid min-w-0 flex-[1_1_9rem]">
+                        <span className="truncate text-15 font-semibold">{r ? requestTitle(r) : f.requestId}</span>
+                        <span className="truncate text-13 text-ink-soft">
+                          {[hours(f.hours), f.invoiceNo ?? formatShortDate(datePart(f.generatedAt))].join(" · ")}
+                        </span>
                       </span>
-                    </span>
-                    <span className="flex items-center gap-2">
-                      <span className="grid justify-items-end">
-                        <span className={`figure text-15 ${f.state === "waived" ? "text-ink-soft line-through" : ""}`}>{inr(f.total)}</span>
-                        <span className="text-13 text-ink-soft">{PRICE_WORDS.withGst}</span>
+                      <span className="flex items-center gap-2">
+                        <span className="grid justify-items-end">
+                          <span className={`figure text-15 ${f.state === "waived" ? "text-ink-soft line-through" : ""}`}>{inr(f.total)}</span>
+                          <span className="text-13 text-ink-soft">{PRICE_WORDS.withGst}</span>
+                        </span>
+                        <StatusChip tone={chip.tone}>{chip.words}</StatusChip>
                       </span>
-                      <StatusChip tone={chip.tone}>{chip.words}</StatusChip>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Panel>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Panel>
+        )}
 
         {mayPicture && (
           <Panel title="Picture">
-            <ThumbnailUpload projectId={p.id} by={viewer.admin ? "shalini" : viewer.id} className="px-1" />
+            <ThumbnailUpload projectId={p.id} by={viewer.admin ? undefined : viewer.id} className="px-1" />
           </Panel>
         )}
       </div>

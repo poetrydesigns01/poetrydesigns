@@ -3,15 +3,10 @@
  */
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { MISSING_TITLE } from "@/app/shared-metadata";
-import { requestNumberOf } from "@/app/staff/request-guard";
 
-// One material request in procurement's inbox, named by its number. Only request numbers open.
+// One material request in procurement's inbox. Any number opens; the page says when no request has it.
 
-export async function generateMetadata({ params }: { params: Promise<{ no: string }> }): Promise<Metadata> {
-  const no = requestNumberOf((await params).no);
-  return { title: no ? `${no} · Requests` : MISSING_TITLE };
-}
+export const metadata: Metadata = { title: "Request · Requests" };
 
 export default function FinanceRequestLayout({ children }: { children: ReactNode }) {
   return children;

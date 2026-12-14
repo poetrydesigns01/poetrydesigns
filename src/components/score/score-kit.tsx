@@ -24,7 +24,7 @@ import type { SiteScore } from "@/lib/site-stages";
 //
 // The site team's delay score (firm.siteScoreFor: stage timelines 70, Saturday photos 30)
 // draws with the same ring: SiteScoreFigures and SiteScoreFormula are its parts. Only the
-// Project Manager and the admin see one (useShowsSiteScores); a site engineer never does.
+// Project Manager and the admin see one (useShowsSiteScores); a project engineer never does.
 
 /** The architect's own page: their score, its parts and the drawings behind it (due dates and delays for a junior). */
 export function scoreHref(person: PersonId): string {
@@ -44,7 +44,7 @@ export function useShowsScores(viewer: PersonId): boolean {
 
 /**
  * Whether this tab shows site delay scores, viewed as `viewer`: the Project Manager and the
- * admin, never a site engineer signed in. Never in the server's copy either, which is drawn
+ * admin, never a project engineer signed in. Never in the server's copy either, which is drawn
  * before the tab's session is known.
  */
 export function useShowsSiteScores(viewer: PersonId): boolean {
@@ -70,16 +70,18 @@ const BAR: Record<Tone, string> = {
 };
 
 /** A score as the ring reads it: an architect's drawing score or a site delay score. */
-export type RingScore = Pick<ArchitectScore, "score" | "bandWords" | "tone">;
+export type RingScore = Pick<ArchitectScore, "score" | "bandWords" | "tone"> & { scoreWords?: string };
 
 /** The score in a ring out of 100. `label` names it for a screen reader: "Delay score". */
 export function ScoreRing({ score, size = "lg", label = "Score" }: { score: RingScore; size?: "lg" | "sm"; label?: string }) {
   const r = 26;
   const length = 2 * Math.PI * r;
-  const share = Math.max(0, Math.min(1, score.score / 100));
+  // A new architect's score reads "New" (fewer than 3 drawings counted): an empty ring.
+  const fresh = score.scoreWords === "New";
+  const share = fresh ? 0 : Math.max(0, Math.min(1, score.score / 100));
   const box = size === "lg" ? "size-24 sm:size-28" : "size-14";
   return (
-    <span className={`relative inline-grid shrink-0 place-items-center ${box}`} role="img" aria-label={`${label} ${score.score} of 100, ${score.bandWords}`}>
+    <span className={`relative inline-grid shrink-0 place-items-center ${box}`} role="img" aria-label={fresh ? `${label}: new, fewer than 3 drawings` : `${label} ${score.score} of 100, ${score.bandWords}`}>
       <svg viewBox="0 0 64 64" className="absolute inset-0 size-full -rotate-90" aria-hidden="true" focusable="false">
         <circle cx="32" cy="32" r={r} fill="none" stroke="currentColor" strokeWidth={size === "lg" ? 5 : 6} className="text-ink/10" />
         <circle
@@ -94,8 +96,8 @@ export function ScoreRing({ score, size = "lg", label = "Score" }: { score: Ring
           className={FILL[score.tone]}
         />
       </svg>
-      <span aria-hidden="true" className={`figure relative leading-none text-ink ${size === "lg" ? "text-32" : "text-17"}`}>
-        {score.score}
+      <span aria-hidden="true" className={`figure relative leading-none text-ink ${fresh ? "text-15" : size === "lg" ? "text-32" : "text-17"}`}>
+        {fresh ? "New" : score.score}
       </span>
     </span>
   );
@@ -370,7 +372,7 @@ export function ScoreFigures({ person }: { person: PersonId }) {
   );
   return (
     <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">
-      {tile("Score", s.score, s.bandWords, s.band === "low")}
+      {tile("Score", s.scoreWords, s.band === "new" ? "Under 3 drawings" : s.bandWords, s.band === "low")}
       {tile("Speed", `${s.speed} / 60`, s.counted === 0 ? "Nothing due yet" : `${s.onTime} of ${s.counted} on time`, s.speed < 36)}
       {tile("Accuracy", `${s.accuracy} / 40`, `${s.escalations} flags · ${s.errors} errors`, s.accuracy < 24)}
       {tile(

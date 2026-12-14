@@ -8,7 +8,6 @@ import { useId, useState, type MouseEvent, type ReactNode } from "react";
 import { field } from "@/components/register/chips";
 import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
-import { TODAY } from "@/lib/demo-data";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import type { PersonId } from "@/lib/firm-data";
 import { addDays, daysBetween, formatShortDate } from "@/lib/format";
@@ -21,13 +20,14 @@ import {
   drawingSummary,
   labourSummary,
   materialChip,
-  lockWords,
+  siteLock,
   materialSummary,
   requestHref,
   taskTone,
   type IconName,
 } from "./site-kit";
 import { DrawingRow, GateBlock } from "./drawings";
+import { today } from "@/lib/clock";
 
 // One site task as a card. Closed, it is the title, the progress bar and three status
 // chips (material, crew, drawing). Open, it lists those resources with one action each and
@@ -162,9 +162,9 @@ function MaterialRow({ task, m }: { task: SiteTaskView; m: TaskMaterialView }) {
             <span>Request by {formatShortDate(m.requestBy)}</span>
           )
         ) : (
-          m.requestNo && <span className="underline underline-offset-2">{m.requestNo.replace("MR-2026-", "MR ")}</span>
+          m.requestNo && <span className="underline underline-offset-2">{m.requestNo.replace(/^MR-\d{4}-/, "MR ")}</span>
         )}
-        {m.poNos.length > 0 && <span>{m.poNos.map((no) => no.replace("PO-2026-", "PO ")).join(", ")}</span>}
+        {m.poNos.length > 0 && <span>{m.poNos.map((no) => no.replace(/^PO-\d{4}-/, "PO ")).join(", ")}</span>}
       </span>
     </span>
   );
@@ -209,7 +209,7 @@ function WorkOrderForm({ task, person, onDone }: { task: SiteTaskView; person: P
   const trades = [...new Set([...TRADES, ...firm.workOrders.map((w) => w.trade)])];
   const [trade, setTrade] = useState(task.workOrders[0]?.trade ?? TRADES[0]);
   const [days, setDays] = useState(3);
-  const [startOn, setStartOn] = useState(task.plannedStart >= TODAY ? task.plannedStart : addDays(TODAY, 1));
+  const [startOn, setStartOn] = useState(task.plannedStart >= today() ? task.plannedStart : addDays(today(), 1));
   const busy = pause.pending !== null;
 
   const send = (event: MouseEvent<HTMLButtonElement>) => {
@@ -247,7 +247,7 @@ function WorkOrderForm({ task, person, onDone }: { task: SiteTaskView; person: P
           <input
             id={`${ids}-start`}
             type="date"
-            min={TODAY}
+            min={today()}
             value={startOn}
             onChange={(e) => e.target.value && setStartOn(e.target.value)}
             className={`${field} mt-1`}
@@ -299,7 +299,7 @@ export function TaskDetail({
       {task.locked && (
         <p className="flex items-center gap-2 text-15 text-ink">
           <Icon name="lock" className="size-4.5 text-brass-deep" />
-          {task.lockWords ?? lockWords(task.n)}
+          {task.siteLockWords ?? siteLock(task.lockWords)}
         </p>
       )}
       {/* Not started while a drawing it needs is not uploaded and received here: no progress until then. */}
@@ -357,7 +357,7 @@ export function TaskDetail({
                 <div className="grid min-w-0 flex-1 basis-44 gap-0.5">
                   <p className="text-15 text-ink">{w.trade}</p>
                   <p className="text-13 text-ink-soft">
-                    {[w.crew, `${w.days} d from ${formatShortDate(w.startOn)}`, w.id.replace("WO-2026-", "WO ")]
+                    {[w.crew, `${w.days} d from ${formatShortDate(w.startOn)}`, w.id.replace(/^WO-\d{4}-/, "WO ")]
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
@@ -416,7 +416,7 @@ export function TaskCard({
   const mat = materialSummary(task.materials, firm);
   const lab = labourSummary(task);
   const drw = drawingSummary(task);
-  const startsIn = daysBetween(TODAY, task.plannedStart);
+  const startsIn = daysBetween(today(), task.plannedStart);
   const next = task.materials.find((m) => m.status === "to-request" && !m.requestNo);
   const resources = Boolean(mat || lab || drw || next);
 

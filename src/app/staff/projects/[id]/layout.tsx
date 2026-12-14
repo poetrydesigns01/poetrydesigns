@@ -3,31 +3,27 @@
  */
 import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
-import { MISSING_TITLE, SITE_NAME } from "@/app/shared-metadata";
+import { SITE_NAME } from "@/app/shared-metadata";
 import { ProjectFrame } from "@/components/project/project-frame";
-import { projects } from "@/lib/firm-data";
-import { projectIdOf } from "./project-id";
+import { projectIdOf, sampleProjectParams } from "./project-id";
 
 // The project record: one board for the project, then its tabs. Every staff role opens it;
-// the tabs follow what each role may see.
+// the tabs follow what each role may see. Any id opens: the frame reads the tab's own records
+// and shows a plain "not found" card for an id no project has.
 
 export function generateStaticParams() {
-  return projects.map((p) => ({ id: p.id }));
+  return sampleProjectParams();
 }
 
-// The overview is named after the project; each tab after the project and the tab itself,
-// "Iyer Residence · Stages". An unknown project is a missing page, tabs and all.
-export async function generateMetadata({ params }: LayoutProps<"/staff/projects/[id]">): Promise<Metadata> {
-  const { id } = await params;
-  const project = projects.find((p) => p.id === id);
-  if (!project) return { title: MISSING_TITLE };
-  return {
-    title: {
-      default: project.name,
-      template: `${project.name} · %s · ${SITE_NAME}`,
-    },
-  };
-}
+// The overview is named "Project" and each tab "Project · Stages" on the server, whatever the
+// id, so no title waits on the address. The frame renames the browser tab to the project's name
+// (its code for business development) once the tab's records are read.
+export const metadata: Metadata = {
+  title: {
+    default: "Project",
+    template: `Project · %s · ${SITE_NAME}`,
+  },
+};
 
 export default function ProjectLayout({ children, params }: LayoutProps<"/staff/projects/[id]">) {
   return (
@@ -39,7 +35,5 @@ export default function ProjectLayout({ children, params }: LayoutProps<"/staff/
 
 async function FrameFromParams({ params, children }: { params: Promise<{ id: string }>; children: ReactNode }) {
   const projectId = projectIdOf((await params).id);
-  // An unknown project: the tab page under it shows the missing page (see project-id.ts).
-  if (!projectId) return children;
   return <ProjectFrame projectId={projectId}>{children}</ProjectFrame>;
 }

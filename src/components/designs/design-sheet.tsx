@@ -6,9 +6,9 @@
 import { Watermark } from "@/components/changes/watermark";
 import { FloorPlan } from "@/components/floor-plan";
 import { House } from "@/components/house/house";
-import { TODAY } from "@/lib/demo-data";
 import { formatDate, inr } from "@/lib/format";
-import { VIEWER_NAME, type ItemView } from "./items";
+import { useViewerName, type ItemView } from "./items";
+import { today } from "@/lib/clock";
 
 // The sheet itself, shown and never handed over: no download, no right-click, no drag, no
 // print, and her name and today's date across it.
@@ -162,7 +162,8 @@ function Table({ rows, money = false }: { rows: [string, string][]; money?: bool
 }
 
 export function DesignSheet({ item, version }: { item: ItemView; version: number }) {
-  const mark = `${VIEWER_NAME} · ${formatDate(TODAY)} · View only`;
+  const viewer = useViewerName();
+  const mark = `${viewer} · ${formatDate(today())} · View only`;
   const total = BOQ.reduce((sum, [, amount]) => sum + amount, 0);
 
   return (

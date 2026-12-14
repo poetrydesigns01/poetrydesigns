@@ -37,13 +37,35 @@ export function drawingLogWords(
     case "drawing.uploaded":
       return { projectId: event.projectId, action: `Uploaded ${sheet(event.drawingId)}, rev ${event.rev}, for ${projectName(event.projectId)}.`, detail: event.note || undefined };
     case "drawing.received":
-      return { projectId: event.projectId, action: `Received ${sheet(event.drawingId)}, rev ${event.rev}, on site.` };
+      return { projectId: event.projectId, action: `Accepted ${sheet(event.drawingId)}, rev ${event.rev}, for site.` };
     case "drawing.flagged":
       return {
         projectId: event.projectId,
-        action: `Flagged ${sheet(event.drawingId)} to the Head Architect: ${FLAG_WORDS[event.flag].toLowerCase()}.`,
+        action: `Flagged ${sheet(event.drawingId)} back to the architect: ${FLAG_WORDS[event.flag].toLowerCase()}.`,
         detail: event.note,
       };
+    case "drawing.flag-replied": {
+      const flag = flagOf(event.flagId);
+      return {
+        projectId: event.projectId,
+        action: `Replied to the flag on ${sheet(event.drawingId)}${flag ? ` from ${name(flag.by)}` : ""}.`,
+        detail: event.note,
+      };
+    }
+    case "drawing.comment":
+      return {
+        projectId: event.projectId,
+        action:
+          event.type === "chase"
+            ? `Chased ${sheet(event.drawingId)}, not uploaded yet.`
+            : event.type === "reply"
+              ? `Replied on ${sheet(event.drawingId)}.`
+              : `Asked about ${sheet(event.drawingId)}.`,
+        detail: event.text || undefined,
+      };
+    // A marker (the asker read the reply): never in the record.
+    case "drawing.seen":
+      return null;
     case "drawing.flag-answered": {
       const flag = flagOf(event.flagId);
       const who = flag ? ` from ${name(flag.by)}` : "";

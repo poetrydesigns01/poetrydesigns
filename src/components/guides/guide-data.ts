@@ -4,13 +4,15 @@
 // The short guides for the training session: one per role, six or seven steps each. Every
 // step is one sentence, one line on how it is done, and the screen it happens on. Plain
 // data, so the guide pages can be drawn on the server. Every staff guide starts on Projects,
-// the first page after signing in: pick a project, and its Today opens. The site guide is the
-// Project Manager's and his site engineers': stages by payment, materials from the stage's
-// own list, the week's photos every Saturday.
+// the first page after signing in. The site guide is the Project Manager's and his project
+// engineers' (Poetry, 12 Dec): the project screen, a stage's own screen (photos, drawings,
+// ordering, the work), and the places on the left: Today, Tasks, Drawings, My requests. The
+// architect's has the same places with his own work, and the client change from both sides.
+// No money in the site's guide.
 
 import { CLIENT_STAGES_HREF } from "@/lib/project-routes";
-import { CLIENT_HOME, HOME_HREF, TODAY_HREF } from "@/lib/staff-routes";
-import { FINANCE_AREA, requestStatusWords } from "@/lib/words";
+import { ARCHITECT_PLACE_HREF, CLIENT_HOME, HOME_HREF, SITE_PLACE_HREF, TODAY_HREF } from "@/lib/staff-routes";
+import { FINANCE_AREA } from "@/lib/words";
 
 type GuideRole = "client" | "bd" | "architect" | "site" | "finance" | "admin";
 
@@ -25,9 +27,9 @@ type GuideStep = {
 
 export type Guide = {
   role: GuideRole;
-  /** "Project Manager and site engineers". */
+  /** "Project Manager and project engineers". */
   title: string;
-  /** Who reads it, in role words: "For the Project Manager and the site engineers." */
+  /** Who reads it, in role words: "For the Project Manager and the project engineers." */
   who: string;
   /** Where the role starts, for the link back: the staff's Projects page, the client's house. */
   home: { label: string; href: string };
@@ -70,12 +72,12 @@ export const GUIDES: Record<GuideRole, Guide> = {
       },
       {
         text: "Ask for a change inside a stage.",
-        how: "It goes to your Project Head. You approve the cost before it is billed.",
+        how: "Tap Request change: say what and where, and add a photo if you like. The site holds that stage until you approve the cost and pay; the days on hold are counted as yours.",
         href: CLIENT_STAGES_HREF.list,
       },
       {
         text: "Updates replace the WhatsApp group.",
-        how: "Site photos, new drawings and every decision land here, with the floor they are about.",
+        how: "Your architect, business development and the office answer here. Site photos, new drawings and every decision land here too.",
         href: "/client/updates",
       },
     ],
@@ -116,6 +118,11 @@ export const GUIDES: Record<GuideRole, Guide> = {
         how: "Charge or waive the fee and note what was agreed. Hour requests stay with the Project Head.",
         href: "/staff/bd/hours",
       },
+      {
+        text: "Talk to the client when she asks for a change on site.",
+        how: "Today shows it. Call her with the architect; if she drops it, close it with a note and the site goes on.",
+        href: TODAY_HREF.bd,
+      },
     ],
   },
   architect: {
@@ -126,28 +133,33 @@ export const GUIDES: Record<GuideRole, Guide> = {
     steps: [
       {
         text: "Pick a project.",
-        how: "Projects is your first page. Each card shows the house, how far it has got and how much waits on you.",
+        how: "Projects is your first page. Tap a house: the ten stages run down the left, the new photos and news sit on the right.",
         href: HOME_HREF.architect,
       },
       {
-        text: "Today lists what waits on you in that project.",
-        how: "Urgent first, then what has waited longest. Client requests for hours and changes are yours to decide.",
+        text: "Today puts client requests, site requests and team tasks on top.",
+        how: "The count on the left says how many of each. Urgent first, then what has waited longest.",
         href: TODAY_HREF.architect,
       },
       {
-        text: "Upload a version with a note on what changed.",
-        how: "The client is emailed and the version waits for her decision; earlier versions are kept.",
-        href: "/staff/architect/designs",
+        text: "Drawings lists what to upload, correct or answer.",
+        how: "Late or due within 5 days first. A drawing the Project Manager sent back comes here: upload it again or reply. The client's design sheets are under Design drawings.",
+        href: ARCHITECT_PLACE_HREF.drawings,
       },
       {
-        text: "Log time and mark consultations.",
-        how: "Consultation time comes off the client's hours. Logging is never blocked.",
-        href: "/staff/architect/tasks",
+        text: "A client change holds the stage on site.",
+        how: "My requests shows it. Review it, talk with the client and business development, then post a short summary and the cost for her to approve.",
+        href: ARCHITECT_PLACE_HREF.requests,
       },
       {
-        text: "Raise a payment once the site marks a stage complete.",
-        how: "The letter number is given for you, and the client accepts the stage before she approves the payment.",
-        href: TODAY_HREF.architect,
+        text: "Upload the revised drawing to start the site again.",
+        how: "Once the client has paid, the hold clears. Your upload turns the engineer's task green and work goes on.",
+        href: ARCHITECT_PLACE_HREF.requests,
+      },
+      {
+        text: "Send instructions to the site from Tasks.",
+        how: "An instruction, a stop, pause or hold order, or a material change, for one stage. Log your time and consultations here too.",
+        href: ARCHITECT_PLACE_HREF.tasks,
       },
       {
         text: "Seniors put juniors on projects and set their tasks.",
@@ -158,44 +170,44 @@ export const GUIDES: Record<GuideRole, Guide> = {
   },
   site: {
     role: "site",
-    title: "Project Manager and site engineers",
-    who: "For the Project Manager and the site engineers.",
+    title: "Project Manager and project engineers",
+    who: "For the Project Manager and the project engineers.",
     home: { label: "Back to Projects", href: HOME_HREF.site },
     steps: [
       {
-        text: "Pick a site.",
-        how: "Each card shows the house, its stage and how far it has got. A mark on the card says the week's photos are due.",
+        text: "Pick a project.",
+        how: "Projects opens first and says how many things wait on you. Tap a house: the bar on top shows how far it has got, the ten stages run down the left, the new photos sit on the right.",
         href: HOME_HREF.site,
       },
       {
-        text: "Only the green stage opens.",
-        how: "Grey is locked until its instalment is recorded. Green is open. Orange is complete. Nobody has to call finance.",
+        text: "Today lists what waits on you.",
+        how: "Each line opens the stage it is about. The Project Manager also sees who is holding things up: the client, the architect or the site.",
         href: TODAY_HREF.site,
       },
       {
-        text: "Order materials from the stage's own list.",
-        how: "Pick the material, enter the quantity and the date. It goes to procurement and accounts with the project code and your name.",
-        href: `${TODAY_HREF.site}#order`,
+        text: "Open a stage to do its work.",
+        how: "Its photos, its drawings, ordering material and its tasks are in one place. A red line means its drawings are not issued yet; green shows the date.",
+        href: HOME_HREF.site,
       },
       {
-        text: "Post the week's photos every Saturday.",
-        how: "At least five photos, the stage, % complete and remarks. The client sees them, and the % moves the progress bar.",
-        href: "/staff/site/update",
+        text: "Order material and post photos inside the open stage.",
+        how: "Pick the material from the list, enter the quantity and the date. Every Saturday add the photos, any video and the % done.",
+        href: HOME_HREF.site,
       },
       {
-        text: "Mark the stage complete.",
-        how: "It turns orange and the next instalment falls due. The next stage opens by itself once that instalment is recorded.",
-        href: "/staff/site/stage",
+        text: "Tasks holds the architect's instructions.",
+        how: "Start, pause or finish each one. A client change puts its stage on hold in red; when the revised drawing comes it turns green and work goes on.",
+        href: SITE_PLACE_HREF.tasks,
       },
       {
-        text: "Keep each stage inside its days.",
-        how: "Every stage has a number of days. Past them it counts days late. The Project Manager sees a delay score for each engineer.",
-        href: TODAY_HREF.site,
+        text: "Drawings shows what is late or due in 5 days.",
+        how: "Chase the architect or ask a question from there. The Project Manager accepts each drawing or sends it back with a note.",
+        href: SITE_PLACE_HREF.drawings,
       },
       {
-        text: "Check whether a PO is sent before you call.",
-        how: `Each request shows New, Seen, PO in part, ${requestStatusWords("PO uploaded")} or Delivered, with who did it and when.`,
-        href: "/staff/site/requests",
+        text: "My requests shows where your material is.",
+        how: "Each request reads Requested, Accepted, Dispatched or Received, with who did it and when.",
+        href: SITE_PLACE_HREF.requests,
       },
     ],
   },
@@ -234,6 +246,11 @@ export const GUIDES: Record<GuideRole, Guide> = {
         text: "Enter bills against a stage, before GST.",
         how: "A bill against a PO moves it from committed to spent.",
         href: "/staff/finance/costs",
+      },
+      {
+        text: "Send the payment link for a client change.",
+        how: "Today shows it once the client approves the cost. Mark the link sent, then confirm her payment: only then does the site's hold clear.",
+        href: TODAY_HREF.finance,
       },
     ],
   },

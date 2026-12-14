@@ -36,7 +36,7 @@ export function ThumbnailUpload({
   const project = firm.project(projectId);
   if (!project) return null;
   const thumbnail = firm.thumbnail(projectId);
-  const who: PersonId = by ?? firm.people.find((p) => p.name === demo.session?.name)?.id ?? "shalini";
+  const who: PersonId = by ?? demo.actor("admin");
 
   async function choose(files: FileList | null) {
     const file = files?.[0];

@@ -15,8 +15,9 @@ import { PaperSheet } from "@/components/register/paper-sheet";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
-import { useDemo, useFirm } from "@/lib/demo-store";
-import { projects, type DraftId, type PersonId, type ProjectId } from "@/lib/firm-data";
+import { useClientHouse, useDemo, useFirm } from "@/lib/demo-store";
+import { HouseFacts, SpecSections } from "./house-sheet";
+import { type DraftId, type PersonId, type ProjectId } from "@/lib/firm-data";
 import { inr } from "@/lib/format";
 import { specSheetView, type SpecLineView, type SpecSheetView } from "@/lib/pricing";
 import type { SpecId, SpecLineStatus } from "@/lib/spec-sheets";
@@ -75,11 +76,11 @@ export function specHref(pathname: string, { projectId, draftId }: { projectId?:
 
 // ---- Pages ----
 
-/** The client's page: her own project's sheet, always Iyer Residence (see /client/record). */
+/** The client's page: the sheet of the house she is looking at (useClientHouse, as /client/record). */
 export function ClientSpecSheet() {
   const firm = useFirm();
-  const project = firm.project("iyer");
-  const sheet = firm.projectSpec("iyer");
+  const { project } = useClientHouse();
+  const sheet = project ? firm.projectSpec(project.id) : null;
   return (
     <div className={CLIENT_PAGE}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -99,13 +100,24 @@ export function ClientSpecSheet() {
   );
 }
 
-/** A project's sheet in its record, for any staff role; BD, the Project Head and the admin can change lines. */
-export function ProjectSpecSheet({ projectId }: { projectId: ProjectId }) {
+/**
+ * A project's sheet in its record, for any staff role; BD, the Project Head and the admin can
+ * change lines. `moneyFree` (the site's screens) shows the house's facts and the sheet without a
+ * rate, a price or an extra charge instead, and nothing to change.
+ */
+export function ProjectSpecSheet({ projectId, moneyFree = false }: { projectId: ProjectId; moneyFree?: boolean }) {
   const firm = useFirm();
   const viewer = useProjectViewer();
   const p = firm.project(projectId);
   const sheet = firm.projectSpec(projectId);
   if (!p) return null;
+  if (moneyFree)
+    return (
+      <div className="@container grid gap-5">
+        <HouseFacts projectId={projectId} />
+        <SpecSections projectId={projectId} moneyFree />
+      </div>
+    );
   const canEdit = firm.canChangeSpec(projectId, viewer.id);
   return (
     <div className="grid gap-4">
@@ -136,9 +148,10 @@ export function ProjectSpecSheet({ projectId }: { projectId: ProjectId }) {
 export function DraftSpecSheet({ draftId }: { draftId: DraftId }) {
   const firm = useFirm();
   const draft = firm.drafts.find((d) => d.id === draftId);
-  const sheet = firm.draftSpec(draftId);
+  // Until step 2 is saved, a converted lead's draft shows the spec step 2 starts from (the enquiry's).
+  const sheet = useSpecView({ draftId, specId: draft && !draft.step2 ? draft.prefill?.step2.specId : undefined });
   // The name the draft's own page and tab give it ("Bhandari home").
-  const name = draft ? draftName(draft) : (projects.find((p) => p.id === draftId)?.name ?? "New project");
+  const name = draft ? draftName(draft) : (firm.project(draftId)?.name ?? "New project");
   const back = { label: name, href: `/staff/bd/onboard/${draftId}` };
   return (
     <>

@@ -2,7 +2,6 @@
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
 import type { Firm, RequestView } from "@/lib/firm";
-import { seedSiteTasks } from "@/lib/portal-data";
 import { milestoneStage } from "@/lib/workflow-template";
 
 // Which plan task a material request is for: the task the site picked when raising it, or
@@ -18,7 +17,7 @@ export type RequestTask = {
 };
 
 export function requestTask(r: RequestView, firm: Firm): RequestTask {
-  const id = r.taskId ?? seedSiteTasks.find((t) => t.requests.some((ref) => ref.split("#")[0] === r.no))?.id;
+  const id = r.taskId ?? firm.siteTaskSeeds.find((t) => t.requests.some((ref) => ref.split("#")[0] === r.no))?.id;
   const task = id ? firm.plan(r.projectId)?.tasks.find((t) => t.id === id) : undefined;
   if (task) return { key: task.id, milestone: task.milestone ?? r.n, name: task.name };
   return { key: `${r.projectId}-m${r.n}`, milestone: r.n, name: r.stageWork || milestoneStage(r.n)?.short || r.stageName };

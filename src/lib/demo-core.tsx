@@ -4,12 +4,13 @@
 "use client";
 
 import { useMemo, useSyncExternalStore } from "react";
-import { stampNow } from "./clock";
-import type { DemoAccount } from "./demo-accounts";
-import { milestones, TODAY, type ChangeStatus, type DesignStatus } from "./demo-data";
+import { adoptState, followRealDay, kolkataToday, stampNow, today } from "./clock";
+import { DEFAULT_DATASET, isDataset, SAMPLE_DAY, type Dataset } from "./dataset";
+import { accountForId, normaliseId, type DemoAccount } from "./demo-accounts";
+import { type ChangeStatus, type DesignStatus } from "./demo-data";
 import type { FirmEvent, NewEvent, PersonId, ProjectId, StaffRole } from "./firm-data";
-import { seedDesignItems, seedThreadReads } from "./portal-data";
 import { derive, latestVersionOf, threadPosts, type Projection } from "./projection";
+import { seedRecords } from "./seed";
 
 // Demo-only state: what the viewer does is kept for the browser tab, so approving
 // something on one screen shows up on the others, and every role reads the same record.
@@ -20,7 +21,43 @@ import { derive, latestVersionOf, threadPosts, type Projection } from "./project
 
 export type { FirmEvent, NewEvent };
 
+/**
+ * A sign-in made in this tab from an invite: the ID, who it signs in as and a salted SHA-256
+ * of the password (crypto.subtle). The password itself is never kept.
+ */
+export type TabAccount = {
+  /** What is typed in the ID field, lower case ("aditi.kulkarni"). */
+  id: string;
+  person: PersonId;
+  name: string;
+  role: DemoAccount["role"];
+  title: string;
+  /** The screen signing in opens. */
+  home: string;
+  /** Hex. */
+  salt: string;
+  /** Hex SHA-256 of `${salt}:${password}`. */
+  hash: string;
+  createdAt: string;
+};
+
 export type DemoState = {
+  /** The records the tab started from (lib/dataset.ts): the sample, or empty data. */
+  dataset: Dataset;
+  /** The day the tab tells, "2026-12-12" (lib/clock.ts today()): the real day in Bengaluru when the state started, on both datasets. */
+  day: string;
+  /**
+   * The real date in Bengaluru when `day` was last set. When the real date moves on while the
+   * tab is open, `day` moves on by as many days (lib/clock.ts followRealDay).
+   */
+  realDay?: string;
+  /**
+   * The sample only: the day its story is told around. Every sample date moves by the days from
+   * the sample's base day (lib/dataset.ts SAMPLE_DAY) to this one (lib/seed.ts), so a tab that
+   * starts on 12 Dec 2026 sees Meera's next payment due five days on, as the sample was written.
+   * It stays when `day` moves on, so the story moves on with the real days.
+   */
+  sampleFrom?: string;
   designDecisions: Record<
     string,
     { status: DesignStatus; comment?: string; note?: string; decidedOn: string; at: string; version?: number }
@@ -34,41 +71,104 @@ export type DemoState = {
   events: FirmEvent[];
   lastRole: StaffRole;
   scope: Partial<Record<StaffRole, ProjectId | "all">>;
-  clientProject: "iyer" | "iyer-cottage";
+  /** The house a client with more than one is looking at; screens resolve it with useClientHouse (lib/demo-store.tsx). */
+  clientProject: ProjectId;
   focusRow: { href: string; id: string } | null;
-  taught: { legend: boolean; hold: boolean };
+  /** One-time lessons seen in this tab: "legend", "hold", and "welcome:<personId>" (a new client's welcome screen, S6). */
+  taught: { legend: boolean; hold: boolean; [key: string]: boolean };
   /** The "no signal" demo toggle on the site engineer's phone. */
   offline: boolean;
   /** Who signed in on the first screen. Every screen is seen as this person (lib/demo-store.tsx, staffViewerOf). */
   session: DemoSession | null;
+  /** Sign-ins made in this tab from invites (the sample's own accounts are in demo-accounts.ts). */
+  accounts: TabAccount[];
+  /** When each person first signed in in this tab, by person id: "Signed in 4 Dec". */
+  signedIn: Record<PersonId, string>;
 };
 
 export type DemoSession = { id: string; role: DemoAccount["role"]; name: string };
 
-const initialState: DemoState = {
-  designDecisions: {},
-  changeDecisions: {},
-  paymentApproved: false,
-  creditsRequested: false,
-  trying: [],
-  events: [],
-  lastRole: "admin",
-  scope: {},
-  clientProject: "iyer",
-  focusRow: null,
-  taught: { legend: false, hold: false },
-  offline: false,
-  session: null,
-};
+/** A fresh state on a dataset: nothing done, nobody signed in, on the real day in Bengaluru (the sample told around it) unless a day is given. */
+function initialFor(dataset: Dataset, day: string = kolkataToday()): DemoState {
+  return {
+    dataset,
+    day,
+    realDay: day,
+    ...(dataset === "sample" ? { sampleFrom: day } : {}),
+    designDecisions: {},
+    changeDecisions: {},
+    paymentApproved: false,
+    creditsRequested: false,
+    trying: [],
+    events: [],
+    lastRole: "admin",
+    scope: {},
+    clientProject: dataset === "sample" ? "iyer" : "",
+    focusRow: null,
+    taught: { legend: false, hold: false },
+    offline: false,
+    session: null,
+    accounts: [],
+    signedIn: {},
+  };
+}
+
+// What the server draws, and the first client pass hydrates with: a fresh state on the default
+// dataset on one fixed day (the sample's base day, so the sample is told as written). The server
+// never reads the clock while it draws: a prerendered page may not (Next stops the build on
+// `new Date()` in a Client Component), and a page prerendered on one day must hydrate on any other
+// without a mismatch. Nothing dated from it reaches the screen: SessionGate draws its screens only
+// once the tab's own state is read, and that one is on the real day.
+const SERVER_DAY = SAMPLE_DAY;
+const served: DemoState = initialFor(DEFAULT_DATASET, SERVER_DAY);
+
+function serverSnapshot(): DemoState {
+  return served;
+}
+
+// A fresh tab's state: on the real day in the browser; the fixed one on the server.
+const initialState: DemoState = typeof window === "undefined" ? served : initialFor(DEFAULT_DATASET);
+adoptState(initialState);
 
 export const DEMO_STORAGE_KEY = "poetry-demo-state";
 
-/** The milestone waiting for her approval when the demo starts; its approval is also `paymentApproved`. */
-const SEED_DUE = milestones.find((m) => m.status === "awaiting-approval")?.id ?? -1;
+/** The milestone waiting for her approval when the sample starts (-1 on empty data); its approval is also `paymentApproved`. */
+const seedDue = (): number => seedRecords().milestones.find((m) => m.status === "awaiting-approval")?.id ?? -1;
 
 let storageKey = DEMO_STORAGE_KEY;
 const listeners = new Set<() => void>();
 let cache: { raw: string | null; value: DemoState } = { raw: null, value: initialState };
+
+/** True for an exact ISO day, "2026-12-12". */
+const isIsoDay = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+/**
+ * A saved record laid over the fresh state of its dataset. A record with no dataset (an older
+ * tab, or one that only wrote a session) is on the default dataset; one with no day takes the
+ * real day, which the next write keeps. A sample record keeps the day its story is told around
+ * (`sampleFrom`); one that never said is told around its own day, so a record pinned to
+ * "2026-11-11" tells the sample as written.
+ */
+function normalised(saved: Partial<DemoState>): DemoState {
+  const dataset = isDataset(saved.dataset) ? saved.dataset : DEFAULT_DATASET;
+  const base = initialFor(dataset);
+  const day = isIsoDay(saved.day) ? saved.day : base.day;
+  // Real days count from when the record last set its day; one that never said counts from now.
+  const realDay = isIsoDay(saved.realDay) ? saved.realDay : base.day;
+  const sampleFrom = dataset === "sample" ? (isIsoDay(saved.sampleFrom) ? saved.sampleFrom : day) : undefined;
+  return {
+    ...base,
+    ...saved,
+    dataset,
+    day,
+    realDay,
+    sampleFrom,
+    clientProject: typeof saved.clientProject === "string" ? saved.clientProject : base.clientProject,
+    accounts: Array.isArray(saved.accounts) ? saved.accounts : [],
+    signedIn: saved.signedIn && typeof saved.signedIn === "object" ? saved.signedIn : {},
+    events: Array.isArray(saved.events) ? saved.events : [],
+  };
+}
 
 function read(): DemoState {
   let raw: string | null;
@@ -90,8 +190,17 @@ function read(): DemoState {
       }
       raw = null;
     }
-    cache = { raw, value: saved ? { ...initialState, ...saved } : initialState };
+    cache = { raw, value: saved ? normalised(saved) : initialState };
   }
+  // The day moves on with the real date while the tab stays open; the next write keeps it. Every
+  // screen is told once the read is over (a read can come in the middle of drawing one), so the
+  // whole tab turns to the new day at midnight: the live clock reads the state each minute.
+  const followed = followRealDay(cache.value);
+  if (followed !== cache.value) {
+    cache = { raw: cache.raw, value: followed };
+    queueMicrotask(notify);
+  }
+  adoptState(cache.value);
   return cache.value;
 }
 
@@ -125,6 +234,7 @@ function write(next: DemoState) {
     }
   }
   cache = { raw: stored, value: next };
+  adoptState(next);
   notify();
 }
 
@@ -144,11 +254,91 @@ function append(state: DemoState, event: NewEvent, at: string): DemoState {
 /** Appends a staff event and keeps the older fields that the same fact lives in. */
 function applyEvent(state: DemoState, event: NewEvent, at: string): DemoState {
   const next = append(state, event, at);
-  if (event.kind === "payment.approved" && event.projectId === "iyer" && event.n === SEED_DUE) next.paymentApproved = true;
+  if (event.kind === "payment.approved" && event.projectId === "iyer" && event.n === seedDue()) next.paymentApproved = true;
   if (event.kind === "credits.requested" && event.projectId === "iyer") next.creditsRequested = true;
   if (event.kind === "client-request.raised" && event.request.type === "hours" && event.request.projectId === "iyer")
     next.creditsRequested = true;
   return next;
+}
+
+// ---- Who is signed in ----
+
+/** The account an ID names: the sample's own (demo-accounts.ts) or one made in this tab from an invite. */
+export function accountForSignIn(id: string, state: DemoState = getDemoSnapshot()): DemoAccount | TabAccount | undefined {
+  const key = normaliseId(id);
+  return accountForId(key) ?? state.accounts.find((a) => a.id === key);
+}
+
+/** The account a session signed in to, or undefined. */
+export function sessionAccount(session: DemoSession | null, state: DemoState = getDemoSnapshot()): DemoAccount | TabAccount | undefined {
+  return session ? accountForSignIn(session.id, state) : undefined;
+}
+
+/** The person signed in, or null. */
+export function sessionPersonIn(state: DemoState): PersonId | null {
+  return sessionAccount(state.session, state)?.person ?? null;
+}
+
+/**
+ * Whether a person is a client: the seed's clients, anyone added as a client in this tab, and
+ * any client sign-in made here. The thread's sides and the client's writers ask.
+ */
+export function isClientPerson(id: PersonId, state: DemoState = getDemoSnapshot()): boolean {
+  if (seedRecords().people.some((p) => p.id === id && p.role === "client")) return true;
+  if (state.accounts.some((a) => a.person === id && a.role === "client")) return true;
+  return state.events.some((e) => e.kind === "person.added" && e.person.id === id && e.person.role === "client");
+}
+
+/**
+ * Who the client's writers act as, and on which house: the signed-in client, on the house the
+ * screen named when she pressed the button (useClientHouse().projectId, taken at the click, so a
+ * house switch inside the pause cannot move the decision). With nobody signed in (the
+ * development gallery), the sample's first client. lib/demo-store.tsx also refuses a house that
+ * is not hers.
+ */
+function clientActor(state: DemoState, projectId: ProjectId | null | undefined): { projectId: ProjectId; by: PersonId } | null {
+  const me = sessionPersonIn(state);
+  const by = me && state.session?.role === "client" ? me : !state.session ? seedRecords().people.find((p) => p.role === "client")?.id : undefined;
+  if (!by || !projectId) return null;
+  return { projectId, by };
+}
+
+// ---- Passwords for sign-ins made in this tab ----
+
+function hex(bytes: ArrayBuffer | Uint8Array): string {
+  return Array.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** A salted SHA-256 of a password, hex. */
+export async function hashPassword(password: string, salt: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt}:${password}`));
+  return hex(digest);
+}
+
+/** What acceptInvite stores for a new password: a fresh salt and its hash. Never the password. */
+export async function prepareSecret(password: string): Promise<{ salt: string; hash: string }> {
+  const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
+  return { salt, hash: await hashPassword(password, salt) };
+}
+
+/** The password rule the invite page states and checks: at least 8 characters, with a letter and a number. */
+export const PASSWORD_RULE = "At least 8 characters, with a letter and a number.";
+
+/** Why a new password does not meet the rule, in words, or null when it does. */
+export function passwordProblem(password: string): string | null {
+  if (password.length < 8) return "Use at least 8 characters.";
+  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) return "Use at least one letter and one number.";
+  return null;
+}
+
+/**
+ * The tab's own check, for the sign-in page after the server's check fails: the sign-in made
+ * here from an invite whose password matches, or null.
+ */
+export async function checkTabPassword(id: string, password: string): Promise<TabAccount | null> {
+  const account = getDemoSnapshot().accounts.find((a) => a.id === normaliseId(id));
+  if (!account || !password) return null;
+  return (await hashPassword(password, account.salt)) === account.hash ? account : null;
 }
 
 const noSubscribe = () => () => {};
@@ -169,7 +359,7 @@ export function useStoreReady(): boolean {
 
 /** The tab's state as it stands. For lib/demo-store.tsx; screens use the hooks. */
 export function useDemoState(): DemoState {
-  return useSyncExternalStore(subscribe, read, () => initialState);
+  return useSyncExternalStore(subscribe, read, serverSnapshot);
 }
 
 export function useDemo() {
@@ -177,41 +367,53 @@ export function useDemo() {
 
   return {
     ...state,
-    // ---- The client's writers. Each stamps its time and adds its event to the record. ----
-    decideDesign: (id: string, status: DesignStatus, comment?: string, note?: string) => {
+    // ---- The client's writers: the signed-in client, on the house named (taken when she pressed the button). Each stamps its time and adds its event. ----
+    decideDesign: (projectId: ProjectId, id: string, status: DesignStatus, comment?: string, note?: string) => {
       const now = read();
+      const actor = clientActor(now, projectId);
+      if (!actor) return;
       const at = stampNow();
-      const version = latestVersionOf(id, now.events);
+      const version = latestVersionOf(id, now.events, actor.projectId);
       write(
         append(
           {
             ...now,
-            designDecisions: { ...now.designDecisions, [id]: { status, comment, note, decidedOn: TODAY, at, version } },
+            designDecisions:
+              actor.projectId === "iyer"
+                ? { ...now.designDecisions, [id]: { status, comment, note, decidedOn: today(), at, version } }
+                : now.designDecisions,
           },
-          { kind: "design.decided", projectId: "iyer", designId: id, version, status, comment, by: "meera" },
+          { kind: "design.decided", projectId: actor.projectId, designId: id, version, status, comment, by: actor.by },
           at,
         ),
       );
     },
-    decideChange: (id: string, status: ChangeStatus, comment?: string, note?: string) => {
+    decideChange: (projectId: ProjectId, id: string, status: ChangeStatus, comment?: string, note?: string) => {
       const now = read();
+      const actor = clientActor(now, projectId);
+      if (!actor) return;
       const at = stampNow();
       write(
         append(
           {
             ...now,
-            changeDecisions: { ...now.changeDecisions, [id]: { status, comment, note, decidedOn: TODAY, at } },
+            changeDecisions:
+              actor.projectId === "iyer"
+                ? { ...now.changeDecisions, [id]: { status, comment, note, decidedOn: today(), at } }
+                : now.changeDecisions,
             trying: now.trying.filter((tried) => tried !== id),
           },
-          { kind: "change.decided", projectId: "iyer", changeId: id, status, comment, by: "meera" },
+          { kind: "change.decided", projectId: actor.projectId, changeId: id, status, comment, by: actor.by },
           at,
         ),
       );
     },
-    /** Older screens hand a click event straight through, so only a string counts as a note. */
-    approvePayment: (note?: unknown) => {
+    /** Older screens hand a click event straight through, so only a string counts as a note. Iyer Residence's split only. */
+    approvePayment: (projectId: ProjectId, note?: unknown) => {
       const now = read();
-      const recorded = now.events.some((e) => e.kind === "payment.approved" && e.projectId === "iyer" && e.n === SEED_DUE);
+      const actor = clientActor(now, projectId);
+      if (!actor || actor.projectId !== "iyer" || seedDue() < 0) return;
+      const recorded = now.events.some((e) => e.kind === "payment.approved" && e.projectId === "iyer" && e.n === seedDue());
       const next = { ...now, paymentApproved: true };
       write(
         recorded
@@ -221,9 +423,9 @@ export function useDemo() {
               {
                 kind: "payment.approved",
                 projectId: "iyer",
-                n: SEED_DUE,
+                n: seedDue(),
                 note: typeof note === "string" && note ? note : undefined,
-                by: "meera",
+                by: actor.by,
               },
               stampNow(),
             ),
@@ -236,40 +438,49 @@ export function useDemo() {
     },
     stopTrying: () => write({ ...read(), trying: [] }),
 
-    // ---- The client's payment, design and thread writers (Iyer Residence) ----
+    // ---- The client's payment, design and thread writers ----
     /** "Payment made": the client says the money for a stage has gone. `ref` is an optional UTR. */
-    markPaymentMade: (n: number, ref?: string) => {
+    markPaymentMade: (projectId: ProjectId, n: number, ref?: string) => {
       const now = read();
-      const at = stampNow();
+      const actor = clientActor(now, projectId);
+      if (!actor) return;
       write(
         append(
           now,
-          { kind: "payment.client-paid", projectId: "iyer", n, ref: ref?.trim() || undefined, by: "meera" },
-          at,
+          { kind: "payment.client-paid", projectId: actor.projectId, n, ref: ref?.trim() || undefined, by: actor.by },
+          stampNow(),
         ),
       );
     },
     /** "Request demand letter" on a stage whose work is done and whose letter is not raised yet. */
-    requestDemandLetter: (n: number) => {
+    requestDemandLetter: (projectId: ProjectId, n: number) => {
       const now = read();
-      if (now.events.some((e) => e.kind === "letter.requested" && e.projectId === "iyer" && e.n === n)) return;
-      write(append(now, { kind: "letter.requested", projectId: "iyer", n, by: "meera" }, stampNow()));
+      const actor = clientActor(now, projectId);
+      if (!actor) return;
+      if (now.events.some((e) => e.kind === "letter.requested" && e.projectId === actor.projectId && e.n === n)) return;
+      write(append(now, { kind: "letter.requested", projectId: actor.projectId, n, by: actor.by }, stampNow()));
     },
     /** The client opened a design item: marks its newest version viewed, once. Call from a handler or effect. */
-    viewDesignItem: (id: string) => {
+    viewDesignItem: (projectId: ProjectId, id: string) => {
       const now = read();
-      const version = latestVersionOf(id, now.events);
+      const actor = clientActor(now, projectId);
+      if (!actor) return;
+      const version = latestVersionOf(id, now.events, actor.projectId);
       if (version === 0) return;
-      const seeded = seedDesignItems
-        .find((d) => d.projectId === "iyer" && d.id === id)
+      const seeded = seedRecords()
+        .designItems.find((d) => d.projectId === actor.projectId && d.id === id)
         ?.versions.find((v) => v.version === version)?.viewedAt;
       const viewed =
         seeded ||
         now.events.some(
-          (e) => (e.kind === "design.viewed" || e.kind === "design.decided") && e.designId === id && e.version === version,
+          (e) =>
+            (e.kind === "design.viewed" || e.kind === "design.decided") &&
+            e.projectId === actor.projectId &&
+            e.designId === id &&
+            e.version === version,
         );
       if (viewed) return;
-      write(append(now, { kind: "design.viewed", projectId: "iyer", designId: id, version, by: "meera" }, stampNow()));
+      write(append(now, { kind: "design.viewed", projectId: actor.projectId, designId: id, version, by: actor.by }, stampNow()));
     },
     /**
      * Someone opened a project thread. Recorded only when the other side has posted since
@@ -277,13 +488,13 @@ export function useDemo() {
      */
     readThread: (projectId: ProjectId, by: PersonId) => {
       const now = read();
-      const client = by === "meera" || by === "arjun";
+      const client = isClientPerson(by, now);
       const last = [
-        ...seedThreadReads.filter((r) => r.projectId === projectId && r.by === by).map((r) => r.at),
+        ...seedRecords().threadReads.filter((r) => r.projectId === projectId && r.by === by).map((r) => r.at),
         ...now.events.filter((e) => e.kind === "thread.read" && e.projectId === projectId && e.by === by).map((e) => e.at),
       ].reduce((latest, at) => (at > latest ? at : latest), "");
       const fresh = threadPosts(now.events).some(
-        (p) => p.projectId === projectId && p.kind === "post" && (p.by === "meera" || p.by === "arjun") !== client && p.at > last,
+        (p) => p.projectId === projectId && p.kind === "post" && isClientPerson(p.by, now) !== client && p.at > last,
       );
       if (!fresh) return;
       write(append(now, { kind: "thread.read", projectId, by }, stampNow()));
@@ -294,19 +505,56 @@ export function useDemo() {
     record: (event: NewEvent) => write(applyEvent(read(), event, stampNow())),
 
     // ---- Signing in ----
-    /** Opens the portal as an account: one write sets the session and the staff role. */
-    signIn: (account: DemoAccount) => {
+    /**
+     * Opens the portal as an account (the sample's or one made in this tab): one write sets the
+     * session and the staff role. Only a sign-in made here from an invite records the day its
+     * person first signed in (saveTabAccount stamps it); the sample's own accounts signed in before
+     * the record began, so signing in with one stamps nothing.
+     */
+    signIn: (account: DemoAccount | TabAccount) => {
       const now = read();
       const { role } = account;
+      const fromInvite = "hash" in account;
       write({
         ...now,
         session: { id: account.id, role, name: account.name },
         lastRole: role === "client" ? now.lastRole : role,
+        signedIn: !fromInvite || now.signedIn[account.person] ? now.signedIn : { ...now.signedIn, [account.person]: stampNow() },
       });
     },
     /** Closes the portal. Everything done in the tab is kept for the next person to sign in. */
     signOut: () => {
       if (read().session) write({ ...read(), session: null });
+    },
+    /**
+     * Saves a sign-in made from an invite and signs it in: the account's salted hash (from
+     * prepareSecret), never the password. One sign-in an ID: a second replaces the first.
+     */
+    saveTabAccount: (account: Omit<TabAccount, "createdAt">) => {
+      const now = read();
+      const full: TabAccount = { ...account, id: normaliseId(account.id), createdAt: stampNow() };
+      write({
+        ...now,
+        accounts: [...now.accounts.filter((a) => a.id !== full.id), full],
+        session: { id: full.id, role: full.role, name: full.name },
+        lastRole: full.role === "client" ? now.lastRole : full.role,
+        signedIn: now.signedIn[full.person] ? now.signedIn : { ...now.signedIn, [full.person]: full.createdAt },
+      });
+    },
+
+    // ---- The dataset ----
+    /**
+     * Starts the tab again on a dataset: every event, sign-in made here and choice is cleared, and
+     * the page reloads so every screen starts afresh. A session on one of the sample's own
+     * accounts is kept; one on a sign-in made here from an invite goes with that sign-in, so the
+     * tab is signed out and opens on the sign-in page. Both start on the real day in Bengaluru;
+     * the sample is told around it.
+     */
+    setDataset: (dataset: Dataset) => {
+      const now = read();
+      const builtIn = !!now.session && !!accountForId(normaliseId(now.session.id));
+      write({ ...initialFor(dataset), session: builtIn ? now.session : null, lastRole: now.lastRole });
+      window.location.reload();
     },
 
     // ---- UI state ----
@@ -314,9 +562,12 @@ export function useDemo() {
       if (read().lastRole !== role) write({ ...read(), lastRole: role });
     },
     setScope: (role: StaffRole, id: ProjectId | "all") => write({ ...read(), scope: { ...read().scope, [role]: id } }),
-    setClientProject: (id: "iyer" | "iyer-cottage") => write({ ...read(), clientProject: id }),
+    /** The house a client with more than one looks at (her person menu). */
+    setClientProject: (id: ProjectId) => {
+      if (read().clientProject !== id) write({ ...read(), clientProject: id });
+    },
     setFocusRow: (row: { href: string; id: string } | null) => write({ ...read(), focusRow: row }),
-    teach: (key: "legend" | "hold") => {
+    teach: (key: "legend" | "hold" | `welcome:${string}`) => {
       if (!read().taught[key]) write({ ...read(), taught: { ...read().taught, [key]: true } });
     },
     /** Going back online sends every request saved while offline, in the order they were saved. */
@@ -338,25 +589,35 @@ export function useDemo() {
 
 /** The whole demo state as it stands. */
 export function getDemoSnapshot(): DemoState {
-  return typeof window === "undefined" ? initialState : read();
+  return typeof window === "undefined" ? serverSnapshot() : read();
 }
 
-/** Clears everything done in this tab (events, scope, lessons, the no-signal toggle and the session). */
+/**
+ * Clears everything done in this tab (events, scope, lessons, the no-signal toggle and the
+ * session), keeping its dataset. It starts again on the real day, the sample told around it.
+ */
 export function resetDemo(): void {
+  const dataset = typeof window === "undefined" ? initialState.dataset : read().dataset;
   try {
     window.sessionStorage.removeItem(storageKey);
   } catch {
     // See read().
   }
-  cache = { raw: null, value: initialState };
-  notify();
+  const fresh = initialFor(dataset);
+  if (dataset !== DEFAULT_DATASET) write(fresh);
+  else {
+    // The default dataset needs nothing kept: the tab reads the fresh state until its next write.
+    cache = { raw: null, value: fresh };
+    adoptState(fresh);
+    notify();
+  }
 }
 
 /** Switches where the state is kept. Only the development gallery uses it, and puts it back when hidden. */
 export function setStorageKey(key: string): void {
   if (key === storageKey) return;
   storageKey = key;
-  cache = { raw: null, value: initialState };
+  cache = { raw: null, value: initialFor(DEFAULT_DATASET) };
   notify();
 }
 

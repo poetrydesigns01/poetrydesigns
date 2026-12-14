@@ -6,7 +6,6 @@
 import Link from "next/link";
 import { Icon } from "@/components/admin/glass-kit";
 import { requestTitle } from "@/components/site/site-kit";
-import { TODAY } from "@/lib/demo-data";
 import { useFirm } from "@/lib/demo-store";
 import type { Firm, RequestView } from "@/lib/firm";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
@@ -16,6 +15,7 @@ import { WaitingChip, requestChip, responseDays } from "./request-words";
 import { requestTask, type RequestTask } from "./request-task";
 import { ProjectLink } from "./rows";
 import { procuresFor } from "./shared";
+import { today } from "@/lib/clock";
 
 // Material requests grouped the way the sites work: by project, then by the stage and task
 // the material is for. Each project shows how quickly procurement answers it (average days
@@ -137,7 +137,7 @@ function RequestRow({ r, person }: { r: RequestView; person: PersonId }) {
   const more = r.lines.length > 1 ? ` +${r.lines.length - 1}` : "";
   const open = r.status !== "Delivered" && r.status !== "PO uploaded";
   const answered = responseDays(r);
-  const left = daysBetween(TODAY, r.neededBy);
+  const left = daysBetween(today(), r.neededBy);
   return (
     <li className={`glass-row ${ROW}`}>
       <span className="grid min-w-0">

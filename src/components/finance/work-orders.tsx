@@ -10,13 +10,13 @@ import { Count, GlassTable, Panel, WaitChip } from "@/components/admin/glass-kit
 import { field } from "@/components/register/chips";
 import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
-import { TODAY } from "@/lib/demo-data";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import { daysSince } from "@/lib/firm";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { daysBetween, formatShortDate } from "@/lib/format";
 import type { WorkOrderView } from "@/lib/portal";
 import { inScope } from "./shared";
+import { today } from "@/lib/clock";
 
 // Labour and services the sites have asked for: a crew for a task, from a start date, for
 // so many days. Procurement books a crew against each in a small sheet at the foot of the
@@ -132,7 +132,7 @@ function Trade({ w }: { w: WorkOrderView }) {
 }
 
 function Start({ w }: { w: WorkOrderView }) {
-  const left = daysBetween(TODAY, w.startOn);
+  const left = daysBetween(today(), w.startOn);
   return (
     <span className="grid font-normal">
       <span>{formatShortDate(w.startOn)}</span>

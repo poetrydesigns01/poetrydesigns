@@ -3,18 +3,13 @@
  */
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { MISSING_TITLE, PRIVATE, SITE_NAME } from "@/app/shared-metadata";
-import { projects } from "@/lib/firm-data";
+import { PRIVATE, SITE_NAME } from "@/app/shared-metadata";
 
-// Named after the project, like its tabs: "Iyer Residence · Spec sheet". The estimate tab's
-// plain title ends the project's template, so this one is written out in full.
+// "Project · Spec sheet", like the project's tabs; the frame puts the project's name in place of
+// "Project" once the tab's records are read. The estimate tab's plain title ends the project's
+// template, so this one is written out in full.
 
-export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
-  const { id } = await params;
-  const project = projects.find((p) => p.id === id);
-  if (!project) return { title: MISSING_TITLE, robots: PRIVATE };
-  return { title: { absolute: `${project.name} · Spec sheet · ${SITE_NAME}` }, robots: PRIVATE };
-}
+export const metadata: Metadata = { title: { absolute: `Project · Spec sheet · ${SITE_NAME}` }, robots: PRIVATE };
 
 export default function StaffProjectsIdEstimateSpecLayout({ children }: { children: ReactNode }) {
   return children;

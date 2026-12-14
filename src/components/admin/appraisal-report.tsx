@@ -19,9 +19,10 @@ import {
 } from "@/components/score/score-kit";
 import { AttentionList } from "@/components/shared/attention-list";
 import { NpsScore } from "@/components/shared/nps-score";
+import { useTabTitle } from "@/components/shared/tab-title";
 import { replyWords } from "@/lib/desk";
 import { useDemo, useFirm } from "@/lib/demo-store";
-import { courses, type PersonId } from "@/lib/firm-data";
+import { type PersonId } from "@/lib/firm-data";
 import { daysBetween, formatDate, formatShortDate } from "@/lib/format";
 import { Segments } from "./glass-kit";
 import { KIND_WORDS, PERIOD_OPTIONS, ROLE_WORDS, SLOW_DAYS, daysWords, periodOf, type PeriodId } from "./appraisal-data";
@@ -30,7 +31,7 @@ import { KIND_WORDS, PERIOD_OPTIONS, ROLE_WORDS, SLOW_DAYS, daysWords, periodOf,
 // the average and the worst wait, what is waiting on them now, then by role: client feedback
 // and engagement (business development, Project Heads), leads (business development), client
 // requests decided (architects), the drawing score (architects), the delay score with each
-// site's stage and photos (the Project Manager and the site engineers) and tasks (juniors).
+// site's stage and photos (the Project Manager and the project engineers) and tasks (juniors).
 // Every approval they answered is listed.
 
 function Figure({ label, value, sub, late = false }: { label: string; value: ReactNode; sub?: ReactNode; late?: boolean }) {
@@ -58,13 +59,15 @@ export function AppraisalReport({ person, initialPeriod }: { person: PersonId; i
   const admin = viewerIdOf("admin", demo.session);
   // Architect scores: the admin's own screen, but never for a junior architect signed in on it.
   const seesScores = useShowsScores(admin);
-  // Site delay scores: the same, never for a site engineer signed in on it.
+  // Site delay scores: the same, never for a project engineer signed in on it.
   const seesSiteScores = useShowsSiteScores(admin);
   const [periodId, setPeriodId] = useState<PeriodId>(periodOf(initialPeriod).id);
-  const period = periodOf(periodId);
+  const period = periodOf(periodId, firm.appraisalPeriod);
   const me = firm.person(person);
   // Anyone on the staff but the admin, including people added in this tab under People.
-  if (!me || me.role === "client" || me.role === "admin") {
+  const appraised = !!me && me.role !== "client" && me.role !== "admin";
+  useTabTitle(appraised ? me.name : null, "Appraisal");
+  if (!me || !appraised) {
     return (
       <StaffBoard
         place="Performance"
@@ -76,7 +79,7 @@ export function AppraisalReport({ person, initialPeriod }: { person: PersonId; i
   }
   const a = firm.appraisal(person, period);
   const waiting = firm.attentionFor(person);
-  const blocks = (courses[person] ?? []).filter((b) => b.accepted >= period.from && b.assigned <= period.to);
+  const blocks = (firm.courses[person] ?? []).filter((b) => b.accepted >= period.from && b.assigned <= period.to);
   const delays = seesSiteScores && me.role === "site" ? firm.siteScoreFor(admin, person) : null;
   // The sites he is on (every site, for the Project Manager).
   const sites = delays ? firm.siteStatuses(person) : [];

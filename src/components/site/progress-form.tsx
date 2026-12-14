@@ -60,11 +60,14 @@ export function WeeklyUploadForm({
   projectId,
   person,
   onPosted,
+  stage: fixedStage,
 }: {
   projectId: ProjectId;
   person: PersonId;
   /** Called once the week is recorded. */
   onPosted?: () => void;
+  /** Posted from one stage's screen: the stage is that one, and the form does not ask. */
+  stage?: number;
 }) {
   const demo = useDemo();
   const firm = useFirm();
@@ -89,7 +92,9 @@ export function WeeklyUploadForm({
     };
   }, []);
 
-  const stage = pickedStage !== null && weekly.stages.includes(pickedStage) ? pickedStage : (weekly.suggest?.stage ?? weekly.stages[0] ?? 0);
+  const fixed = fixedStage !== undefined && weekly.stages.includes(fixedStage) ? fixedStage : null;
+  const stage =
+    fixed ?? (pickedStage !== null && weekly.stages.includes(pickedStage) ? pickedStage : (weekly.suggest?.stage ?? weekly.stages[0] ?? 0));
   // A stage already complete stays at 100: its photos may still be posted, its figure may not go back.
   const complete = firm.stageOf(projectId, stage)?.state === "complete";
   // The open stage starts from its figure so far.
@@ -284,33 +289,35 @@ export function WeeklyUploadForm({
         )}
       </div>
 
-      <div>
-        <label htmlFor={`${ids}-stage`} className="lettering text-ink-soft">
-          Stage
-        </label>
-        <select
-          id={`${ids}-stage`}
-          value={stage}
-          onChange={(event) => {
-            setStage(Number(event.target.value));
-            setPercent(null);
-            setProblem(null);
-          }}
-          className={`${field} mt-1`}
-          aria-invalid={problem === "stage" ? true : undefined}
-        >
-          {weekly.stages.map((n) => (
-            <option key={n} value={n}>
-              Stage {n} · {STAGE_LABELS[n] ?? ""}
-            </option>
-          ))}
-        </select>
-        {problem === "stage" && (
-          <p className="late-text mt-1.5 text-15" role="alert">
-            {PROGRESS_PROBLEM_WORDS.stage}
-          </p>
-        )}
-      </div>
+      {fixed === null && (
+        <div>
+          <label htmlFor={`${ids}-stage`} className="lettering text-ink-soft">
+            Stage
+          </label>
+          <select
+            id={`${ids}-stage`}
+            value={stage}
+            onChange={(event) => {
+              setStage(Number(event.target.value));
+              setPercent(null);
+              setProblem(null);
+            }}
+            className={`${field} mt-1`}
+            aria-invalid={problem === "stage" ? true : undefined}
+          >
+            {weekly.stages.map((n) => (
+              <option key={n} value={n}>
+                Stage {n} · {STAGE_LABELS[n] ?? ""}
+              </option>
+            ))}
+          </select>
+          {problem === "stage" && (
+            <p className="late-text mt-1.5 text-15" role="alert">
+              {PROGRESS_PROBLEM_WORDS.stage}
+            </p>
+          )}
+        </div>
+      )}
 
       <div>
         <div className="flex items-baseline justify-between gap-3">

@@ -4,12 +4,12 @@
 "use client";
 
 import { useScope, viewerIdOf } from "@/components/register/project-switch";
-import { TODAY } from "@/lib/demo-data";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import type { Firm, TaskView } from "@/lib/firm";
 import type { Person, PersonId, ProjectId } from "@/lib/firm-data";
 import { datePart } from "@/lib/format";
 import type { Tone } from "@/lib/portal";
+import { today } from "@/lib/clock";
 
 // What every studio screen needs first: who is looking and at which projects. Vikram Desai
 // and Ananya Rao share these screens; signing in as either picks the view.
@@ -47,7 +47,7 @@ export function taskChip(t: TaskView): { tone: Tone; words: string } {
   if (t.status === "submitted") return { tone: "waiting", words: "In review" };
   if (t.overdue) return { tone: "late", words: "Overdue" };
   if (t.status === "revision") return { tone: "progress", words: "Sent back" };
-  if (t.dueAt && datePart(t.dueAt) === TODAY) return { tone: "waiting", words: "Due today" };
+  if (t.dueAt && datePart(t.dueAt) === today()) return { tone: "waiting", words: "Due today" };
   if (t.status === "in-progress") return { tone: "progress", words: "In progress" };
   return { tone: "locked", words: "To do" };
 }

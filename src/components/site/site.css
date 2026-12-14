@@ -203,6 +203,16 @@
   outline-offset: 2px;
 }
 
+/* Since 12 Dec every tile opens its stage's own screen, the grey and orange ones too. */
+a.stage-tile[data-link="stage"] {
+  cursor: pointer;
+}
+
+a.stage-tile[data-link="stage"]:focus-visible {
+  outline: 2px solid var(--color-rosewood);
+  outline-offset: 2px;
+}
+
 .stage-tile[data-colour="orange"] {
   border-color: color-mix(in srgb, var(--stage-complete) 42%, transparent);
   background: color-mix(in srgb, var(--stage-complete) 34%, transparent);

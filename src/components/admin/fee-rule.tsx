@@ -59,7 +59,7 @@ export function FeeRuleTab() {
       what,
       origin: saveRef.current,
       commit: () => {
-        demo.setFeeRule(r, h, note, "shalini");
+        demo.setFeeRule(r, h, note, demo.actor("admin"));
         setReason("");
       },
     });

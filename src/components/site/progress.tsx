@@ -19,7 +19,8 @@ import { Icon, PanelHead } from "./site-kit";
 
 // Progress: the latest photos from site, the weekly upload due every Saturday (and when the
 // next one is due, or how late it is), and the weeks before. The client sees the same photos,
-// the percent and the remarks in her portal.
+// the percent and the remarks in her portal. On a stage's own screen (Poetry, 12 Dec) the panel
+// is that stage's photos only, the newest one large, and the form posts for that stage.
 
 function photosOf(entry: WeeklyEntryView): ChatPhoto[] {
   return [
@@ -102,19 +103,21 @@ function VideoTile({ projectId, video, onPlay }: { projectId: ProjectId; video: 
   );
 }
 
-/** A week's photos as square tiles: the first `max`, with "+n" on the last when there are more. */
+/** A week's photos as square tiles: the first `max`, with "+n" on the last when there are more. `big` makes the first one large. */
 function Shots({
   entry,
   max,
   cols,
   onOpen,
   onPlay,
+  big = false,
 }: {
   entry: WeeklyEntryView;
   max: number;
   cols: string;
   onOpen: (opened: Opened) => void;
   onPlay: (url: string, name: string) => void;
+  big?: boolean;
 }) {
   const photos = photosOf(entry);
   const room = Math.max(1, max - entry.videos.length);
@@ -125,7 +128,7 @@ function Shots({
   return (
     <ul className={`grid gap-1.5 ${cols}`}>
       {shown.map((photo, i) => (
-        <li key={`${photo.type}-${i}`}>
+        <li key={`${photo.type}-${i}`} className={big && i === 0 ? "col-span-2 row-span-2" : undefined}>
           <button
             type="button"
             className="site-shot"
@@ -204,37 +207,54 @@ function EarlierWeek({
   );
 }
 
-export function ProgressPanel({ projectId, person, id }: { projectId: ProjectId; person: PersonId; id?: string }) {
+export function ProgressPanel({
+  projectId,
+  person,
+  id,
+  n,
+}: {
+  projectId: ProjectId;
+  person: PersonId;
+  id?: string;
+  /** One stage's photos only, on its own screen; the form posts for it. */
+  n?: number;
+}) {
   const demo = useDemo();
   const firm = useFirm();
   const headId = useId();
   const formId = useId();
   const weekly = firm.weeklyProgress(projectId);
-  const may = weekly.applies && weekly.stages.length > 0 && demo.mayActOnSite(projectId, person);
-  const owed = weekly.state === "due" || weekly.state === "late";
+  const staged = n !== undefined;
+  // The open stage owes the week's photos; a stage done or still to open does not.
+  const openHere = !staged || firm.stageOf(projectId, n)?.state === "open";
+  const entries = staged ? weekly.entries.filter((e) => e.stage === n) : weekly.entries;
+  const may = weekly.applies && weekly.stages.length > 0 && (!staged || weekly.stages.includes(n)) && demo.mayActOnSite(projectId, person);
+  const owed = openHere && (weekly.state === "due" || weekly.state === "late");
   // Open while the week is owed; otherwise behind its button. Once chosen, the choice stays.
   const [chosen, setChosen] = useState<boolean | null>(null);
   const posting = may && (chosen ?? owed);
   const [opened, setOpened] = useState<Opened>(null);
   const [playing, setPlaying] = useState<{ url: string; name: string } | null>(null);
 
-  if (!weekly.applies && weekly.entries.length === 0) return null;
+  if (!staged && !weekly.applies && weekly.entries.length === 0) return null;
 
-  const latest = weekly.latest;
-  const earlier = weekly.entries.slice(1);
-  // Saturdays with nothing posted, the newest first.
-  const missing = weekly.weeks.filter((w) => w.entryId === null && w.state !== "due");
+  const latest = staged ? (entries[0] ?? null) : weekly.latest;
+  const earlier = entries.slice(1);
+  // Saturdays with nothing posted, the newest first: owed by the open stage only.
+  const missing = openHere ? weekly.weeks.filter((w) => w.entryId === null && w.state !== "due") : [];
   const play = (url: string, name: string) => setPlaying({ url, name });
 
   return (
     <section id={id} className="site-jump glass grid gap-3 p-2 sm:p-3" aria-labelledby={headId}>
-      <PanelHead id={headId} title="Progress" icon="camera">
-        {weekly.applies && weekly.dueWords && <StatusChip tone={weekly.tone}>{weekly.state === "late" ? `Photos ${weekly.dueWords}` : weekly.dueWords}</StatusChip>}
+      <PanelHead id={headId} title={staged ? "Photos" : "Progress"} icon="camera">
+        {weekly.applies && openHere && weekly.dueWords && (
+          <StatusChip tone={weekly.tone}>{weekly.state === "late" ? `Photos ${weekly.dueWords}` : weekly.dueWords}</StatusChip>
+        )}
       </PanelHead>
 
       {latest ? (
         <div className="grid gap-2 px-1">
-          <Shots entry={latest} max={6} cols="grid-cols-3" onOpen={setOpened} onPlay={play} />
+          <Shots entry={latest} max={6} cols="grid-cols-3" onOpen={setOpened} onPlay={play} big={staged} />
           <div className="flex items-start justify-between gap-3">
             <div className="grid min-w-0 gap-0.5">
               <p className="text-15 font-semibold text-ink">
@@ -253,7 +273,7 @@ export function ProgressPanel({ projectId, person, id }: { projectId: ProjectId;
           <p className="text-15 text-ink">{latest.remarks}</p>
         </div>
       ) : (
-        <p className="px-2 text-15 text-ink-soft">No photos yet</p>
+        <p className="px-2 text-15 text-ink-soft">{staged ? "No photos for this stage yet" : "No photos yet"}</p>
       )}
 
       {may && (
@@ -266,14 +286,14 @@ export function ProgressPanel({ projectId, person, id }: { projectId: ProjectId;
             onClick={() => setChosen(!posting)}
           >
             <Icon name={posting ? "chevron" : "camera"} className={posting ? "size-5 rotate-180" : "size-5"} />
-            {posting ? "Close" : "Post the week's photos"}
+            {posting ? "Close" : staged ? "Add photos or video" : "Post the week's photos"}
           </button>
           {posting && (
             <div id={formId}>
-              <WeeklyUploadForm projectId={projectId} person={person} onPosted={() => setChosen(false)} />
+              <WeeklyUploadForm projectId={projectId} person={person} stage={n} onPosted={() => setChosen(false)} />
             </div>
           )}
-          {weekly.applies && !posting && (
+          {weekly.applies && openHere && !posting && (
             <p className="flex items-center gap-2 px-1 text-13 text-ink-soft">
               <Icon name="calendar" className="size-4" />
               Every Saturday · {weekly.minPhotos} photos or more
@@ -299,9 +319,11 @@ export function ProgressPanel({ projectId, person, id }: { projectId: ProjectId;
         </div>
       )}
 
-      <Link href={PROJECT_HREF.chat(projectId)} className="link inline-flex min-h-11 items-center justify-self-start px-2 text-15 text-ink">
-        Project chat
-      </Link>
+      {!staged && (
+        <Link href={PROJECT_HREF.chat(projectId)} className="link inline-flex min-h-11 items-center justify-self-start px-2 text-15 text-ink">
+          Site updates
+        </Link>
+      )}
 
       <Lightbox
         open={opened !== null}

@@ -4,7 +4,7 @@
 "use client";
 
 import { dayWords } from "@/components/admin/admin-data";
-import { Empty, GlassTable, Panel } from "@/components/admin/glass-kit";
+import { Empty, GlassTable } from "@/components/admin/glass-kit";
 import { StatusChip } from "@/components/register/status-chip";
 import { useFirm } from "@/lib/demo-store";
 import type { DesignView } from "@/lib/firm";
@@ -12,10 +12,11 @@ import type { ProjectId } from "@/lib/firm-data";
 import { formatStampShort } from "@/lib/format";
 import type { DesignItemView, DesignStageView, Tone } from "@/lib/portal";
 
-// The designs, stage by stage as the client sees them: floor plan, 3D elevation, final cost
-// estimate. Each item: who prepared it, the version, when the client viewed it, and the
-// decision with its date and time, kept as proof. Read only: architects upload from their
-// own Designs page.
+// The client's design sheets, stage by stage as the client sees them: floor plan, 3D elevation,
+// final cost estimate. Each item: who prepared it, the version, when the client viewed it, and
+// the decision with its date and time, kept as proof. Read only: architects upload from their
+// Design drawings page. Since 12 Dec they are the first group ("Design") of the house's
+// Drawings tab, and the old Designs address shows that tab.
 
 function stageChip(s: DesignStageView): { words: string; tone: Tone } {
   if (s.locked) return { words: "Locked", tone: "locked" };
@@ -30,7 +31,8 @@ const OLD_WORDS: Record<DesignView["status"], { words: string; tone: Tone }> = {
   "changes-requested": { words: "Modify requested", tone: "late" },
 };
 
-export function ProjectDesigns({ projectId }: { projectId: ProjectId }) {
+/** The design sheets of a house, each design stage a small table; nothing for a draft. */
+export function DesignSheets({ projectId }: { projectId: ProjectId }) {
   const firm = useFirm();
   const p = firm.project(projectId);
   if (!p || p.phase === "draft") return null;
@@ -39,41 +41,38 @@ export function ProjectDesigns({ projectId }: { projectId: ProjectId }) {
   if (stages.every((s) => s.items.length === 0)) {
     const designs = firm.designs.filter((d) => d.projectId === projectId);
     return (
-      <Panel title="Designs" strong>
-        <GlassTable<DesignView>
-          caption="Designs"
-          rows={designs}
-          rowKey={(d) => d.designId}
-          empty="No designs sent yet."
-          chip={(d) => <StatusChip tone={OLD_WORDS[d.status].tone}>{OLD_WORDS[d.status].words}</StatusChip>}
-          columns={[
-            { label: "Design", cell: (d) => d.title },
-            { label: "By", cell: (d) => <span className="font-normal">{d.by}</span> },
-            { label: "Version", width: "w-24", cell: (d) => <span className="figure font-normal">v{d.version}</span> },
-            { label: "Sent", width: "w-28", cell: (d) => <span className="font-normal">{dayWords(d.sentAt)}</span> },
-            {
-              label: "Status",
-              phone: false,
-              width: "w-44",
-              cell: (d) => <StatusChip tone={OLD_WORDS[d.status].tone}>{OLD_WORDS[d.status].words}</StatusChip>,
-            },
-          ]}
-        />
-      </Panel>
+      <GlassTable<DesignView>
+        caption="Design drawings"
+        rows={designs}
+        rowKey={(d) => d.designId}
+        empty="No design drawings sent yet."
+        chip={(d) => <StatusChip tone={OLD_WORDS[d.status].tone}>{OLD_WORDS[d.status].words}</StatusChip>}
+        columns={[
+          { label: "Drawing", cell: (d) => d.title },
+          { label: "By", cell: (d) => <span className="font-normal">{d.by}</span> },
+          { label: "Version", width: "w-24", cell: (d) => <span className="figure font-normal">v{d.version}</span> },
+          { label: "Sent", width: "w-28", cell: (d) => <span className="font-normal">{dayWords(d.sentAt)}</span> },
+          {
+            label: "Status",
+            phone: false,
+            width: "w-44",
+            cell: (d) => <StatusChip tone={OLD_WORDS[d.status].tone}>{OLD_WORDS[d.status].words}</StatusChip>,
+          },
+        ]}
+      />
     );
   }
 
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-4">
       {stages.map((s, i) => {
         const chip = stageChip(s);
         return (
-          <Panel
-            key={s.stage}
-            title={`${i + 1}. ${s.label}`}
-            aside={<StatusChip tone={chip.tone}>{chip.words}</StatusChip>}
-            strong
-          >
+          <section key={s.stage} aria-label={s.label} className="grid gap-1.5">
+            <header className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-2">
+              <h3 className="text-15 font-semibold text-ink">{`${i + 1}. ${s.label}`}</h3>
+              <StatusChip tone={chip.tone}>{chip.words}</StatusChip>
+            </header>
             {s.items.length === 0 ? (
               <Empty>Nothing uploaded yet.</Empty>
             ) : (
@@ -81,7 +80,7 @@ export function ProjectDesigns({ projectId }: { projectId: ProjectId }) {
                 caption={s.label}
                 rows={s.items}
                 rowKey={(item) => item.id}
-                // Five tables stand one above another: fixed widths give them one column grid.
+                // The tables stand one above another: fixed widths give them one column grid.
                 // Until the tab is 56rem wide (never beside the chat at 1440 px) the rows stay cards.
                 wide="@4xl"
                 fixed
@@ -125,11 +124,16 @@ export function ProjectDesigns({ projectId }: { projectId: ProjectId }) {
                 ]}
               />
             )}
-          </Panel>
+          </section>
         );
       })}
     </div>
   );
+}
+
+/** The design sheets on their own (the old Designs tab); the Drawings tab shows them as its Design group. */
+export function ProjectDesigns({ projectId }: { projectId: ProjectId }) {
+  return <DesignSheets projectId={projectId} />;
 }
 
 function ItemName({ item }: { item: DesignItemView }) {

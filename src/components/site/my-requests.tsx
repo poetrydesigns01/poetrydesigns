@@ -4,57 +4,49 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { InboxSection, placeRows, WaitingRow } from "@/components/inbox/inbox-kit";
+import { SiteRequestSteps, siteStatusTone } from "@/components/inbox/request-steps";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
+import { EmptyCard } from "@/components/shared/empty-card";
 import { useFirm, useViewer } from "@/lib/demo-store";
+import { emptyPlace } from "@/lib/empty-words";
 import type { RequestView } from "@/lib/firm";
 import { formatShortDate } from "@/lib/format";
-import { Segmented, procurementDays, requestStatus, requestTitle } from "./site-kit";
+import { siteRequestHref } from "@/lib/inboxes";
+import { SITE_PLACE_HREF } from "@/lib/staff-routes";
+import { DeliveredButton } from "./rows";
+import { Segmented, requestTitle } from "./site-kit";
 import "./site.css";
-import { EmptyCard } from "@/components/shared/empty-card";
-import { emptyPlace } from "@/lib/empty-words";
 
-// Every request this person raised, as a status list: where each stands, and how long
-// procurement took to order it (or has been sitting on it).
+// My requests (Poetry, 12 Dec, D14): the material requests a project engineer sent, or every
+// request on the Project Manager's houses, open and closed, each with four steps: Requested,
+// Accepted, Dispatched, Received. A delivery to mark received is on top: what the rail's badge
+// counts. Ordering is done inside the stage, never here.
 
-type Filter = "open" | "delivered" | "all";
+type Filter = "open" | "closed";
 
-function Row({ r }: { r: RequestView }) {
+/** One request: what it is, where it is for, its status and its four steps; a delivery to mark at the right. */
+function RequestRow({ r, showWho, action, waiting = false }: { r: RequestView; showWho: boolean; action?: ReactNode; waiting?: boolean }) {
   const firm = useFirm();
-  const s = requestStatus(r);
-  const days = procurementDays(r);
-  const ordered = r.pos.length > 0;
+  const sub = [r.no.replace(/^MR-\d{4}-/, "MR "), r.projectName, r.stageName, showWho ? r.raisedByName.split(" ")[0] : null].filter(Boolean).join(" · ");
+  const when = r.deliveredAt ? `In ${formatShortDate(r.deliveredAt)}` : `Need ${formatShortDate(r.neededBy)}`;
   return (
-    <li className="glass-row">
-      <Link href={`/staff/site/requests/${r.no}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-3 sm:grid-cols-[minmax(0,1fr)_8rem_8rem_9.5rem]">
-        <span className="grid min-w-0 gap-0.5">
+    <li data-waiting={waiting ? "" : undefined} className="glass-row grid gap-2 p-1">
+      <Link href={siteRequestHref(r.no)} className="grid gap-3 rounded-xl px-2.5 py-2.5 outline-none focus-visible:ring-2 focus-visible:ring-laterite">
+        <span className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-0.5">
           <span className="truncate text-15 font-semibold text-ink">{requestTitle(r, firm)}</span>
-          <span className="truncate text-13 text-ink-soft">
-            {r.no.replace("MR-2026-", "MR ")} · {r.projectName}
+          <StatusChip tone={siteStatusTone(r)}>{r.siteStatusWords}</StatusChip>
+          <span className="truncate text-13 text-ink-soft">{sub}</span>
+          <span className={`text-13 ${r.late && !r.deliveredAt ? "late-text" : "text-ink-soft"}`}>
+            {when}
+            {r.late && !r.deliveredAt ? " · late" : ""}
           </span>
         </span>
-        <span className="col-start-2 row-start-1 justify-self-end sm:col-start-4">
-          <StatusChip tone={s.tone}>{s.words}</StatusChip>
-        </span>
-        <span className="text-13 text-ink-soft sm:col-start-2 sm:row-start-1 sm:text-15">
-          {r.queued ? (
-            "Not sent"
-          ) : ordered ? (
-            <>
-              PO took <span className="font-semibold tabular-nums text-ink">{days} d</span>
-            </>
-          ) : (
-            <span className={days > 3 ? "late-text" : "text-ink"}>
-              <span className="font-semibold tabular-nums">{days} d</span> waiting
-            </span>
-          )}
-        </span>
-        <span className="text-13 text-ink-soft sm:col-start-3 sm:row-start-1 sm:text-15">
-          {r.status === "Delivered" && r.deliveredAt ? `In ${formatShortDate(r.deliveredAt)}` : `Need ${formatShortDate(r.neededBy)}`}
-          {r.late && r.status !== "Delivered" && <span className="late-text"> · late</span>}
-        </span>
+        <SiteRequestSteps r={r} compact />
       </Link>
+      {action && <span className="flex justify-end px-2 pb-1.5">{action}</span>}
     </li>
   );
 }
@@ -63,45 +55,64 @@ export function MyRequests() {
   const firm = useFirm();
   const me = useViewer("site");
   const [filter, setFilter] = useState<Filter>("open");
-  const mine = firm.requests.filter((r) => r.by === me.id).sort((a, b) => b.at.localeCompare(a.at) || b.no.localeCompare(a.no));
-  const open = mine.filter((r) => r.status !== "Delivered");
-  const delivered = mine.filter((r) => r.status === "Delivered");
-  const lists: Record<Filter, RequestView[]> = { open, delivered, all: mine };
+  const mine = firm.myRequests(me.id);
+  // A Project Manager follows every request on his houses: each row names who sent it.
+  const showWho = [...mine.open, ...mine.closed].some((r) => r.by !== me.id);
+  // His to do: deliveries to mark received, exactly what the rail's badge counts.
+  const rows = placeRows(firm, "site", me.id, [SITE_PLACE_HREF.requests]);
+  const counted = new Set(rows.map((x) => x.id));
+  const open = mine.open.filter((r) => !counted.has(`mr:${r.no}`));
+  const lists: Record<Filter, RequestView[]> = { open, closed: mine.closed };
   const shown = lists[filter];
-  const options: { id: Filter; label: string }[] = [
-    { id: "open", label: "Open" },
-    { id: "delivered", label: "Delivered" },
-    { id: "all", label: "All" },
-  ];
+  const total = mine.open.length + mine.closed.length;
 
   return (
     <div className="site-screen">
-      {/* The open count is said once, in the headline and on its filter; the buyer's own measures are procurement's. */}
-      <StaffBoard place="My requests" headline={mine.length === 0 ? "No requests yet" : open.length === 0 ? "All delivered" : `${open.length} open`} chip={false} />
-
-      {mine.length === 0 ? (
-        <EmptyCard {...emptyPlace(firm, "/staff/site/requests")} />
-      ) : (
-        <>
-
-      <Segmented
-        label="Show"
-        value={filter}
-        onChange={setFilter}
-        options={options.map((o) => ({ ...o, count: lists[o.id].length }))}
+      <StaffBoard
+        place="My requests"
+        headline={total === 0 ? "No requests yet" : mine.open.length === 0 ? "All received" : `${mine.open.length} open`}
+        state="Order material from the stage's own screen"
+        chip={false}
       />
 
-      <section aria-label="Requests" className="glass p-1.5 sm:p-2">
-        {shown.length === 0 ? (
-          <p className="px-3 py-3 text-15 text-ink-soft">None</p>
-        ) : (
-          <ul className="grid gap-0.5">
-            {shown.map((r) => (
-              <Row key={r.no} r={r} />
-            ))}
-          </ul>
-        )}
-      </section>
+      {total === 0 && rows.length === 0 ? (
+        <EmptyCard {...emptyPlace(firm, SITE_PLACE_HREF.requests)} />
+      ) : (
+        <>
+          {rows.length > 0 && (
+            <InboxSection
+              title="To mark received"
+              icon="truck"
+              count={rows.length}
+              rows={rows.map((item) => {
+                const r = firm.requests.find((x) => `mr:${x.no}` === item.id);
+                const action = r && r.pos.length > 0 && !r.deliveredAt ? <DeliveredButton request={r} person={me.id} /> : undefined;
+                return r ? <RequestRow key={item.id} r={r} showWho={showWho} action={action} waiting /> : <WaitingRow key={item.id} item={item} />;
+              })}
+            />
+          )}
+
+          <Segmented
+            label="Show"
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { id: "open", label: "Open", count: lists.open.length },
+              { id: "closed", label: "Received", count: lists.closed.length },
+            ]}
+          />
+
+          <section aria-label={filter === "open" ? "Open requests" : "Received"} className="glass p-1.5 sm:p-2">
+            {shown.length === 0 ? (
+              <p className="px-3 py-3 text-15 text-ink-soft">{filter === "open" ? "Nothing open" : "Nothing received yet"}</p>
+            ) : (
+              <ul className="grid gap-1">
+                {shown.map((r) => (
+                  <RequestRow key={r.no} r={r} showWho={showWho} />
+                ))}
+              </ul>
+            )}
+          </section>
         </>
       )}
     </div>

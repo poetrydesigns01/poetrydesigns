@@ -1,10 +1,9 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { TODAY } from "./demo-data";
 import type { DraftView } from "./firm";
 import {
-  BUSINESS_HEAD,
+  postHolderId,
   isBusinessHead,
   type Draft,
   type DraftId,
@@ -15,15 +14,17 @@ import {
   type ProjectSeed,
 } from "./firm-data";
 import { datePart, daysBetween, inr } from "./format";
-import { seedRateEvents, type RateApprovalEventBody } from "./pricing-data";
+import { type RateApprovalEventBody } from "./pricing-data";
 import type { Tone } from "./portal";
 import { SPEC_SHEETS, type SpecId } from "./spec-sheets";
+import { today } from "./clock";
+import { seedRecords } from "./seed";
 
 // A rate below the spec sheet's needs the Business Head's approval before the agreement is
 // saved or the project opened (Poetry, 3 Dec). A business executive asks with a short reason;
 // the Business Head approves or declines with a note. A rate he enters himself is recorded as
 // approved by him. An approval holds for that rate on that spec only: a new rate still below
-// the sheet asks again. Worked out from the seed and this tab's events. Pure: TODAY, never the clock.
+// the sheet asks again. Worked out from the seed and this tab's events. Pure: today(), never the clock.
 
 type RateApprovalState =
   /** At or above the sheet, or no spec chosen yet. */
@@ -126,10 +127,10 @@ function sheetRateNow(specId: SpecId, events: FirmEvent[], upto: number = events
 
 /** Every rate event of a draft (or a project, or both for one opened from a draft): the seed first, then the tab. */
 function rateEventsOf(match: (e: RateEvent) => boolean, events: FirmEvent[]): RateEvent[] {
-  return [...(seedRateEvents as FirmEvent[]), ...events].filter(isRateEvent).filter(match);
+  return [...(seedRecords().rateEvents as FirmEvent[]), ...events].filter(isRateEvent).filter(match);
 }
 
-const daysTo = (at: string) => Math.max(0, daysBetween(datePart(at), TODAY));
+const daysTo = (at: string) => Math.max(0, daysBetween(datePart(at), today()));
 
 function stepOf(e: RateEvent): RateApprovalStep {
   const base = { at: e.at, by: e.by, specId: e.specId, rate: e.rate, sheetRate: e.sheetRate };
@@ -154,7 +155,7 @@ function viewOf(args: {
   firstOf: (id: PersonId) => string;
 }): RateApprovalView {
   const { specId, rate, sheetRate, events } = args;
-  const head = args.firstOf(BUSINESS_HEAD);
+  const head = args.firstOf(postHolderId("businessHead") ?? "");
   const below = sheetRate !== null && rate > 0 && rate < sheetRate ? sheetRate - rate : 0;
   // The last request or decision for this very rate on this spec decides where it stands.
   const last = specId ? events.findLast((e) => e.specId === specId && e.rate === rate) : undefined;
@@ -184,8 +185,8 @@ function viewOf(args: {
         : state === "requested"
           ? `With ${head}`
           : state === "approved"
-            ? `Approved by ${args.firstOf(decision?.by ?? BUSINESS_HEAD)}`
-            : `${args.firstOf(decision?.by ?? BUSINESS_HEAD)} declined`;
+            ? `Approved by ${args.firstOf(decision?.by ?? postHolderId("businessHead") ?? "")}`
+            : `${args.firstOf(decision?.by ?? postHolderId("businessHead") ?? "")} declined`;
   const tone: Tone = state === "not-needed" || state === "approved" ? "done" : state === "declined" ? "late" : "waiting";
   const gateWords =
     below > 0 && sheetRate !== null
@@ -215,9 +216,12 @@ function viewOf(args: {
   };
 }
 
-/** The name a draft goes by in rows: step 1's name, Kulkarni Eco Home, or the first client. */
-function draftLabel(d: Pick<Draft, "id" | "step1">): string {
-  return d.step1?.name ?? (d.id === "kulkarni" ? "Kulkarni Eco Home" : (d.step1?.clients[0] ?? "New client"));
+/**
+ * The name a draft goes by in rows: step 1's name, Kulkarni Eco Home, or the first client (a
+ * converted lead's owner until step 1 is saved).
+ */
+function draftLabel(d: Pick<Draft, "id" | "step1">, leadName?: string): string {
+  return d.step1?.name || (d.id === "kulkarni" ? "Kulkarni Eco Home" : (d.step1?.clients[0] ?? (leadName || "New client")));
 }
 
 /**
@@ -228,13 +232,15 @@ export function draftRateApproval(
   draft: Pick<Draft, "id" | "by" | "step1" | "step2">,
   events: FirmEvent[],
   firstOf: (id: PersonId) => string,
+  /** A converted lead's owner, named until step 1 is saved. */
+  leadName?: string,
 ): RateApprovalView | null {
   const s2 = draft.step2;
   if (!s2?.specId) return null;
   return viewOf({
     id: `rate:${draft.id}`,
     draftId: draft.id,
-    name: draftLabel(draft),
+    name: draftLabel(draft, leadName),
     owner: draft.by,
     specId: s2.specId,
     rate: s2.rate,
@@ -293,7 +299,7 @@ export function deriveRateApprovals(input: {
     const d = drafts.find((x) => x.id === draftId);
     const v = d?.rateApproval;
     const me = personOf(person);
-    if (!d || d.opened || !v || v.below <= 0 || !me?.active || me.role !== "bd") return { request: false, approve: false, decline: false };
+    if (!d || d.opened || !v || v.below <= 0 || !me?.active || (me.role !== "bd" && me.role !== "admin")) return { request: false, approve: false, decline: false };
     const head = headIs(person);
     return {
       request: !head && (v.state === "needed" || v.state === "declined"),
@@ -303,7 +309,7 @@ export function deriveRateApprovals(input: {
   };
 
   return {
-    businessHead: BUSINESS_HEAD,
+    businessHead: postHolderId("businessHead") ?? "",
     isBusinessHead: headIs,
     rateApprovals,
     rateApprovalForDraft: forDraft,

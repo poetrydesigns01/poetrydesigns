@@ -7,10 +7,10 @@ import { useId, useState, type FormEvent } from "react";
 import { TeakCut, teakWords } from "@/components/instruments/teak-cut";
 import { Chip, ChipGroup, field } from "@/components/register/chips";
 import { usePause } from "@/components/register/recording-pause";
-import { TODAY } from "@/lib/demo-data";
 import { getDemoSnapshot, useDemo, useFirm } from "@/lib/demo-store";
 import type { PersonId } from "@/lib/firm-data";
 import { addDays, formatShortDate, hours as hoursWords } from "@/lib/format";
+import { today as clockToday } from "@/lib/clock";
 
 // Logging time, inline. Pick the task, the day and the hours; time spent with the client is
 // marked as a consultation, and then the teak shows the cut it makes in the client's
@@ -18,7 +18,7 @@ import { addDays, formatShortDate, hours as hoursWords } from "@/lib/format";
 // after the five-second pause.
 
 const HOUR_CHIPS = [0.5, 1, 1.5, 2, 3, 4];
-const EARLIEST = addDays(TODAY, -14);
+const earliest = () => addDays(clockToday(), -14);
 
 function trim(n: number): string {
   return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
@@ -41,7 +41,7 @@ export function LogTime({ person, taskId, onDone }: { person: PersonId; taskId?:
 
   const [chosenTask, setChosenTask] = useState(taskId ?? tasks[0]?.id ?? "");
   const [day, setDay] = useState<"today" | "yesterday" | "pick">("today");
-  const [picked, setPicked] = useState(addDays(TODAY, -2));
+  const [picked, setPicked] = useState(addDays(clockToday(), -2));
   const [amount, setAmount] = useState(1);
   const task = tasks.find((t) => t.id === chosenTask) ?? tasks[0];
   const [consultChoice, setConsultChoice] = useState<boolean | null>(null);
@@ -52,14 +52,16 @@ export function LogTime({ person, taskId, onDone }: { person: PersonId; taskId?:
   const project = firm.project(task.projectId);
   const hasClient = Boolean(project && project.clients.length > 0 && project.phase !== "draft");
   const consultation = hasClient && (consultChoice ?? task.kind === "consultation");
-  const date = day === "today" ? TODAY : day === "yesterday" ? addDays(TODAY, -1) : picked;
+  const date = day === "today" ? clockToday() : day === "yesterday" ? addDays(clockToday(), -1) : picked;
 
   const credits = firm.credits.find((c) => c.projectId === task.projectId);
   const pool = credits ? credits[credits.current] : null;
   const added = credits ? credits.added.filter((a) => a.pool === credits.current).reduce((s, a) => s + a.hours, 0) : 0;
-  const clientFirst = project?.clients[0]?.split(" ")[0] ?? "the client";
-  const name = project?.clients.length === 1 || task.projectId === "iyer" || task.projectId === "iyer-cottage" ? `${clientFirst}'s` : `the ${project?.name ?? "client"} clients'`;
-  const pronoun = task.projectId === "iyer" || task.projectId === "iyer-cottage" ? "her" : "their";
+  // The hours are the client's who signs in to the portal, when there is one: "Meera's"; else the house's clients.
+  const signsIn = firm.people.filter((person) => person.role === "client" && firm.isClientOf(task.projectId, person.id));
+  const clientFirst = signsIn.length === 1 ? signsIn[0].first : project?.clients.length === 1 ? project.clients[0].split(" ")[0] : null;
+  const name = clientFirst ? `${clientFirst}'s` : `the ${project?.name ?? "client"} clients'`;
+  const pronoun = "their";
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -69,8 +71,8 @@ export function LogTime({ person, taskId, onDone }: { person: PersonId; taskId?:
       setError("Enter the hours, between a quarter of an hour and 16.");
       return;
     }
-    if (date < EARLIEST || date > TODAY) {
-      setError(`Pick a day from ${formatShortDate(EARLIEST)} to today.`);
+    if (date < earliest() || date > clockToday()) {
+      setError(`Pick a day from ${formatShortDate(earliest())} to today.`);
       return;
     }
     setError("");
@@ -140,8 +142,8 @@ export function LogTime({ person, taskId, onDone }: { person: PersonId; taskId?:
             id={`${ids}-date`}
             type="date"
             className={`${field} mt-1.5 max-w-60`}
-            min={EARLIEST}
-            max={TODAY}
+            min={earliest()}
+            max={clockToday()}
             value={picked}
             onChange={(event) => setPicked(event.target.value)}
           />
@@ -206,7 +208,7 @@ export function LogTime({ person, taskId, onDone }: { person: PersonId; taskId?:
           Log {hoursWords(amount > 0 ? amount : 0)}
         </button>
         <p className="text-15 text-ink-soft">
-          {date === TODAY ? "Today" : formatShortDate(date)}, {task.projectName}.
+          {date === clockToday() ? "Today" : formatShortDate(date)}, {task.projectName}.
         </p>
       </div>
     </form>

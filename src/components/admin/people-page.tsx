@@ -3,31 +3,40 @@
  */
 "use client";
 
-import { useId, useMemo, useState, type FormEvent } from "react";
+import { useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { InviteCard, InviteStatus } from "@/components/invite/invite-card";
 import { Chip, ChipGroup, field } from "@/components/register/chips";
-import { EmailPreview } from "@/components/register/email-preview";
 import { Field } from "@/components/register/field";
 import { viewerIdOf } from "@/components/register/project-switch";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
 import { useShowsScores, useShowsSiteScores } from "@/components/score/score-kit";
+import { useDemoState } from "@/lib/demo-core";
 import { useDemo, useFirm, type NewEvent } from "@/lib/demo-store";
-import { PROJECT_MANAGER, SITE_ROLE_WORDS, type Person, type PersonId, type ProjectId, type StaffRole } from "@/lib/firm-data";
+import { inviteStatusWords } from "@/lib/clean-start";
+import { postHolderId, SITE_ROLE_WORDS, type Person, type PersonId, type ProjectId, type StaffRole } from "@/lib/firm-data";
 import { listWords } from "@/lib/format";
-import { peopleGroupOf, postHolder, titleOf } from "@/lib/posts";
+import { DEACTIVATE_PROBLEM_WORDS, deactivateProblem, handOverWords, holdingsOf, takersOf, type HoldKind } from "@/lib/leaving";
+import { peopleGroupOf, POST_TITLES, postsOf, titleOf } from "@/lib/posts";
 import { FINANCE_AREA, PEOPLE_GROUPS, type PeopleGroup } from "@/lib/words";
 import { peopleOf, ROLE_GROUP, ROLE_TEAM, roleChangeWords, STAFF_ROLES, type PersonView } from "./admin-data";
+import { AddPerson } from "./add-person";
+import { DeactivateFields } from "./deactivate-fields";
 import { Count, Icon, Initials, Panel, ROW_ACTION, Segments } from "./glass-kit";
+import { PostsPanel } from "./posts-panel";
 
 // Everyone who uses the portal, filtered by role. Each staff row has one action, "Change":
 // role, senior or junior, finance access, a project or team, Project Head, deactivation.
 // Every change asks for a reason, waits five seconds, and is logged. Nobody is deleted.
-// The site team is the Project Manager and the site engineers under him: each row reads its
-// own title, a site engineer says who he reports to, and a new person on that team is a site
+// Deactivate lists what the person holds (houses, posts, open work) and asks who takes each
+// part; the one confirm hands it over and switches their sign-in off. The admin cannot
+// deactivate herself, and the last active admin cannot be deactivated.
+// The site team is the Project Manager and the project engineers under him: each row reads its
+// own title, a project engineer says who he reports to, and a new person on that team is a project
 // engineer. Staff are grouped as the firm works: business development, architects, site,
 // procurement, accounts (the accountant, not under procurement) and admin; then clients. A person with a score shows it as a chip: the drawing score of an architect, the
-// delay score of the site team (the admin's screen; never for a junior architect or a site
+// delay score of the site team (the admin's screen; never for a junior architect or a project
 // engineer signed in on it).
 
 type Action = "role" | "level" | "access" | "team" | "head" | "active";
@@ -45,12 +54,13 @@ function titleFor(role: StaffRole, senior: boolean): string {
     case "architect":
       return senior ? "Senior architect" : "Junior architect";
     case "site":
-      // The Project Manager is one person; anyone else on the site team is a site engineer.
+      // The Project Manager is one person; anyone else on the site team is a project engineer.
       return SITE_ROLE_WORDS.engineer;
     case "finance":
-      return senior ? "Procurement lead" : "Procurement";
+      // The procurement lead is a post (People > Posts), not a title that comes with seniority.
+      return senior ? "Procurement, senior" : "Procurement executive";
     case "admin":
-      return "Operations";
+      return "Admin";
   }
 }
 
@@ -90,9 +100,11 @@ function ScoreChip({ person }: { person: PersonView }) {
   if (!person.active) return null;
   if (person.role === "architect" && drawings) {
     const s = firm.architectScore(person.id);
+    // A new architect reads "New" until enough drawings are counted, never "100 of 100".
+    if (s.band === "new") return <StatusChip tone={s.tone}>Drawings {s.scoreWords}</StatusChip>;
     return (
       <StatusChip tone={s.tone}>
-        Drawings <span className="figure">{s.score}</span>
+        Drawings <span className="figure">{s.scoreWords}</span>
         <span className="sr-only"> of 100, {s.bandWords}</span>
       </StatusChip>
     );
@@ -121,17 +133,19 @@ export function PeoplePage() {
     .filter((p) => group === "all" || groupOf(p) === group)
     .sort((a, b) => GROUP_ORDER.indexOf(groupOf(a)) - GROUP_ORDER.indexOf(groupOf(b)) || Number(b.active) - Number(a.active));
   const active = people.filter((p) => p.active && p.role !== "client").length;
+  const clients = people.filter((p) => p.role === "client").length;
 
   return (
     <>
       <StaffBoard
         place="People"
-        headline={`${active} staff, ${people.filter((p) => p.role === "client").length} clients`}
+        headline={`${active} staff, ${clients} ${clients === 1 ? "client" : "clients"}`}
         primary={{ label: adding ? "Close" : "Add person", onClick: () => setAdding((a) => !a) }}
         chip={false}
       />
       <div className="mt-6 grid gap-5">
         {adding && <AddPerson onClose={() => setAdding(false)} />}
+        <PostsPanel />
         <Segments<GroupFilter>
           label="Group"
           value={group}
@@ -143,6 +157,9 @@ export function PeoplePage() {
           ]}
         />
         <Panel title={group === "all" ? "Everyone" : group} aside={<Count n={shown.length} />} strong>
+          {group === "Clients" && (
+            <p className="px-1 pb-3 text-15 text-ink-soft">A client gets a sign-in when her project opens. Send the invite from her row.</p>
+          )}
           <ul className="grid gap-1">
             {shown.map((p) => (
               <PersonRow key={p.id} person={p} />
@@ -154,16 +171,65 @@ export function PeoplePage() {
   );
 }
 
+/**
+ * Whether someone has signed in, from their invite (made in this tab) or, for the sample's
+ * clients, the day the record says they first did: "Signed in 4 Dec · Resend" or the chip alone.
+ * A new invite for someone who already signs in (a forgotten password) does not undo that.
+ */
+function SignInStatus({ person }: { person: PersonView }) {
+  const firm = useFirm();
+  const invite = firm.inviteOf(person.id);
+  const on = firm.signedInOn(person.id);
+  if (invite && (invite.signedInAt || !on)) return <InviteStatus personId={person.id} />;
+  if (on) return <span className="glass-chip chip-done">{inviteStatusWords(on)}</span>;
+  return person.role === "client" ? <span className="glass-chip chip-waiting">No invite yet</span> : null;
+}
+
+/** The invite under a row: made now (after the pause) for someone who has none, then the card. */
+function InvitePanel({ person }: { person: PersonView }) {
+  const firm = useFirm();
+  const demo = useDemo();
+  const pause = usePause();
+  const make = useRef<HTMLButtonElement>(null);
+  if (firm.inviteOf(person.id)) return <InviteCard personId={person.id} />;
+  return (
+    <div className="glass-inner grid gap-3 p-4">
+      <p className="text-15 text-ink">
+        {person.first} has no invite link yet. Make one, then send it on WhatsApp or by email.
+      </p>
+      <div>
+        <button
+          ref={make}
+          type="button"
+          className="btn btn-primary min-h-11 px-4 text-15"
+          aria-disabled={pause.pending ? true : undefined}
+          onClick={() => {
+            if (pause.pending) return;
+            pause.start({ what: `An invite link for ${person.name}`, origin: make.current, commit: () => demo.inviteLink(person.id) });
+          }}
+        >
+          Make the invite link
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function PersonRow({ person }: { person: PersonView }) {
   const firm = useFirm();
   const [open, setOpen] = useState(false);
+  const [inviting, setInviting] = useState(false);
   const pause = usePause();
-  // A site engineer reports to the Project Manager.
-  const reportsTo = person.role === "site" && person.lead ? firm.person(person.lead) : undefined;
+  // A project engineer reports to the Project Manager.
+  const reportsTo = person.lead ? firm.person(person.lead) : undefined;
   const rowId = `person:${person.id}`;
   const staff = person.role !== "client";
   const heads = person.projects.filter((p) => p.head);
   const others = person.projects.filter((p) => !p.head);
+  // The posts they hold, unless their title already says it.
+  const posts = staff ? postsOf(firm, person.id).filter((post) => POST_TITLES[post] !== titleOf(person)) : [];
+  // The invite is offered to every client, and to staff who were sent one (added here).
+  const invitable = person.active && (!staff || !!firm.inviteOf(person.id));
 
   const close = () => {
     if (pause.pending?.rowId === rowId) pause.cancel();
@@ -172,32 +238,53 @@ function PersonRow({ person }: { person: PersonView }) {
 
   return (
     <li className={`glass-row grid gap-3 px-3 py-3 ${person.active ? "" : "opacity-70"}`} data-row-id={rowId}>
-      {/* On a phone the change button sits at the top right of the name, the chips under
-          both; from 768 px name, chips and button stand in one line. */}
+      {/* On a phone the row's buttons sit at the top right of the name, the chips under
+          both; from 768 px name, chips and buttons stand in one line. */}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_auto]">
         <div className="flex min-w-0 items-center gap-3">
           <Initials name={person.name} />
           <span className="grid min-w-0">
             <span className="truncate text-15 font-semibold">{person.active ? person.name : <s>{person.name}</s>}</span>
-            <span className="truncate text-13 text-ink-soft">{titleOf(person) || ROLE_GROUP[person.role]}</span>
+            <span className="truncate text-13 text-ink-soft">
+              {staff ? titleOf(person) || ROLE_GROUP[person.role] : person.phone || person.email || ROLE_GROUP.client}
+            </span>
           </span>
         </div>
-        {staff && (
-          <button
-            type="button"
-            className={`${ROW_ACTION} justify-self-end md:order-last`}
-            aria-expanded={open}
-            aria-label={open ? `Close changes for ${person.name}` : `Change ${person.name}`}
-            onClick={() => (open ? close() : setOpen(true))}
-          >
-            <Icon name="pencil" />
-            {open ? "Close" : "Change"}
-          </button>
-        )}
-        <div className="col-span-2 flex flex-wrap gap-1.5 empty:hidden md:col-span-1">
+        <div className="flex flex-wrap justify-end gap-1 justify-self-end md:order-last">
+          {invitable && (
+            <button
+              type="button"
+              className={ROW_ACTION}
+              aria-expanded={inviting}
+              aria-label={inviting ? `Close the invite for ${person.name}` : `Invite for ${person.name}`}
+              onClick={() => setInviting((v) => !v)}
+            >
+              <Icon name="users" />
+              {inviting ? "Close" : "Invite"}
+            </button>
+          )}
+          {staff && (
+            <button
+              type="button"
+              className={ROW_ACTION}
+              aria-expanded={open}
+              aria-label={open ? `Close changes for ${person.name}` : `Change ${person.name}`}
+              onClick={() => (open ? close() : setOpen(true))}
+            >
+              <Icon name="pencil" />
+              {open ? "Close" : "Change"}
+            </button>
+          )}
+        </div>
+        <div className="col-span-2 flex flex-wrap items-center gap-1.5 empty:hidden md:col-span-1">
           {!person.active && <StatusChip tone="locked">Deactivated</StatusChip>}
+          {posts.map((post) => (
+            <span key={post} className="glass-chip chip-progress">
+              {POST_TITLES[post]}
+            </span>
+          ))}
           {staff && <span className="glass-chip">{person.senior ? "Senior" : "Junior"}</span>}
-          {reportsTo && <span className="glass-chip">Under {reportsTo.first}</span>}
+          {staff && reportsTo && <span className="glass-chip">Under {reportsTo.first}</span>}
           <ScoreChip person={person} />
           {person.access.includes("finance") && <StatusChip tone="done">Finance access</StatusChip>}
           {/* One count per kind; the full list is in the Change panel and the tooltip. */}
@@ -210,13 +297,15 @@ function PersonRow({ person }: { person: PersonView }) {
           {others.length === 1 && <span className="glass-chip">{others[0].name}</span>}
           {others.length > 1 && (
             <span className="glass-chip" title={others.map((p) => p.name).join(", ")}>
-              {others.length} projects
+              {others.length} {staff ? "projects" : "houses"}
               <span className="sr-only">: {listWords(others.map((p) => p.name))}</span>
             </span>
           )}
           {person.onboarded > 0 && <span className="glass-chip">{person.onboarded} onboarded</span>}
+          {person.active && <SignInStatus person={person} />}
         </div>
       </div>
+      {inviting && invitable && <InvitePanel person={person} />}
       {open && staff && <PersonChanges person={person} rowId={rowId} pause={pause} onDone={() => setOpen(false)} />}
     </li>
   );
@@ -258,7 +347,7 @@ function PersonChanges({
     ...(person.access.includes("finance") || role === "finance" || role === "admin"
       ? []
       : [{ id: "access" as const, label: "Give access" }]),
-    { id: "team", label: "Add to project or team" },
+    ...(teamable.length > 0 ? [{ id: "team" as const, label: "Add to project or team" }] : []),
     ...(headable.length > 0 ? [{ id: "head" as const, label: "Make Project Head" }] : []),
     { id: "active", label: person.active ? "Deactivate" : "Reactivate" },
   ];
@@ -273,6 +362,24 @@ function PersonChanges({
   const [head, setHead] = useState<ProjectId | null>(null);
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
+
+  // Deactivating: why it cannot be done (yourself, the last admin), else what they hold and who takes it.
+  const events = useDemoState().events;
+  const leaving = action === "active" && person.active;
+  const blocked = leaving ? deactivateProblem(firm, person.id, admin) : null;
+  const holdings = useMemo(() => (leaving && !blocked ? holdingsOf(firm, events, person.id) : []), [leaving, blocked, firm, events, person.id]);
+  const [picked, setPicked] = useState<Partial<Record<HoldKind, PersonId>>>({});
+  const [tried, setTried] = useState(false);
+  const takers = takersOf(holdings, picked);
+  // One tap usually does it: the person picked also takes every other part still open that they can.
+  const pickTaker = (kind: HoldKind, to: PersonId) => {
+    const next = { ...picked, [kind]: to };
+    for (const h of holdings) {
+      if (!takersOf([h], next)[h.kind] && h.candidates.some((c) => c.id === to)) next[h.kind] = to;
+    }
+    setPicked(next);
+    setError("");
+  };
 
   const needsReason = action !== null && action !== "team";
   const toggleSite = (id: ProjectId) =>
@@ -306,7 +413,7 @@ function PersonChanges({
       }
       case "active":
         return person.active
-          ? `Deactivate ${person.name}. Their entries stay in the record.`
+          ? [`Deactivate ${person.name}.`, handOverWords(firm, holdings, takers), "Their entries stay in the record."].filter(Boolean).join(" ")
           : `Reactivate ${person.name}.`;
       default:
         return "";
@@ -327,7 +434,7 @@ function PersonChanges({
             role: toRole,
             title: titleFor(toRole, person.senior),
             teams: [ROLE_TEAM[toRole]],
-            ...(toRole === "site" ? { lead: PROJECT_MANAGER } : {}),
+            ...(toRole === "site" ? { lead: postHolderId("projectManager") ?? undefined } : {}),
           },
           by: admin,
         };
@@ -371,6 +478,30 @@ function PersonChanges({
     const why = reason.trim();
     if (needsReason && !why) {
       setError("Write the reason. It is kept in the log.");
+      return;
+    }
+    if (leaving) {
+      if (blocked) return;
+      if (holdings.some((h) => !takers[h.kind])) {
+        setTried(true);
+        setError(DEACTIVATE_PROBLEM_WORDS.taker);
+        return;
+      }
+      setError("");
+      pause.start({
+        what: readBack(),
+        commit: () => {
+          // The hand-over and the deactivation, recorded together.
+          const result = demo.deactivatePerson(person.id, { reason: why, takers }, admin);
+          if (!result.ok) {
+            setError(DEACTIVATE_PROBLEM_WORDS[result.reason]);
+            return;
+          }
+          setAction(null);
+          setReason("");
+          onDone();
+        },
+      });
       return;
     }
     const next = eventOf(why);
@@ -478,7 +609,14 @@ function PersonChanges({
         </ChipGroup>
       )}
 
-      {action && (
+      {action && blocked && (
+        <p className="text-17 font-semibold text-brick" role="alert">
+          {DEACTIVATE_PROBLEM_WORDS[blocked]}
+        </p>
+      )}
+      {leaving && !blocked && <DeactivateFields first={person.first} holdings={holdings} takers={takers} showMissing={tried} onPick={pickTaker} />}
+
+      {action && !blocked && (
         <>
           <p className="text-17">{readBack()}</p>
           {needsReason && (
@@ -511,147 +649,5 @@ function PersonChanges({
         </>
       )}
     </form>
-  );
-}
-
-/** "Add a person": name, email, role, senior or junior, then the invite they would be sent. */
-function AddPerson({ onClose }: { onClose: () => void }) {
-  const demo = useDemo();
-  const firm = useFirm();
-  const pause = usePause();
-  const ids = useId();
-  const admin = useAdmin();
-  // The invite names whoever holds the admin post, never a fixed person.
-  const sender = firm.person(admin)?.name ?? postHolder(firm, "admin")?.name ?? "The Poetry Designs office";
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<StaffRole | null>(null);
-  const [senior, setSenior] = useState<boolean | null>(null);
-  const [reason, setReason] = useState("");
-  const [errors, setErrors] = useState<Record<string, string>>({});
-
-  const close = () => {
-    if (pause.pending?.what.startsWith("Add ")) pause.cancel();
-    onClose();
-  };
-
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (pause.pending !== null) return;
-    const found: Record<string, string> = {};
-    const full = name.trim();
-    if (full.split(/\s+/).length < 1 || !full) found.name = "Write their full name.";
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) found.email = "Write an email address, such as name@poetry.example.com.";
-    if (!role) found.role = "Choose a role.";
-    if (senior === null) found.senior = "Choose senior or junior.";
-    if (!reason.trim()) found.reason = "Write why they are joining. It is kept in the log.";
-    setErrors(found);
-    if (Object.keys(found).length > 0 || !role || senior === null) return;
-    const slug = full
-      .toLowerCase()
-      .replace(/[^a-z]+/g, "-")
-      .replace(/^-|-$/g, "");
-    let id = `new-${slug}` as PersonId;
-    for (let i = 2; firm.person(id); i++) id = `new-${slug}-${i}` as PersonId;
-    const person: Person = {
-      id,
-      name: full,
-      first: full.split(/\s+/)[0],
-      role,
-      title: titleFor(role, senior),
-      senior,
-      ...(role === "site" ? { lead: PROJECT_MANAGER } : {}),
-      phone: "",
-      email: email.trim(),
-      teams: [ROLE_TEAM[role]],
-      access: [],
-      active: true,
-    };
-    pause.start({
-      what: `Add ${full}`,
-      commit: () => {
-        demo.record({ kind: "person.added", person, change: `Added ${full}.`, reason: reason.trim(), by: admin });
-        onClose();
-      },
-    });
-  };
-
-  return (
-    <section aria-label="Add a person" className="glass-strong p-4 sm:p-5">
-      <h2 className="text-17 font-semibold">Add a person</h2>
-      <form onSubmit={submit} className="mt-4 grid max-w-[44rem] gap-5">
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Full name" error={errors.name}>
-            <input
-              id={`${ids}-name`}
-              className={field}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              autoComplete="off"
-            />
-          </Field>
-          <Field label="Email" error={errors.email}>
-            <input
-              id={`${ids}-email`}
-              type="email"
-              className={field}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="off"
-            />
-          </Field>
-        </div>
-        <div>
-          <ChipGroup label="Role">
-            {STAFF_ROLES.map((r) => (
-              <Chip key={r} pressed={role === r} onClick={() => setRole(r)}>
-                {ROLE_WORD[r]}
-              </Chip>
-            ))}
-          </ChipGroup>
-          {errors.role && (
-            <p className="mt-1.5 text-15 font-semibold text-brick" role="alert">
-              {errors.role}
-            </p>
-          )}
-        </div>
-        <div>
-          <ChipGroup label="Senior or junior">
-            <Chip pressed={senior === true} onClick={() => setSenior(true)}>
-              Senior
-            </Chip>
-            <Chip pressed={senior === false} onClick={() => setSenior(false)}>
-              Junior
-            </Chip>
-          </ChipGroup>
-          {errors.senior && (
-            <p className="mt-1.5 text-15 font-semibold text-brick" role="alert">
-              {errors.senior}
-            </p>
-          )}
-        </div>
-        <Field label="Why they are joining" error={errors.reason}>
-          <input id={`${ids}-reason`} className={field} value={reason} onChange={(e) => setReason(e.target.value)} />
-        </Field>
-        <EmailPreview
-          label="See the invite they will get"
-          to={email.trim() || "their email address"}
-          subject="Your Poetry Designs portal account"
-          body={[
-            `Hello ${name.trim().split(/\s+/)[0] || "there"},`,
-            `${sender} has added you to the Poetry Designs portal as ${role ? titleFor(role, senior ?? false).toLowerCase() : "a member of staff"}.`,
-            "Open the link in this email to set up your sign-in. The link works once and for a short time.",
-          ]}
-        />
-        <div className="flex flex-wrap gap-3">
-          <button type="submit" className="btn btn-glass min-h-12" aria-disabled={pause.pending ? true : undefined}>
-            Add {name.trim().split(/\s+/)[0] || "them"}
-          </button>
-          <button type="button" className="btn btn-glass min-h-12" onClick={close}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </section>
   );
 }

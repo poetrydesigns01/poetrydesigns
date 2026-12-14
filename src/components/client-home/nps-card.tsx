@@ -7,12 +7,13 @@ import { useId, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { usePause } from "@/components/register/recording-pause";
 import { NPS_QUESTION } from "@/lib/bd-data";
-import { useDemo, useFirm } from "@/lib/demo-store";
-import { PROJECT } from "./data";
+import { beforePortal } from "@/lib/clean-start";
+import { useClientHouse, useDemo, useFirm } from "@/lib/demo-store";
 
 // After a milestone (and at handover) the home asks one question, 0 to 10, once. A tap picks
 // the score; a comment is optional; Send waits five seconds (Cancel undoes it), then records it
 // and the card says thank you. "Not now" hides it for this visit; it asks again until answered.
+// On a house brought in while being built, a stage finished before it joined is not asked about.
 
 const SCORES = Array.from({ length: 11 }, (_, i) => i);
 
@@ -23,7 +24,10 @@ export function NpsCard() {
   const id = useId();
   const commentRef = useRef<HTMLTextAreaElement>(null);
   const thanksRef = useRef<HTMLParagraphElement>(null);
-  const ask = firm.npsAsk(PROJECT);
+  const { projectId, project } = useClientHouse();
+  // A stage finished before the house joined the portal is not asked about.
+  const asked = projectId ? firm.npsAsk(projectId) : null;
+  const ask = asked && !beforePortal(project, asked.since) ? asked : null;
   const [score, setScore] = useState<number | null>(null);
   const [comment, setComment] = useState("");
   const [thanked, setThanked] = useState(false);
@@ -43,7 +47,8 @@ export function NpsCard() {
 
   const busy = pause.pending !== null;
   const send = (event: MouseEvent<HTMLButtonElement>) => {
-    if (score === null || busy) return;
+    if (score === null || busy || !projectId) return;
+    const house = projectId;
     const answer = { score, comment, milestone: ask.milestone };
     const { answerNps } = demo;
     pause.start({
@@ -51,7 +56,7 @@ export function NpsCard() {
       origin: event.currentTarget,
       commit: () => {
         flushSync(() => {
-          answerNps(PROJECT, answer.score, answer.comment, answer.milestone, "meera");
+          answerNps(house, answer.score, answer.comment, answer.milestone);
           setThanked(true);
         });
         thanksRef.current?.focus({ preventScroll: true });

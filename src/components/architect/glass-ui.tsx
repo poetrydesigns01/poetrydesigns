@@ -3,8 +3,8 @@
  */
 import Link from "next/link";
 import { useId, type ReactNode } from "react";
-import { TODAY } from "@/lib/demo-data";
 import { datePart, formatDate, formatShortDate, formatTime } from "@/lib/format";
+import { today } from "@/lib/clock";
 
 // Small glass pieces shared by the studio and business development screens: a titled
 // panel, a stat tile, a compact button, an empty line and a few line icons.
@@ -123,7 +123,7 @@ export function day(at: string | undefined | null): string {
 
 /** "11 Nov" this year, "10 Nov 2025" before it. */
 export function dated(at: string): string {
-  return at.slice(0, 4) === TODAY.slice(0, 4) ? day(at) : formatDate(datePart(at));
+  return at.slice(0, 4) === today().slice(0, 4) ? day(at) : formatDate(datePart(at));
 }
 
 /** "11 Nov, 9:40 pm" for the proof of a decision. */

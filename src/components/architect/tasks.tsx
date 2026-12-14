@@ -4,7 +4,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
+import { InboxSection, placeRows, SummaryBar, WaitingRow } from "@/components/inbox/inbox-kit";
+import { InstructionCard } from "@/components/inbox/instruction-card";
+import { SendInstruction, type SendAsk } from "@/components/inbox/send-instruction";
 import { DropZone } from "@/components/register/drop-zone";
 import { projectsFor } from "@/components/register/project-switch";
 import { usePause } from "@/components/register/recording-pause";
@@ -13,20 +17,28 @@ import { StatusChip } from "@/components/register/status-chip";
 import { DrawingRow } from "@/components/drawings/drawing-kit";
 import { ScoreRing, scoreHref, timingOf, useShowsScores } from "@/components/score/score-kit";
 import { EmptyCard } from "@/components/shared/empty-card";
+import { TaskRowAction } from "@/components/shared/task-action";
 import { LogTime } from "@/components/tasks/log-time";
 import { DRAWING_HREF } from "@/lib/drawing-schedule";
 import type { DrawingView } from "@/lib/drawings";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import { emptyPlace, emptyProjects } from "@/lib/empty-words";
 import type { TaskView } from "@/lib/firm";
-import { WEEK, type PersonId } from "@/lib/firm-data";
+import { type PersonId, type ProjectId } from "@/lib/firm-data";
 import { datePart, hours } from "@/lib/format";
+import { ARCHITECT_PLACE_HREF } from "@/lib/staff-routes";
 import { isOpen, taskChip, taskRank, useArchitect } from "./common";
-import { dayTime, Empty, IconArrow, IconChat, IconClock, IconUpload, Panel, rowBtn, Stat, Stats } from "./glass-ui";
+import { dayTime, Empty, IconArrow, IconChat, IconClock, IconUpload, Panel, rowBtn } from "./glass-ui";
+import { thisWeek } from "@/lib/clock";
 
-// The architect's tasks are drawings: each drawing they owe the site, by due date or by
-// project, uploaded in its row with the file. Below, what is with the engineer, and any older
-// studio task still open (handed in from its row). Hours are logged from here too.
+// The architect's Tasks (Poetry, 12 Dec, D14). On top, the summary: what waits on him, his
+// drawings late or due, what is with the Project Manager, and what he sent to site still open.
+// Then the task sheet as before: the work set to him one by one (the rows the rail's badge
+// counts, handed in or reviewed in the row), each drawing he owes the site, by due date or by
+// project, uploaded in its row with the file, what the Project Manager has still to accept, and
+// any older studio task still open. Hours are logged from here too. Last, "Sent to site": his
+// instructions, stop / pause / hold orders and material changes with where each stands, Lift for
+// an order, and "Send to site" (?send=1&project=&stage= opens it filled for a house and stage).
 
 /** Drawings due within this many days count as next. */
 const SOON_DAYS = 14;
@@ -120,9 +132,30 @@ function byProject(rows: DrawingView[]): Group[] {
 }
 
 export function ArchitectTasks() {
+  // The address may open the send form, so it is read under its own boundary: the page still
+  // draws before it is known.
+  return (
+    <Suspense fallback={<ArchitectTasksBody ask={null} />}>
+      <ArchitectTasksFromAddress />
+    </Suspense>
+  );
+}
+
+function ArchitectTasksFromAddress() {
+  const params = useSearchParams();
+  const ask: SendAsk | null =
+    params.get("send") === "1" ? { projectId: (params.get("project") ?? undefined) as ProjectId | undefined, n: Number(params.get("stage")) || undefined } : null;
+  // A new address (the form opened from another link, or closed) starts the page afresh.
+  return <ArchitectTasksBody key={params.toString()} ask={ask} />;
+}
+
+function ArchitectTasksBody({ ask }: { ask: SendAsk | null }) {
   const firm = useFirm();
   const pause = usePause();
   const me = useArchitect();
+  const router = useRouter();
+  const pathname = usePathname();
+  const [form, setForm] = useState<SendAsk | null>(ask);
   const sees = useShowsScores(me.id);
   const [open, setOpen] = useState<string | null>(null);
   const [logging, setLogging] = useState(false);
@@ -140,18 +173,29 @@ export function ArchitectTasks() {
   const late = drawings.filter((d) => d.overdue || d.correcting).length;
   const soon = drawings.filter(isSoon).length;
   const groups = order === "date" ? byDate(drawings) : byProject(drawings);
-  const tiles = [
-    late > 0 && <Stat key="late" label="Late or to correct" value={late} tone="late" />,
-    soon > 0 && <Stat key="soon" label="Next two weeks" value={soon} />,
-    withEngineer.length > 0 && <Stat key="sent" label="With engineer" value={withEngineer.length} />,
-  ].filter(Boolean);
 
-  // ---- Older studio tasks still open: handed in from their row ----
+  // ---- The work set to him (or his junior's to review) waiting now: the rows the rail's Tasks badge counts ----
+  const rows = placeRows(firm, "architect", me.id, [ARCHITECT_PLACE_HREF.tasks], me.scope);
+  const inRows = new Set(rows.map((r) => r.id));
+
+  // ---- Older studio tasks still open: handed in from their row (a task listed above is not listed again) ----
   const other = firm.tasks
     .filter((t) => t.person === me.id && t.kind === "work" && inScope(t.projectId))
-    .filter((t) => t.status !== "accepted" || (t.acceptedAt && datePart(t.acceptedAt) >= WEEK.from))
+    .filter((t) => t.status !== "accepted" || (t.acceptedAt && datePart(t.acceptedAt) >= thisWeek().from))
     .sort((a, b) => taskRank(a) - taskRank(b) || (a.dueAt ?? "").localeCompare(b.dueAt ?? ""));
-  const otherOpen = other.filter((t) => isOpen(t) || t.status === "submitted");
+  const otherOpen = other.filter((t) => (isOpen(t) || t.status === "submitted") && !inRows.has(`task:${t.id}`));
+
+  // ---- Sent to site: his instructions and orders, and the houses he may send to ----
+  const sent = firm.sentInstructions(me.id).filter((x) => inScope(x.projectId));
+  const sentOpen = sent.filter((x) => x.open);
+  const sentDone = sent.filter((x) => !x.open);
+  // Only houses with someone on site to send to (one still in design has nobody yet).
+  const houses = projectsFor("architect", me.id, firm).filter((p) => firm.canSendInstruction(p.id, me.id) && firm.instructionRecipients(p.id, me.id).length > 0);
+  const sendOpen = form !== null && houses.length > 0;
+  const closeSend = () => {
+    setForm(null);
+    if (ask) router.replace(pathname, { scroll: false });
+  };
   const logged = firm.hoursThisWeek(me.id);
   // Senior architects see their score here; a junior their due dates and delays only.
   const score = sees ? firm.architectScoreFor(me.id, me.id) : null;
@@ -163,7 +207,7 @@ export function ArchitectTasks() {
   };
 
   // No project yet: one card that says who sends the first drawings.
-  if (projectsFor("architect", me.id, firm).length === 0 && drawings.length === 0 && otherOpen.length === 0) {
+  if (projectsFor("architect", me.id, firm).length === 0 && drawings.length === 0 && otherOpen.length === 0 && rows.length === 0 && sent.length === 0) {
     const empty = firm.isHeadArchitect(me.id) ? emptyProjects(firm, "architect", me.id) : emptyPlace(firm, DRAWING_HREF.architect);
     return (
       <>
@@ -182,10 +226,28 @@ export function ArchitectTasks() {
         }
       />
       <div className="mt-6 grid gap-4 lg:mt-8">
-        {tiles.length > 1 && (
-          <Stats label="Your drawings" cols={tiles.length === 3 ? 3 : 2}>
-            {tiles}
-          </Stats>
+        <SummaryBar
+          label="Summary"
+          empty="Nothing waiting"
+          items={[
+            { icon: "check", value: rows.length, words: "waiting on you", tone: rows.some((r) => r.tier === "urgent") ? "late" : "waiting", href: "#tasks-waiting" },
+            { icon: "alert", value: late, words: "late or to correct", tone: "late", href: "#tasks-drawings" },
+            { icon: "clock", value: soon, words: "next two weeks", tone: "waiting", href: "#tasks-drawings" },
+            { icon: "check", value: withEngineer.length, words: "with the Project Manager", tone: "progress", href: "#tasks-with-pm" },
+            { icon: "send", value: sentOpen.length, words: "sent to site, open", tone: "progress", href: "#sent-to-site" },
+          ]}
+        />
+
+        {rows.length > 0 && (
+          <InboxSection
+            id="tasks-waiting"
+            title="Your work"
+            icon="pencil"
+            count={rows.length}
+            rows={rows.map((item) => (
+              <WaitingRow key={item.id} item={item} action={item.id.startsWith("task:") ? <TaskRowAction itemId={item.id} person={me.id} /> : undefined} />
+            ))}
+          />
         )}
 
         {score ? (
@@ -214,6 +276,7 @@ export function ArchitectTasks() {
         )}
 
         <Panel
+          id="tasks-drawings"
           title="Drawings"
           aside={
             <>
@@ -277,12 +340,51 @@ export function ArchitectTasks() {
         </Panel>
 
         {withEngineer.length > 0 && (
-          <Panel title="With engineer">
+          <Panel id="tasks-with-pm" title="With the Project Manager">
             <ul className="grid grid-cols-1 gap-1">
               {withEngineer.map((d) => (
                 <DrawingRow key={d.id} d={d} me={me.id} showProject href={DRAWING_HREF.drawing(d.projectId, d.id)} />
               ))}
             </ul>
+          </Panel>
+        )}
+
+        {(houses.length > 0 || sent.length > 0) && (
+          <Panel
+            id="sent-to-site"
+            title="Sent to site"
+            aside={
+              houses.length > 0 && !sendOpen ? (
+                <button type="button" className={rowBtn} onClick={() => setForm({ projectId: me.scope === "all" ? undefined : me.scope })}>
+                  Send to site
+                </button>
+              ) : undefined
+            }
+          >
+            <div className="grid gap-3">
+              {sendOpen && <SendInstruction by={me.id} houses={houses} ask={form} title="Send to site" onClose={closeSend} />}
+              {sentOpen.length === 0 ? (
+                <Empty>Nothing open on site</Empty>
+              ) : (
+                <ul className="grid gap-3">
+                  {sentOpen.map((x) => (
+                    <InstructionCard key={x.id} x={x} me={me.id} sent />
+                  ))}
+                </ul>
+              )}
+              {sentDone.length > 0 && (
+                <details className="group">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl px-1 text-15 font-semibold text-ink [&::-webkit-details-marker]:hidden">
+                    Done and lifted ({sentDone.length})
+                  </summary>
+                  <ul className="mt-2 grid gap-3">
+                    {sentDone.map((x) => (
+                      <InstructionCard key={x.id} x={x} me={me.id} sent />
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
           </Panel>
         )}
 

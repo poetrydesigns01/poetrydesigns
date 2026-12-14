@@ -13,12 +13,12 @@ import { EmptyCard } from "@/components/shared/empty-card";
 import { emptyPlace } from "@/lib/empty-words";
 import { StatusChip } from "@/components/register/status-chip";
 import { Segmented } from "@/components/site/site-kit";
-import { TODAY } from "@/lib/demo-data";
-import { getDemoSnapshot, useDemo, useFirm, useViewer } from "@/lib/demo-store";
-import { vendors as seedVendors, type CatalogueItem, type PersonId, type Vendor } from "@/lib/firm-data";
+import { nextId, useDemo, useFirm, useViewer } from "@/lib/demo-store";
+import type { CatalogueItem, PersonId, Vendor } from "@/lib/firm-data";
 import { addDays, formatShortDate } from "@/lib/format";
 import { focusReturn } from "./focus-return";
 import { numberFrom, perUnit, rateWords } from "./shared";
+import { today } from "@/lib/clock";
 
 // The vendor book: one table of who sells what, where they are, how to reach them and the
 // last rate paid, before GST. Narrowed to one material, the cheapest per size is marked.
@@ -35,14 +35,14 @@ function rateUnit(item: CatalogueItem): string {
 }
 
 type Draft = { name: string; area: string; phone: string; gstin: string; material: string; sub: string; rate: string; on: string };
-const EMPTY: Draft = { name: "", area: "", phone: "", gstin: "", material: "", sub: "", rate: "", on: TODAY };
+const emptyDraft = (): Draft => ({ name: "", area: "", phone: "", gstin: "", material: "", sub: "", rate: "", on: today() });
 
 function AddVendor({ person, onDone }: { person: PersonId; onDone: () => void }) {
   const demo = useDemo();
   const firm = useFirm();
   const pause = usePause();
   const submitRef = useRef<HTMLButtonElement>(null);
-  const [draft, setDraft] = useState<Draft>(EMPTY);
+  const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [errors, setErrors] = useState<Partial<Record<keyof Draft, string>>>({});
   const item = firm.catalogue.find((c) => c.id === draft.material);
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
@@ -71,10 +71,9 @@ function AddVendor({ person, onDone }: { person: PersonId; onDone: () => void })
       what: `${base.name}, added to the vendor book`,
       origin: submitRef.current,
       commit: () => {
-        const added = getDemoSnapshot().events.filter((e) => e.kind === "vendor.added").length;
-        const vendor: Vendor = { id: `v${String(seedVendors.length + added + 1).padStart(2, "0")}`, ...base, rates };
+        const vendor: Vendor = { id: nextId("vendor"), ...base, rates };
         record({ kind: "vendor.added", vendor, by: person });
-        setDraft(EMPTY);
+        setDraft(emptyDraft());
         setErrors({});
         onDone();
       },
@@ -133,8 +132,8 @@ function AddVendor({ person, onDone }: { person: PersonId; onDone: () => void })
             className={field}
             type="date"
             value={draft.on}
-            min={addDays(TODAY, -365)}
-            max={TODAY}
+            min={addDays(today(), -365)}
+            max={today()}
             onChange={(e) => set({ on: e.target.value })}
           />
         </Field>

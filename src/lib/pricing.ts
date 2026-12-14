@@ -1,7 +1,6 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { TODAY } from "./demo-data";
 import {
   addOnAmount,
   addOnFormula,
@@ -15,9 +14,8 @@ import {
 } from "./estimate";
 import type { DraftView } from "./firm";
 import {
-  BUSINESS_HEAD,
+  postHolderId,
   isBusinessHead,
-  seedReceipts,
   type CategoryId,
   type DraftId,
   type FirmEvent,
@@ -29,12 +27,10 @@ import {
 } from "./firm-data";
 import { addDays, datePart, inr } from "./format";
 import {
-  PROJECT_SPECS,
   REVISED_PRESETS,
   SEED_RACK_RATES,
   pricingIdOf,
   rackRateFields,
-  seedPricingEvents,
   type DraftSpecChange,
   type RackRateField,
   type RackRateId,
@@ -55,6 +51,8 @@ import {
   type SpecSection,
   type SpecSheet,
 } from "./spec-sheets";
+import { today } from "./clock";
+import { seedRecords } from "./seed";
 
 // Specs and revised pricing, worked out from the seed and this tab's events: the master
 // sheets as the admin left them, the sheet each project signed on with its client's changed
@@ -62,7 +60,7 @@ import {
 // schedule and where it stands) and the add-on rack rates. Revised pricing is prepared by a
 // business executive and approved by the Business Head before the client sees it; his own
 // goes straight to the client. Its final figure is the Net cost: the contract stays as signed
-// (Poetry, 4 Dec), so never call it a new or changed contract value. Pure: TODAY, never the clock.
+// (Poetry, 4 Dec), so never call it a new or changed contract value. Pure: today(), never the clock.
 
 // ---- Where rows link (screens may move; change them here) ----
 
@@ -105,7 +103,7 @@ export type SpecSheetView = {
   rate: number;
   /** The sheet's own rate. */
   sheetRate: number;
-  /** "₹2,600 spec", from this client's rate. */
+  /** "₹2,600 spec", from this client's rate (the sheet's while none is entered). */
   tierLabel: string;
   category: CategoryId;
   designFee: SpecSheet["designFee"];
@@ -147,7 +145,8 @@ export function specSheetView(sheet: SpecSheet, rate: number, changes: LineChang
     title: sheet.title,
     rate,
     sheetRate: sheet.rate,
-    tierLabel: tierLabel(rate),
+    // A project brought in without a rate names the sheet's tier, never "₹0 spec".
+    tierLabel: tierLabel(rate > 0 ? rate : sheet.rate),
     category: sheet.category,
     designFee: { ...sheet.designFee },
     ntMargin: sheet.ntMargin,
@@ -420,11 +419,11 @@ export function derivePricing({ events, seeds, drafts, people }: PricingInput): 
     const save = events.findLast(
       (e) => e.kind === "draft.saved" && e.draftId === draft.id && e.step === 2 && "lineOverrides" in e.data,
     );
-    return save ? { by: save.by, at: save.at } : { by: draft.by, at: draft.startedAt || TODAY };
+    return save ? { by: save.by, at: save.at } : { by: draft.by, at: draft.startedAt || today() };
   };
   const projectSpecs = new Map<ProjectId, SpecSheetView>();
   for (const p of seeds) {
-    const seed = PROJECT_SPECS[p.id];
+    const seed = seedRecords().projectSpecs[p.id];
     const specId = p.specId ?? seed?.specId;
     if (!specId || p.phase === "draft") continue;
     const opened = openedAt(p.id);
@@ -473,7 +472,7 @@ export function derivePricing({ events, seeds, drafts, people }: PricingInput): 
   const recs = new Map<string, Rec>();
   const step = (r: Rec, s: RevisedPricingStep) => r.steps.push(s);
   const all: { e: FirmEvent; tab: number }[] = [
-    ...seedPricingEvents.map((e) => ({ e: e as FirmEvent, tab: -1 })),
+    ...seedRecords().pricingEvents.map((e) => ({ e: e as FirmEvent, tab: -1 })),
     ...events.map((e, tab) => ({ e, tab })),
   ];
   for (const { e, tab } of all) {
@@ -578,7 +577,7 @@ export function derivePricing({ events, seeds, drafts, people }: PricingInput): 
     const seedRow = p.milestones.find((m) => m.n === n);
     const before = events.slice(0, Math.max(0, upto));
     const received =
-      seedReceipts.some((r) => r.projectId === p.id && r.n === n) ||
+      seedRecords().receipts.some((r) => r.projectId === p.id && r.n === n) ||
       before.some(
         (e) =>
           (e.kind === "receipt.recorded" && e.receipt.projectId === p.id && e.receipt.n === n) ||
@@ -597,8 +596,7 @@ export function derivePricing({ events, seeds, drafts, people }: PricingInput): 
     return { fixed: paid || raised || (!!seedRow && BILLED.includes(seedRow.state)), paid };
   };
 
-  const clientFirst = (p: ProjectSeed) =>
-    p.id === "iyer" || p.id === "iyer-cottage" ? "Meera" : (p.clients[0] ?? "the client").split(" ")[0];
+  const clientFirst = (p: ProjectSeed) => (p.clients[0] ?? "the client").split(" ")[0];
 
   // ---- Views, in the order they were started; an approval's effect lands on the next ----
   const views: RevisedPricingView[] = [];
@@ -632,7 +630,7 @@ export function derivePricing({ events, seeds, drafts, people }: PricingInput): 
     const client = clientFirst(p);
     const scheduleState: RevisedPricingView["scheduleState"] =
       r.state === "approved" ? (r.scheduleApprovedAt ? "approved" : "waiting") : null;
-    const head = personOf(BUSINESS_HEAD)?.first ?? "the Business Head";
+    const head = personOf(postHolderId("businessHead") ?? "")?.first ?? "the Business Head";
     const stateWords =
       r.state === "draft"
         ? r.declined

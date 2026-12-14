@@ -8,15 +8,17 @@ import { dayWords } from "@/components/admin/admin-data";
 import { Empty, Icon, Panel } from "@/components/admin/glass-kit";
 import { stateTone } from "@/components/pricing/pricing-kit";
 import { StaffRevisedPricing } from "@/components/pricing/staff-pricing";
+import { useStaffRole } from "@/components/register/staff-shell";
 import { StatusChip } from "@/components/register/status-chip";
 import { SpecCard } from "@/components/specs/spec-card";
-import { useFirm } from "@/lib/demo-store";
+import { useFirm, useSeesNetCost } from "@/lib/demo-store";
 import { estimate, estimateInputFor } from "@/lib/estimate";
 import type { Firm } from "@/lib/firm";
 import type { ProjectId } from "@/lib/firm-data";
 import { inr } from "@/lib/format";
 import { clientPays, type ClientPays } from "@/lib/money";
 import { REVISED_PRICING_ANCHOR } from "@/lib/project-routes";
+import { canSeeNetCost } from "@/lib/visibility";
 import { PRICE_WORDS } from "@/lib/words";
 
 // The Estimate tab, one place for the money as agreed. First ONE box of what the client pays
@@ -27,7 +29,8 @@ import { PRICE_WORDS } from "@/lib/words";
 // in its two parts, without totals of their own (they are the box's lines); then, while the
 // project has revised pricing or may have one, the revised pricing section with every action.
 // Two columns follow the tab's own width (a container), so the chat panel beside the tab never
-// squeezes them.
+// squeezes them. The Net cost line is for business development, finance and the admin only
+// (canSeeNetCost): an architect reads the house, the changes, around the house and the total.
 
 type Line = { name: string; sub?: string; amount: number; chip?: string };
 
@@ -51,6 +54,8 @@ function signedInput(projectId: ProjectId, firm: Firm) {
 
 export function ProjectEstimate({ projectId }: { projectId: ProjectId }) {
   const firm = useFirm();
+  const role = useStaffRole();
+  const net = useSeesNetCost() && canSeeNetCost(role);
   const hash = useSyncExternalStore(subscribeHash, readHash, () => "");
   const pricingRef = useRef<HTMLDivElement>(null);
   const p = firm.project(projectId);
@@ -83,6 +88,7 @@ export function ProjectEstimate({ projectId }: { projectId: ProjectId }) {
   const box = pays ? (
     <ClientPaysBox
       pays={pays}
+      net={net}
       notes={{
         house: [pays.lines.find((l) => l.key === "house")?.note ?? "", p.signedOn ? `signed ${dayWords(p.signedOn)}` : "not signed"]
           .filter(Boolean)
@@ -128,11 +134,16 @@ export function ProjectEstimate({ projectId }: { projectId: ProjectId }) {
           <Part
             title="A. The house"
             lines={[
-              {
-                name: "Built-up area",
-                sub: `${input.area.toLocaleString("en-IN")} sq ft × ${inr(input.rate)}`,
-                amount: result.partA.base,
-              },
+              // A project brought in without an area or rate has no area line to show.
+              ...(input.area > 0 && input.rate > 0
+                ? [
+                    {
+                      name: "Built-up area",
+                      sub: `${input.area.toLocaleString("en-IN")} sq ft × ${inr(input.rate)}`,
+                      amount: result.partA.base,
+                    },
+                  ]
+                : []),
               ...input.addOns.map((a) => ({ name: a.name, amount: a.amount })),
             ]}
             aside={<span className="glass-chip">{revised ? "As signed" : PRICE_WORDS.beforeGst}</span>}
@@ -165,9 +176,20 @@ export function ProjectEstimate({ projectId }: { projectId: ProjectId }) {
  * B as agreed), each before GST with its with-GST figure under it; then the total, before GST
  * and with GST.
  */
-function ClientPaysBox({ pays, notes, aside }: { pays: ClientPays; notes: { house: string; changes: string }; aside?: ReactNode }) {
+function ClientPaysBox({
+  pays,
+  net,
+  notes,
+  aside,
+}: {
+  pays: ClientPays;
+  /** Whether the viewer may read the Net cost line (canSeeNetCost). */
+  net: boolean;
+  notes: { house: string; changes: string };
+  aside?: ReactNode;
+}) {
   const headId = useId();
-  const lines = pays.lines.filter((l) => l.key !== "total");
+  const lines = pays.lines.filter((l) => l.key !== "total" && (net || l.key !== "net"));
   return (
     <section aria-labelledby={headId} className="glass-dark grid content-start gap-3 p-5 sm:p-6">
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">

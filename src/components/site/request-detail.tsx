@@ -4,40 +4,44 @@
 "use client";
 
 import Link from "next/link";
+import { SiteRequestSteps, siteStatusTone } from "@/components/inbox/request-steps";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
 import { MaterialReport } from "@/components/reports/material-report";
+import { NotFoundCard } from "@/components/shared/not-found-card";
+import { useTabTitle } from "@/components/shared/tab-title";
 import { useFirm, useViewer } from "@/lib/demo-store";
 import { formatShortDate, formatStampShort } from "@/lib/format";
-import { DeliveredButton } from "./rows";
-import { FactRow, Icon, PanelHead, RequestSteps, procurementDays, requestStatus, requestTitle, taskOfRequest } from "./site-kit";
-import "./site.css";
+import { PROJECT_HREF } from "@/lib/project-routes";
+import { SITE_PLACE_HREF } from "@/lib/staff-routes";
 import { stageTitle } from "@/lib/words";
+import { DeliveredButton } from "./rows";
+import { FactRow, Icon, PanelHead, procurementDays, requestTitle } from "./site-kit";
+import "./site.css";
 
-// One request as the site follows it: four steps with their dates, how long
-// procurement took, each line with its PO and the vendor's number, and the delivery mark.
+// One request as the site follows it (Poetry, 12 Dec): four steps with their dates (Requested,
+// Accepted, Dispatched, Received), how long it has waited, each line with its order and the
+// vendor's number to call, and "Mark received" once it is on its way. No prices.
 
 export function RequestDetail({ no }: { no: string }) {
   const firm = useFirm();
   const me = useViewer("site");
   const request = firm.requests.find((r) => r.no === no);
-  const back = { label: "Back to requests", href: "/staff/site/requests" };
+  useTabTitle(request?.no, "My requests");
+  const back = { label: "Back to my requests", href: SITE_PLACE_HREF.requests };
 
   if (!request) {
     return (
       <div className="site-screen">
-        <StaffBoard place="Request" headline={no} chip={false} back={back} />
-        <p className="glass px-4 py-3 text-15 text-ink">Not raised yet</p>
+        <NotFoundCard place="Request" words="This request is not in the portal" back={back} />
       </div>
     );
   }
 
-  const s = requestStatus(request);
   const days = procurementDays(request);
   const ordered = request.pos.length > 0;
   const delivered = Boolean(request.deliveredAt);
   const canDeliver = !delivered && !request.queued && ordered;
-  const task = taskOfRequest(request, firm, request.projectId);
   const raiser = firm.person(request.by);
 
   return (
@@ -49,15 +53,16 @@ export function RequestDetail({ no }: { no: string }) {
           <section className="glass-strong grid gap-5 p-4 sm:p-6" aria-label="Status">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
-                <StatusChip tone={s.tone}>{s.words}</StatusChip>
+                <StatusChip tone={siteStatusTone(request)}>{request.siteStatusWords}</StatusChip>
                 {request.late && !delivered && <StatusChip tone="late">Late for site</StatusChip>}
               </div>
-              <p className="text-15 text-ink">
-                {ordered ? "PO took " : "Waiting "}
-                <span className={`font-semibold tabular-nums ${!ordered && days > 3 ? "late-text" : ""}`}>{days} d</span>
-              </p>
+              {!ordered && !request.queued && (
+                <p className="text-15 text-ink">
+                  Waiting <span className={`font-semibold tabular-nums ${days > 3 ? "late-text" : ""}`}>{days} d</span>
+                </p>
+              )}
             </div>
-            <RequestSteps r={request} />
+            <SiteRequestSteps r={request} />
             {canDeliver && <DeliveredButton request={request} person={me.id} primary />}
           </section>
 
@@ -78,16 +83,16 @@ export function RequestDetail({ no }: { no: string }) {
                       </span>
                     </div>
                     {pos.length === 0 ? (
-                      <p className="text-13 text-ink-soft">No PO yet</p>
+                      <p className="text-13 text-ink-soft">Not dispatched yet</p>
                     ) : (
                       pos.map((po) => {
                         const vendor = firm.vendors.find((v) => v.id === po.vendorId);
                         const qty = po.lines.find((l) => l.lineId === line.id)?.qty ?? 0;
                         return (
                           <p key={po.no} className="flex flex-wrap items-center gap-x-2 text-13 text-ink-soft">
-                            <span className="font-semibold tabular-nums text-ink">{po.no.replace("PO-2026-", "PO ")}</span>
+                            <span className="font-semibold tabular-nums text-ink">{po.no.replace(/^PO-\d{4}-/, "Order ")}</span>
                             <span>
-                              {vendor?.name ?? po.vendor} · {qty.toLocaleString("en-IN")} {line.unit}
+                              {vendor?.name ?? po.vendor} · {qty.toLocaleString("en-IN")} {line.unit} · {formatShortDate(po.at)}
                             </span>
                             {vendor && (
                               <a href={`tel:${vendor.phone.replace(/\s/g, "")}`} className="link inline-flex min-h-11 items-center text-ink">
@@ -111,19 +116,14 @@ export function RequestDetail({ no }: { no: string }) {
               {request.projectName}
               {request.projectCode && <span className="text-13 text-ink-soft"> · {request.projectCode}</span>}
             </FactRow>
-            <FactRow label="Stage">{stageTitle(request.n, request.stageWork || undefined)}</FactRow>
-            <FactRow label="Task">
-              {task ? (
-                <Link href="/staff/site/tasks" className="link -my-2 inline-flex min-h-11 items-center">
-                  {task.title}
-                </Link>
-              ) : (
-                "None"
-              )}
+            <FactRow label="Stage">
+              <Link href={PROJECT_HREF.stage(request.projectId, request.n)} className="link -my-2 inline-flex min-h-11 items-center">
+                {stageTitle(request.n, request.stageWork || undefined)}
+              </Link>
             </FactRow>
             <FactRow label="Needed by">{formatShortDate(request.neededBy)}</FactRow>
-            <FactRow label="Raised by">{raiser?.name ?? request.by}</FactRow>
-            <FactRow label="Raised">{formatStampShort(request.at)}</FactRow>
+            <FactRow label="Sent by">{raiser?.name ?? request.by}</FactRow>
+            <FactRow label="Sent">{formatStampShort(request.at)}</FactRow>
           </dl>
           <details className="group px-1 pb-1">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-2 text-15 font-semibold text-ink hover:bg-white/50">

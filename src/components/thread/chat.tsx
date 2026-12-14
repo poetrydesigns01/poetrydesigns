@@ -5,28 +5,32 @@
 
 import "./chat.css";
 import Link from "next/link";
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { TODAY } from "@/lib/demo-data";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useDemo, useFirm, type FirmEvent } from "@/lib/demo-store";
 import type { PersonId, ProjectId, StaffRole } from "@/lib/firm-data";
 import { addDays, datePart, formatDate, formatTime, shortWeekdayDate } from "@/lib/format";
 import type { ChatPost } from "@/lib/portal";
 import { withProjectCodes } from "@/lib/project-label";
+import { postsInClientChat } from "@/lib/visibility";
 import { ChatComposer } from "./composer";
 import { HouseIcon, PrevIcon, SealIcon, SheetIcon, Ticks } from "./icons";
 import { colourOf, roleWords } from "./people";
 import { Lightbox, PhotoGrid, photosOf, type ChatPhoto } from "./photos";
+import { today } from "@/lib/clock";
 
 // A project's chat, shared by the team and the client. The viewer's own messages sit on the
 // right, everyone else's on the left with their name; approvals, letters and payments are
 // centred notes. Oldest at the top, it opens at the latest, and opening it marks the other
 // side's messages read. It shows as the client's full screen, as the panel beside a staff
 // project page (from 1280 px), and as the staff chat screen with a way back to the project.
+// It is the client chat (Poetry, 12 Dec): the client, the architects, business development and
+// the office. The site and finance never see it (the screens around it check useSeesClientChat),
+// and the message box is not drawn for anyone the lib would refuse (postsInClientChat).
 
 function dayWords(date: string): string {
-  if (date === TODAY) return "Today";
-  if (date === addDays(TODAY, -1)) return "Yesterday";
-  return date.slice(0, 4) === TODAY.slice(0, 4) ? shortWeekdayDate(date) : formatDate(date);
+  if (date === today()) return "Today";
+  if (date === addDays(today(), -1)) return "Yesterday";
+  return date.slice(0, 4) === today().slice(0, 4) ? shortWeekdayDate(date) : formatDate(date);
 }
 
 /**
@@ -66,6 +70,7 @@ export function Chat({
   fill,
   back,
   role,
+  aside,
 }: {
   projectId: ProjectId;
   viewer: PersonId;
@@ -76,6 +81,8 @@ export function Chat({
   back?: { href: string; label: string };
   /** Whose screen. Business development reads every project name as its code. */
   role?: StaffRole | "client";
+  /** Under the title: the switch to the site updates, for those who read both. */
+  aside?: ReactNode;
 }) {
   const demo = useDemo();
   const firm = useFirm();
@@ -113,10 +120,12 @@ export function Chat({
   const others = people.filter((id) => id !== viewer).map((id) => firm.person(id)?.first ?? id);
   const members = [...others.slice(0, 4), ...(others.length > 4 ? [`+${others.length - 4}`] : []), "You"].join(", ");
   const Heading = heading;
+  // Only the people of the client chat write in it: never the site or finance.
+  const writes = postsInClientChat(firm.person(viewer)?.role ?? role ?? null);
 
   return (
     <section className={`glass flex flex-col overflow-hidden chat-fill-${fill}`} aria-label={title}>
-      <header className={`flex items-center gap-3 border-b border-ink/10 py-3 ${back ? "pr-4 pl-2" : "px-4"}`}>
+      <header className={`flex flex-wrap items-center gap-3 border-b border-ink/10 py-3 ${back ? "pr-4 pl-2" : "px-4"}`}>
         {back && (
           <Link href={back.href} className="chat-round btn btn-glass" aria-label={back.label}>
             <PrevIcon size={22} />
@@ -125,13 +134,14 @@ export function Chat({
         <span className="grid size-11 flex-none place-items-center rounded-full bg-rosewood text-lime" aria-hidden>
           <HouseIcon size={22} />
         </span>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <Heading className="truncate text-17 font-semibold text-ink">
             {heading === "h1" && <span className="sr-only">{fill === "client" ? "Updates" : "Chat"}, </span>}
             {title}
           </Heading>
           <p className="truncate text-13 text-ink-soft">{members}</p>
         </div>
+        {aside && <div className="basis-full">{aside}</div>}
       </header>
 
       <div
@@ -233,13 +243,15 @@ export function Chat({
         )}
       </div>
 
-      <ChatComposer
-        projectId={projectId}
-        by={viewer}
-        onSent={() => {
-          stick.current = true;
-        }}
-      />
+      {writes && (
+        <ChatComposer
+          projectId={projectId}
+          by={viewer}
+          onSent={() => {
+            stick.current = true;
+          }}
+        />
+      )}
 
       <Lightbox
         open={lightbox !== null}

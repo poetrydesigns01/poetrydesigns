@@ -75,7 +75,7 @@ export const ACCOUNTS: DemoAccount[] = [
     person: "manjunath",
     name: "Manjunath K",
     role: "site",
-    title: "Site engineer",
+    title: "Project engineer",
     home: HOME_HREF.site,
   },
   {

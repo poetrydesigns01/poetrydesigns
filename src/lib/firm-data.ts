@@ -16,6 +16,8 @@ import type { DeskEventBody } from "./bd-data";
 import type { DraftSpecChange, PricingEventBody } from "./pricing-data";
 import type { DrawingEventBody } from "./drawing-data";
 import type { SiteEventBody } from "./site-data";
+import type { InstructionEventBody, SiteChangeEventBody } from "./change-data";
+import type { CloseOutEventBody } from "./close-out";
 import type { SpecId } from "./spec-sheets";
 import { projectCode, type PlanSeed } from "./workflow-plan";
 import { milestoneStage, WORKFLOW_TEMPLATE } from "./workflow-template";
@@ -27,24 +29,11 @@ import { milestoneStage, WORKFLOW_TEMPLATE } from "./workflow-template";
 
 // ---- People ----
 
-export type PersonId =
-  | "meera"
-  | "arjun"
-  | "rohan"
-  | "kavya"
-  | "vikram"
-  | "lakshmi"
-  | "ananya"
-  | "karan"
-  | "suresh"
-  | "manjunath"
-  | "ravi"
-  | "prakash"
-  | "imran"
-  | "divya"
-  | "shalini"
-  // People added by the admin during the demo.
-  | `new-${string}`;
+/**
+ * A person's id: the sample's names ("meera", "rohan") or a generated one for anyone added in
+ * the tab ("new-…", nextId). Any string; look it up with firm.person(id).
+ */
+export type PersonId = string;
 
 export type StaffRole = "bd" | "architect" | "site" | "finance" | "admin";
 
@@ -194,7 +183,7 @@ export const people: Person[] = [
     name: "Manjunath K",
     first: "Manjunath",
     role: "site",
-    title: "Site engineer",
+    title: "Project engineer",
     senior: false,
     lead: "suresh",
     phone: "+91 98450 04422",
@@ -208,7 +197,7 @@ export const people: Person[] = [
     name: "Ravi Kumar",
     first: "Ravi",
     role: "site",
-    title: "Site engineer",
+    title: "Project engineer",
     senior: true,
     lead: "suresh",
     phone: "+91 98450 04433",
@@ -273,16 +262,54 @@ export const people: Person[] = [
   },
 ];
 
+// ---- Posts: who holds the firm's six posts ----
+
 /**
- * The Business Head: approves a rate below the spec sheet and revised pricing before the client
- * sees it. Business executives (the other BD people) prepare them. One person, named here only.
+ * The firm's posts. The admin sets who holds each on People (the "posts.set" event); the firm
+ * reads them from the tab's state as it derives (lib/firm.ts), and these helpers answer from
+ * what it read. The Business Head approves a rate below the spec sheet and revised pricing; the
+ * Head Architect answers engineers' flags on drawings; a Project Manager (there may be more than
+ * one) runs every site; the procurement lead heads the buying. Never name a holder in code.
  */
-export const BUSINESS_HEAD: PersonId = "rohan";
+export type PostId = "businessHead" | "headArchitect" | "projectManager" | "procurementLead" | "accountant" | "admin";
+
+export const POST_IDS: PostId[] = ["businessHead", "headArchitect", "projectManager", "procurementLead", "accountant", "admin"];
+
+/** Who holds each post when the tab starts: today's holders in the sample and on empty data alike. */
+export const DEFAULT_POSTS: Record<PostId, PersonId[]> = {
+  businessHead: ["rohan"],
+  headArchitect: ["vikram"],
+  projectManager: ["suresh"],
+  procurementLead: ["prakash"],
+  accountant: ["divya"],
+  admin: ["shalini"],
+};
+
+let livePosts: Record<PostId, PersonId[]> = DEFAULT_POSTS;
+
+/** For lib/firm.ts only: the posts as the state it derives has them. */
+export function setLivePosts(posts: Record<PostId, PersonId[]>): void {
+  livePosts = posts;
+}
+
+/** The holders of a post as the firm last derived them (the first is the one named in words). */
+export function postHolders(post: PostId): PersonId[] {
+  return livePosts[post] ?? [];
+}
+
+/** The first holder of a post, or null when nobody holds it. */
+export function postHolderId(post: PostId): PersonId | null {
+  return postHolders(post)[0] ?? null;
+}
+
+const holds = (post: PostId, person: PersonId | Pick<Person, "id"> | null | undefined): boolean => {
+  const id = typeof person === "string" ? person : person?.id;
+  return !!id && postHolders(post).includes(id);
+};
 
 /** True for the Business Head (by id or person). */
 export function isBusinessHead(person: PersonId | Pick<Person, "id"> | null | undefined): boolean {
-  const id = typeof person === "string" ? person : person?.id;
-  return id === BUSINESS_HEAD;
+  return holds("businessHead", person);
 }
 
 /** A business executive: in business development, and not the Business Head. */
@@ -301,15 +328,11 @@ export function seesArchitectScores(person: Pick<Person, "role" | "senior"> | nu
 }
 
 /**
- * The Project Manager: runs every site, with the site engineers under him. He may act on any
- * site; a site engineer acts on the sites he is on (the project's team). One person, named here only.
+ * A Project Manager: runs every site, with the site engineers under him. He may act on any
+ * site; a site engineer acts on the sites he is on (the project's team). The post may have more than one holder.
  */
-export const PROJECT_MANAGER: PersonId = "suresh";
-
-/** True for the Project Manager (by id or person). */
 export function isProjectManager(person: PersonId | Pick<Person, "id"> | null | undefined): boolean {
-  const id = typeof person === "string" ? person : person?.id;
-  return id === PROJECT_MANAGER;
+  return holds("projectManager", person);
 }
 
 /** A site engineer: on the site team, and not the Project Manager. */
@@ -334,16 +357,14 @@ export function mayActOnSite(
   return isProjectManager(person.id) || project.team.engineers.includes(person.id);
 }
 
-/**
- * The procurement lead: heads the buying, sees every project and hands projects down to the
- * procurement staff. One person, named here only.
- */
-export const PROCUREMENT_LEAD: PersonId = "prakash";
-
-/** True for the procurement lead (by id or person). */
+/** True for the procurement lead (by id or person): heads the buying, sees every project and hands projects down to the procurement staff. */
 export function isProcurementLead(person: PersonId | Pick<Person, "id"> | null | undefined): boolean {
-  const id = typeof person === "string" ? person : person?.id;
-  return id === PROCUREMENT_LEAD;
+  return holds("procurementLead", person);
+}
+
+/** True for the Head Architect (by id or person): answers engineers' flags and sees every project's drawings. */
+export function isHeadArchitect(person: PersonId | Pick<Person, "id"> | null | undefined): boolean {
+  return holds("headArchitect", person);
 }
 
 /** Accounts: someone in finance with the finance access (the accountant). Accounts cover every project. */
@@ -356,15 +377,19 @@ export function isProcurementStaff(person: Pick<Person, "id" | "role" | "access"
   return !!person && person.role === "finance" && !isProcurementLead(person.id) && !isAccounts(person);
 }
 
-/** The site role in words: the role is the Project Manager's; the people under him are site engineers. */
+/**
+ * The site role in words: the role is the Project Manager's; the people under him are project
+ * engineers (Poetry, 12 Dec: "Site engineer" became "Project engineer"; ids such as
+ * "site-engineer" keep the old word).
+ */
 export const SITE_ROLE_WORDS = {
   /** The role, as a screen names it: "Project Manager". */
   role: "Project Manager",
   /** The team in a list of teams. */
   team: "Site team",
   /** One of the people under the Project Manager. */
-  engineer: "Site engineer",
-  engineers: "Site engineers",
+  engineer: "Project engineer",
+  engineers: "Project engineers",
 } as const;
 
 /** A staff role in words, for a heading or a list of teams. */
@@ -392,6 +417,11 @@ export type Template = {
   partB: { id: string; name: string; formula: string; perimeterRate?: number; fixed?: number }[];
   /** Set when the template borrows another's split. */
   note?: string;
+  /**
+   * Advisory hours a new project of this type starts with, before and during construction, when
+   * Setup gives them. The suggested team (onboard-suggest.ts) reads them; none set today.
+   */
+  hours?: { before: number; during: number };
 };
 
 // The compound wall's and the sump's figures are Poetry's rack rates (Setup > Rack rates):
@@ -604,7 +634,8 @@ export const vendors: Vendor[] = [
 
 // ---- Projects ----
 
-export type ProjectId = "iyer" | "iyer-cottage" | "bhat" | "fernandes" | "sharma" | "kulkarni";
+/** A project's id: the sample's names ("iyer", "bhat") or a generated one (nextId). Any string; look it up with firm.project(id), which is undefined for an unknown one. */
+export type ProjectId = string;
 
 /**
  * A payment row's money state. Row 0 is the sign-up advance; row n (1 to 10) is instalment n,
@@ -683,7 +714,15 @@ export type ProjectSeed = {
    * `poc` is the BD person who holds the client, from the enquiry on: the contact the client
    * sees, the one their feedback (NPS) counts for, and the one escalations go to (advisorOf).
    */
-  team: { poc: PersonId; head: PersonId; architects: PersonId[]; engineers: PersonId[]; procurement: PersonId[] };
+  team: {
+    poc: PersonId;
+    head: PersonId;
+    architects: PersonId[];
+    engineers: PersonId[];
+    procurement: PersonId[];
+    /** The Project Manager named for this site (any Project Manager may act on every site). */
+    manager?: PersonId;
+  };
   /** BD's note to the Project Head. */
   handoff: string;
   phase: "draft" | "invited" | "in-design" | "building" | "handed-over";
@@ -691,6 +730,8 @@ export type ProjectSeed = {
   milestones: MilestoneSeed[];
   /** Bills entered before the demo, by milestone, before GST. */
   billsBefore: Record<number, number>;
+  /** The day of the final inspection, once it is done (set as the firm is derived, from the plan). */
+  inspectedOn?: string;
   handedOverOn?: string;
   /** Why the figures look the way they do, in one sentence, when that matters. */
   costNote?: string;
@@ -698,7 +739,23 @@ export type ProjectSeed = {
   plan?: PlanSeed;
   /** The spec sheet it was signed on (pricing-data.ts PROJECT_SPECS); set as the firm is derived. */
   specId?: SpecId;
+  /**
+   * The day a running project was brought into the portal (addRunningProject). Work, payments and
+   * drawings before it are "Before the portal": no drawing gate, tasks or weekly photos are owed for them.
+   */
+  portalFrom?: string;
+  /** The date the earlier bills (billsBefore) are entered on; the sample's are 31 Oct 2026. */
+  billsBeforeOn?: string;
+  /** Each owner as onboarding or the running-project form entered them. */
+  owners?: ProjectOwner[];
+  /** The bank lending the client the money, when there is one. */
+  loanBank?: string;
+  /** Advisory hours a project opened or brought in here starts with, and those used before the portal. */
+  credits?: { before: number; during: number; usedBefore?: number };
 };
+
+/** An owner of a house: name, phone and email (the email is her sign-in). */
+export type ProjectOwner = { name: string; phone: string; email: string };
 
 function mapsLink(lat: number, lng: number): string {
   return `https://www.google.com/maps?q=${lat},${lng}`;
@@ -806,7 +863,7 @@ export const projects: ProjectSeed[] = [
       },
     ],
     team: { poc: "rohan", head: "vikram", architects: ["ananya"], engineers: ["suresh", "manjunath"], procurement: ["prakash"] },
-    handoff: "Meera and Arjun live in Dubai until March 2027. Calls after 7 pm. They want the prayer room facing east.",
+    handoff: "Meera and Arjun live in Dubai until {{2027-03-15|month-year}}. Calls after 7 pm. They want the prayer room facing east.",
     phase: "building",
     milestones: iyerRows,
     billsBefore: { 0: 310000, 1: 1090000, 2: 1085000, 3: 488200, 4: 0 },
@@ -818,7 +875,9 @@ export const projects: ProjectSeed[] = [
       generatedBy: "shalini",
       progress: {
         doneThrough: "m3",
-        tasks: { "m4-ff-blocks": { percent: 60, startedOn: "2026-10-26" } },
+        // The slab came out of its shuttering on 28 Oct, four days after the 24 Oct photos showed
+        // it curing, so the Saturday photos (moved by whole weeks) never cross the stage change.
+        tasks: { "m3-gf-slab": { doneOn: "2026-10-28" }, "m4-ff-blocks": { percent: 60, startedOn: "2026-10-28" } },
       },
     },
   },
@@ -1007,7 +1066,7 @@ export const projects: ProjectSeed[] = [
     originalValue: 5720000,
     revisions: [],
     team: { poc: "rohan", head: "vikram", architects: ["karan"], engineers: [], procurement: ["prakash"] },
-    handoff: "Rakesh wants the design fast; he has a plan approval appointment in December.",
+    handoff: "Rakesh wants the design fast; he has a plan approval appointment in {{2026-12-15|month}}.",
     phase: "invited",
     milestones: schedule("cement-blocks", 5720000, { 0: { state: "paid", paidOn: "2026-11-06" } }),
     billsBefore: {},
@@ -1071,7 +1130,7 @@ export const seedReceipts: Receipt[] = [
 ];
 
 /** Bills entered before the demo, one row per milestone. */
-export const EARLIER_BILLS = "Earlier bills, entered before 1 Nov 2026";
+export const EARLIER_BILLS = "Earlier bills, entered before {{2026-11-01|date}}";
 
 type BillSeed = {
   id: string;
@@ -1189,10 +1248,11 @@ export const seedRequests: RequestSeed[] = [
     projectId: "iyer",
     n: 4,
     by: "suresh",
-    at: "2026-10-27T08:05",
+    // Raised the evening stage 3 was marked complete (28 Oct, 17:30), once stage 4 was open.
+    at: "2026-10-28T17:50",
     neededBy: "2026-10-30",
     lines: [{ id: "0127-1", material: "sand", sub: "M-sand for concrete", qty: 1960, unit: "cu ft", outsideEstimate: false }],
-    seenAt: "2026-10-27T09:40",
+    seenAt: "2026-10-28T18:20",
     seenBy: "prakash",
     deliveredAt: "2026-10-30T16:00",
     deliveredBy: "suresh",
@@ -1256,7 +1316,7 @@ export const seedPos: PoSeed[] = [
     projectId: "iyer",
     n: 4,
     vendorId: "v05",
-    at: "2026-10-27T15:00",
+    at: "2026-10-29T10:30",
     by: "prakash",
     lines: [{ lineId: "0127-1", qty: 1960, rate: 60, gstPercent: 18 }],
     file: "PO-2026-0409.pdf (sample)",
@@ -1390,7 +1450,7 @@ export const registerNotes: RegisterNote[] = [
     by: "rohan",
     on: "2026-11-09",
     n: 6,
-    text: "Rohan noted on 9 Nov that Meera's bank releases instalment 6 in two parts.",
+    text: "Rohan noted on {{2026-11-09}} that Meera's bank releases instalment 6 in two parts.",
   },
 ];
 
@@ -1908,7 +1968,7 @@ export const seedLog: LogEntry[] = [
     kind: "staff",
     action: "Uploaded PO-2026-0418 for MR-2026-0136, 500 of 850 kg.",
   },
-  { id: "l18", at: "2026-10-25T17:30", by: "suresh", projectId: "iyer", kind: "staff", action: "Marked Iyer Residence stage 3 complete, with 3 photos." },
+  { id: "l18", at: "2026-10-28T17:30", by: "suresh", projectId: "iyer", kind: "staff", action: "Marked Iyer Residence stage 3 complete, with 3 photos." },
   {
     id: "l19",
     at: "2026-11-09T10:15",
@@ -1924,7 +1984,7 @@ export const seedLog: LogEntry[] = [
     projectId: "sharma",
     kind: "staff",
     action: "Opened Sharma Villa and invited Rakesh Sharma.",
-    detail: "One onboarded client, November.",
+    detail: "One onboarded client, {{2026-11-07|month}}.",
   },
   {
     id: "l21",
@@ -1986,7 +2046,8 @@ export const designSummaries: DesignSummary[] = [
 
 // ---- Onboarding ----
 
-export type DraftId = "kulkarni" | "new" | "new-2" | "new-3";
+/** A draft's id: the sample's ("kulkarni", "new-3") or a generated one (nextId). */
+export type DraftId = string;
 
 /** The blank onboarding drafts a prospect's sign-up fills, first free first. ("new-3" is Kavya's draft for Ritu Bhandari.) */
 export const BLANK_DRAFT_IDS: DraftId[] = ["new", "new-2"];
@@ -2006,7 +2067,16 @@ export type DraftStep1 = {
   plotPerimeter: number;
   /** "Already being built": an existing project loaded mid-construction. */
   underWay: boolean;
+  /** Already being built: the last instalment paid before the portal (0 for the sign-up only). */
+  paidUpTo?: number;
+  /** Already being built: advisory hours used before construction, and during it. */
+  usedBefore?: number;
+  usedDuring?: number;
   name?: string;
+  /** The bank lending the client the money, optional. */
+  loanBank?: string;
+  /** Every owner with a phone and email; the first is `clients[0]`, `phone` and `email`. */
+  owners?: ProjectOwner[];
 };
 
 type DraftStep2 = {
@@ -2149,7 +2219,48 @@ export const emailRules: { event: string; to: string }[] = [
 
 // ---- Events: the append-only record of everything done in this tab ----
 
+/** One material on a stage's list: the catalogue item, its size and unit (site-data.ts presets). */
+export type StageMaterialLine = { material: string; sub: string; unit: CatalogueUnit };
+
 type At = { projectId: ProjectId; n: number };
+
+/** A project's team as the Team step (step 4) holds it. */
+export type TeamPick = {
+  poc: PersonId;
+  head: PersonId;
+  architects: PersonId[];
+  engineers: PersonId[];
+  procurement: PersonId[];
+};
+
+/** The parts of a team a confirmation may change, as the record names them. */
+export type TeamField = "poc" | "head" | "architects" | "engineers" | "procurement" | "hours";
+
+/** The team and hours a workspace opened with when the Team step was not saved, and why each was picked. */
+export type SuggestedTeamRecord = {
+  team: TeamPick;
+  credits: { before: number; during: number };
+  /** One short reason per pick: "Fewest projects: 2", "Made the draft", "Procurement lead", "Usual hours". */
+  reasons: Partial<Record<TeamField, string>>;
+};
+
+/** What a client can correct on her "Check your details" task. */
+export type ClientDetailField = "name" | "phone" | "email" | "address";
+
+/** Where the first design meeting is held. */
+export type MeetingMode = "office" | "video";
+
+/**
+ * One file a client sent for a document: its name, size in bytes, MIME type and day, and for a
+ * photo a small JPEG data URL (client-start.ts prepareDocumentFile). A PDF keeps no content here.
+ */
+export type ClientDocumentFile = {
+  id: string;
+  name: string;
+  size: number;
+  type: string;
+  thumb?: string;
+};
 
 /**
  * What a catalogue change does, for the derivation to apply. Writers give it beside the
@@ -2230,9 +2341,69 @@ type EventBody =
   | { kind: "change.decided"; projectId: ProjectId; changeId: string; status: ChangeStatus; comment?: string }
   | { kind: "post.added"; post: Post }
   | { kind: "draft.saved"; draftId: DraftId; step: 1 | 2 | 3 | 4; data: Record<string, unknown> }
-  | { kind: "workspace.opened"; draftId: DraftId; projectId: ProjectId }
-  | { kind: "invite.resent"; projectId: ProjectId }
-  | { kind: "person.added"; person: Person; change: string; reason: string }
+  | {
+      kind: "workspace.opened";
+      draftId: DraftId;
+      projectId: ProjectId;
+      /** The project's name and clients as opened, so the record can name a project the seed does not have. */
+      name?: string;
+      clients?: string[];
+      /**
+       * A draft "already being built": the drawings whose site work is in a stage already built
+       * (drawing template item ids), issued before the portal, as a running project brings them.
+       */
+      issuedDrawings?: string[];
+      /**
+       * Opened before the Team step was saved (step 4 is optional): the team and hours the
+       * portal suggested (onboard-suggest.ts), with a short reason each. The project carries them
+       * as "Team suggested" until the Head Architect (or the admin) confirms or changes them.
+       */
+      suggested?: SuggestedTeamRecord;
+    }
+  // ---- Getting a new client started (onboard.ts, client-start.ts) ----
+  /** The Head Architect (or the admin) confirms a suggested team as it is, or with the changes in `team` and `credits`. */
+  | { kind: "team.confirmed"; projectId: ProjectId; team?: TeamPick; credits?: { before: number; during: number }; changed?: TeamField[] }
+  /** A client who has not signed in was reminded (Remind on WhatsApp). */
+  | { kind: "invite.reminded"; personId: PersonId; token: string; projectId?: ProjectId; via: "whatsapp" }
+  /** The client says her name, phone, email and site address are right. */
+  | { kind: "client.details-confirmed"; projectId: ProjectId; personId: PersonId }
+  /** The client corrected her details; `from` keeps what they were. */
+  | {
+      kind: "client.details-changed";
+      projectId: ProjectId;
+      personId: PersonId;
+      patch: Partial<Record<ClientDetailField, string>>;
+      from: Partial<Record<ClientDetailField, string>>;
+    }
+  /** The client asks for her first design meeting at one of the offered slots ("2026-12-15T11:00"). */
+  | { kind: "meeting.requested"; projectId: ProjectId; meetingId: string; slot: string; mode: MeetingMode }
+  /** The Project Head (else the point of contact, or the admin) confirms the time asked for. */
+  | { kind: "meeting.confirmed"; projectId: ProjectId; meetingId: string }
+  /** They pick another slot instead: it counts as confirmed. */
+  | { kind: "meeting.moved"; projectId: ProjectId; meetingId: string; slot: string; mode?: MeetingMode }
+  /** The client sent one file for a document Poetry needs (DOCUMENTS_WE_NEED). */
+  | { kind: "document.uploaded"; projectId: ProjectId; docId: string; file: ClientDocumentFile }
+  /** The client took a file back. */
+  | { kind: "document.removed"; projectId: ProjectId; docId: string; fileId: string }
+  /** The invite sent again: a project's client (older screens), or one person's invite. */
+  | { kind: "invite.resent"; projectId?: ProjectId; personId?: PersonId; token?: string }
+  /** An invite link made for a person (a client per owner when the workspace opens, staff when added). */
+  | { kind: "invite.created"; token: string; personId: PersonId; signInId: string; projectId?: ProjectId }
+  /** A new onboarding draft: "+ New client", or a lead's sign-up paid. */
+  | { kind: "draft.created"; draftId: DraftId; prospectId?: string }
+  /**
+   * A project already being built, brought into the portal with its opening balances: earlier
+   * stages done and paid, instalments received, spend so far and drawings already issued.
+   */
+  | { kind: "project.added"; project: ProjectSeed; receipts: Receipt[]; issuedDrawings: string[] }
+  /** Who holds a post (the admin, on People). The Project Manager's may have several holders. */
+  | { kind: "posts.set"; post: PostId; people: PersonId[]; reason?: string }
+  /** A project type's material list for one construction stage (Setup > Stage materials). Projects opened later take it. */
+  | { kind: "stage-materials.set"; category: CategoryId; n: number; lines: StageMaterialLine[]; reason?: string }
+  /** The admin looked over a "Get Poetry ready" line and marked it done (lib/clean-start.ts readiness). */
+  | { kind: "setup.checked"; key: string }
+  /** `projects`: the projects the person is put on (onto the team their role works in). */
+  | { kind: "person.added"; person: Person; change: string; reason: string; projects?: ProjectId[] }
   | {
       kind: "person.changed";
       person: PersonId;
@@ -2243,6 +2414,21 @@ type EventBody =
   | { kind: "access.given"; personId: PersonId; access: "finance"; scope: ProjectId[] | "all"; reason: string }
   | { kind: "head.changed"; projectId: ProjectId; from: PersonId; to: PersonId; reason: string }
   | { kind: "member.added"; team: "Studio" | "Site" | "Procurement"; personId: PersonId; sites: ProjectId[] }
+  /**
+   * A person's open work handed to someone else by name (People > Deactivate): the tasks they
+   * were doing, the tasks waiting on their review, the site instructions sent to them, and the
+   * houses that named them Project Manager. Teams, posts and leads move by their own events.
+   */
+  | {
+      kind: "work.passed";
+      from: PersonId;
+      to: PersonId;
+      tasks?: string[];
+      reviews?: string[];
+      instructions?: string[];
+      managing?: ProjectId[];
+      reason?: string;
+    }
   | { kind: "vendor.added"; vendor: Vendor }
   | { kind: "catalogue.changed"; change: string; reason?: string; edit?: CatalogueEdit }
   /** `template` is the whole template after the change, Part B included. */
@@ -2286,7 +2472,12 @@ type EventBody =
   | PricingEventBody
   // ---- Drawings: uploads, receipts, flags and the admin's lists (drawing-data.ts) ----
   | DrawingEventBody
-  | SiteEventBody;
+  | SiteEventBody
+  // ---- Client changes on site and instructions to site (change-data.ts) ----
+  | SiteChangeEventBody
+  | InstructionEventBody
+  // ---- After stage 10: the final inspection and the handover (close-out.ts) ----
+  | CloseOutEventBody;
 
 /** One entry in the record. `id` is "e1", "e2", ... in order; `at` comes from stampNow(). */
 export type FirmEvent = EventBody & { id: string; at: string; by: PersonId };

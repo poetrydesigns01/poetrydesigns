@@ -3,8 +3,9 @@
  */
 import { HouseMark, markForStop } from "@/components/house/house-mark";
 import { hatch, rects } from "@/lib/draw";
-import { projects, type CategoryId, type MilestoneState, type ProjectId } from "@/lib/firm-data";
+import { type CategoryId, type MilestoneState, type ProjectId } from "@/lib/firm-data";
 import type { Pass } from "@/lib/house-model";
+import { useFirm } from "@/lib/demo-store";
 
 // A project at the size of a word. City villas, eco homes and cement block homes are the
 // house mark; a farmhouse is one storey under a pitched roof. Both are drawn as far as the
@@ -126,7 +127,7 @@ export function ProjectMark({
   className?: string;
   title?: string;
 }) {
-  const seed = projects.find((p) => p.id === projectId);
+  const seed = useFirm().project(projectId);
   const category = seed?.category ?? "city-villa";
   const fallback = markOf(category, seed?.milestones ?? []);
   const at = upTo ?? fallback.upTo;

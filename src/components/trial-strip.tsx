@@ -39,7 +39,7 @@ function Strip({ sentence, onStop }: { sentence: string; onStop: () => void }) {
   return (
     <aside
       ref={ref}
-      className={`trial-strip-glass sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 mx-auto mb-3 w-[calc(100%-2rem)] max-w-3xl lg:bottom-4${fresh ? " enter-rise" : ""}`}
+      className={`trial-strip trial-strip-glass no-print sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 mx-auto mb-3 w-[calc(100%-2rem)] max-w-3xl lg:bottom-4${fresh ? " enter-rise" : ""}`}
       aria-label="A change you are previewing"
     >
       <div className="glass-pop flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1.5 pl-4 pr-2">

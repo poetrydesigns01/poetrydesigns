@@ -12,13 +12,14 @@ import { StatusChip } from "@/components/register/status-chip";
 import { DrawingTimes, ScoreRow, scoreHref, TimingCard, useShowsScores } from "@/components/score/score-kit";
 import { useFirm } from "@/lib/demo-store";
 import type { TaskView } from "@/lib/firm";
-import { WEEK, type PersonId } from "@/lib/firm-data";
+import { type PersonId } from "@/lib/firm-data";
 import { datePart } from "@/lib/format";
 import { AssignForm } from "./assign-form";
 import { ProjectRow } from "./project-row";
 import { isOpen, juniorsOf, taskChip, taskRank, useArchitect } from "./common";
 import { dayTime, Empty, IconArrow, Panel, rowBtn } from "./glass-ui";
 import { ReviewPanel } from "./review-panel";
+import { thisWeek } from "@/lib/clock";
 
 // A senior architect's team, to watch each person: assign a task, the juniors' tasks as one
 // table with reviews answered in their rows, where each junior is strong,
@@ -71,6 +72,8 @@ export function ArchitectTeam() {
       ]
     : [{ personId: me.id, status: undefined, reasons: [] as string[] }];
   const flagged = firm.architectStatus.filter((s) => s.status === "flag").length;
+  // "All on track" only over scores that count: an architect under 3 drawings reads "New".
+  const counted = scoreRows.some((r) => firm.architectScore(r.personId).band !== "new");
 
   const juniors = juniorsOf(firm, me.id);
   const strengthWords = (person: PersonId) => {
@@ -86,7 +89,7 @@ export function ArchitectTeam() {
   // he reviews is here.
   const tasks = firm.tasks
     .filter((t) => t.kind === "work" && (juniorIds.has(t.person) || t.assignedBy === me.id) && inScope(t) && (who === "all" || t.person === who))
-    .filter((t) => t.status !== "accepted" || (t.acceptedAt && datePart(t.acceptedAt) >= WEEK.from))
+    .filter((t) => t.status !== "accepted" || (t.acceptedAt && datePart(t.acceptedAt) >= thisWeek().from))
     .sort((a, b) => taskRank(a) - taskRank(b) || (a.dueAt ?? "").localeCompare(b.dueAt ?? ""));
   const inReview = tasks.filter((t) => t.status === "submitted").length;
   const late = tasks.filter((t) => isOpen(t) && t.overdue).length;
@@ -210,7 +213,7 @@ export function ArchitectTeam() {
             head ? (
               flagged > 0 ? (
                 <StatusChip tone="late">{`${flagged} flagged`}</StatusChip>
-              ) : scoreRows.length > 0 ? (
+              ) : counted ? (
                 // Never "All on track" over nothing (D11).
                 <StatusChip tone="done">All on track</StatusChip>
               ) : undefined

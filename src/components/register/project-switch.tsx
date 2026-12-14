@@ -13,9 +13,11 @@ import { projectTitle } from "@/lib/project-label";
 // The project chip in the board, just the project's name (its code for business development,
 // as on its card on the Projects page); the list it opens shows each project's strip. It
 // filters the registers, the counts and the board picture to one project, or shows them all.
-// It always says the project whose card was picked. The site is looked at one site at a time.
+// It always says the project whose card was picked. Since Poetry's 12 Dec asks the site's places
+// (Today, Tasks, Drawings, My requests) list every house at once and carry no chip; the site's
+// scope still names the house picked last, for the screens that look at one site.
 
-/** The person signed in, as a role's screens see them; admin is always Shalini (staffViewerOf). */
+/** The person signed in, as a role's screens see them; anyone else sees the role as its post's holder (staffViewerOf). */
 export function viewerIdOf(role: StaffRole, session: DemoSession | null = null): PersonId {
   return staffViewerOf(role, session);
 }
@@ -33,7 +35,8 @@ export function projectsFor(role: StaffRole, person: PersonId, firm: Firm): Proj
 /**
  * What the registers are filtered to: the project whose card was picked on the Projects page
  * (or in the switch), or all of them. The site is always looked at one project at a time, so
- * it has no "all": it falls back to the first site being built among the person's projects.
+ * it has no "all": it falls back to the first site being built among the person's projects
+ * ("all" only when they hold none).
  * Everyone else defaults to all. A scope left over from another person, or a project since
  * given to someone else, falls back the same way.
  */
@@ -47,7 +50,8 @@ export function scopeFor(
   const chosen = scope[role];
   if (role === "site") {
     if (mine.some((p) => p.id === chosen)) return chosen as ProjectId;
-    return (mine.find((p) => p.phase === "building") ?? mine[0])?.id ?? "iyer";
+    // With no site at all there is nothing to look at: "all", which every site screen reads as none.
+    return (mine.find((p) => p.phase === "building") ?? mine[0])?.id ?? "all";
   }
   if (!chosen || chosen === "all") return "all";
   return mine.some((p) => p.id === chosen) ? chosen : "all";

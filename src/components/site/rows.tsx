@@ -10,10 +10,11 @@ import type { RequestView } from "@/lib/firm";
 import type { PersonId } from "@/lib/firm-data";
 import { Icon } from "./site-kit";
 
-// A delivery to mark, with one press. Handing in a task and reviewing a junior's hand-in are
-// in components/shared/task-action.tsx, on Today's rows and the task list.
+// A delivery to mark, with one press: the site's last step, "Received" (Requested · Accepted ·
+// Dispatched · Received). Handing in a task and reviewing a junior's hand-in are in
+// components/shared/task-action.tsx, on Today's rows and the task list.
 
-/** "Mark delivered" for a request whose order is on its way. One press, then the pause. */
+/** "Mark received" for a request whose order is on its way. One press, then the pause. */
 export function DeliveredButton({
   request,
   person,
@@ -37,14 +38,14 @@ export function DeliveredButton({
         if (pause.pending !== null) return;
         const { record } = demo;
         pause.start({
-          what: `${request.no}, delivered`,
+          what: `${request.no}, received`,
           origin: event.currentTarget,
           commit: () => record({ kind: "request.delivered", no: request.no, by: person }),
         });
       }}
     >
       <Icon name="truck" className="size-4.5" />
-      {primary ? "Mark delivered" : "Delivered"}
+      {primary ? "Mark received" : "Received"}
     </button>
   );
 }

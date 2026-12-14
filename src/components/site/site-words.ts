@@ -15,7 +15,7 @@ function lowerFirst(text: string): string {
   return text.charAt(0).toLowerCase() + text.slice(1);
 }
 
-/** The sites a person can request for and report on: every site being built for the Project Manager, a site engineer's own (firm.sitesFor). */
+/** The sites a person can request for and report on: every site being built for the Project Manager, a project engineer's own (firm.sitesFor). */
 export function sitesFor(firm: Firm, person: PersonId): ProjectView[] {
   return firm.sitesFor(person);
 }

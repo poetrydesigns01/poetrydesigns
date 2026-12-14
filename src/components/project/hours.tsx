@@ -11,8 +11,7 @@ import { Field } from "@/components/register/field";
 import { usePause } from "@/components/register/recording-pause";
 import { useStaffRole } from "@/components/register/staff-shell";
 import { StatusChip } from "@/components/register/status-chip";
-import { stampNow } from "@/lib/clock";
-import { TODAY } from "@/lib/demo-data";
+import { stampNow, today } from "@/lib/clock";
 import { getDemoSnapshot, useDemo, useFirm, useProjection } from "@/lib/demo-store";
 import type { CreditAddition, FirmEvent, Pool, ProjectId } from "@/lib/firm-data";
 import { formatStampShort, hours, inr } from "@/lib/format";
@@ -45,19 +44,21 @@ export function ProjectHours({ projectId }: { projectId: ProjectId }) {
   const credit = firm.credits.find((c) => c.projectId === projectId);
   if (!p || p.phase === "draft" || !credit) return null;
 
-  const sessions =
-    projectId === "iyer"
-      ? projection.credits.sessions.map((s) => ({ id: s.id, date: s.date, topic: s.topic, with: s.with, hours: s.hours }))
-      : firm.time
-          .filter((t) => t.consultation && t.projectId === projectId)
-          .map((t) => ({
-            id: t.id,
-            date: t.date,
-            topic: firm.tasks.find((task) => task.id === t.taskId)?.title ?? "Consultation",
-            with: firm.person(t.person)?.name ?? t.person,
-            hours: t.hours,
-          }))
-          .sort((a, b) => b.date.localeCompare(a.date));
+  // A house whose hours the client portal's projection keeps (the firm reads its pools from there)
+  // lists the sessions kept with them; every other house's come from the time log.
+  const fromPortal = credit.before === projection.credits.before;
+  const sessions = fromPortal
+    ? projection.credits.sessions.map((s) => ({ id: s.id, date: s.date, topic: s.topic, with: s.with, hours: s.hours }))
+    : firm.time
+        .filter((t) => t.consultation && t.projectId === projectId)
+        .map((t) => ({
+          id: t.id,
+          date: t.date,
+          topic: firm.tasks.find((task) => task.id === t.taskId)?.title ?? "Consultation",
+          with: firm.person(t.person)?.name ?? t.person,
+          hours: t.hours,
+        }))
+        .sort((a, b) => b.date.localeCompare(a.date));
   // Hours used before the portal kept sessions, as one line, so the list adds up to the used figure.
   const usedInAll = credit.before.used + credit.during.used;
   const earlierHours = Math.round((usedInAll - sessions.reduce((sum, s) => sum + s.hours, 0)) * 4) / 4;
@@ -264,7 +265,7 @@ function AddBoughtHours({
   const [count, setCount] = useState("");
   const [pool, setPool] = useState<"before" | "during">(current);
   const [amount, setAmount] = useState<string | null>(null);
-  const [receivedOn, setReceivedOn] = useState(TODAY);
+  const [receivedOn, setReceivedOn] = useState(today());
   const [reference, setReference] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
@@ -291,14 +292,14 @@ function AddBoughtHours({
           projectId,
           hours: value,
           pool,
-          by: "shalini",
+          by: demo.actor("admin"),
           at: stampNow(),
           amount: paid,
           receivedOn,
           reference: ref,
           reason: why,
         };
-        demo.record({ kind: "credits.added", addition, by: "shalini" });
+        demo.record({ kind: "credits.added", addition, by: demo.actor("admin") });
         setCount("");
         setAmount(null);
         setReference("");
@@ -352,8 +353,8 @@ function AddBoughtHours({
               type="date"
               className={field}
               value={receivedOn}
-              max={TODAY}
-              onChange={(e) => setReceivedOn(e.target.value || TODAY)}
+              max={today()}
+              onChange={(e) => setReceivedOn(e.target.value || today())}
             />
           </Field>
           <Field label="UTR / cheque" htmlFor={`${ids}-ref`}>
@@ -426,7 +427,7 @@ function ChangeHours({
     pause.start({
       what: `${POOL_NAME[pool]} hours from ${from} to ${value}`,
       commit: () => {
-        demo.record({ kind: "credits.edited", projectId, pool, from, to: value, reason: why, by: "shalini" });
+        demo.record({ kind: "credits.edited", projectId, pool, from, to: value, reason: why, by: demo.actor("admin") });
         setTo("");
         setReason("");
         setPool(null);

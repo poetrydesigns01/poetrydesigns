@@ -10,8 +10,8 @@ import { viewerIdOf } from "@/components/register/project-switch";
 import { usePause } from "@/components/register/recording-pause";
 import { useStaffRole } from "@/components/register/staff-shell";
 import { StatusChip } from "@/components/register/status-chip";
-import { TODAY } from "@/lib/demo-data";
-import { useDemo, useFirm } from "@/lib/demo-store";
+import Link from "next/link";
+import { useDemo, useFirm, useSeesMoney } from "@/lib/demo-store";
 import type { ProjectView } from "@/lib/firm";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { addDays, dayCount, inr, inrDelta } from "@/lib/format";
@@ -20,12 +20,15 @@ import type { PaymentStageView } from "@/lib/portal";
 import { instalmentName, instalmentOpens, PRICE_WORDS } from "@/lib/words";
 import { changeTone } from "./design-bits";
 import { dated, day, Empty, IconFile, IconPlus, IconSend, Panel, rowBtn, rowPrimary, Stat, Stats } from "./glass-ui";
+import { today } from "@/lib/clock";
 
 // One project's instalments and changes, under its Stages tab: the sign-up and instalments 1 to
 // 10 with their amounts (with GST), dates and status, and the changes the architect recommends. The payment rows are
 // read-only for the architect: every receipt in the workbook is Accounts & Finance's, who
 // raise the letters on their own screen (admin may still raise one here). The client then
-// pays, and instalment n opens stage n once finance confirms the money.
+// pays, and instalment n opens stage n once finance confirms the money. The client's changes on
+// site join the changes, each with its cost before GST and a link to the change page. All of it
+// is money: a viewer who may not see money (the site) is shown none of it.
 
 // Instalment, amount, date, status, and the row action (or the letter number) at the right edge.
 // The columns come in once the panel itself is 48rem wide (a container query): beside the chat
@@ -49,7 +52,7 @@ function RecommendForm({ p, by, onDone }: { p: ProjectView; by: PersonId; onDone
   const [price, setPrice] = useState("");
   const [days, setDays] = useState("");
   const [files, setFiles] = useState<string[]>([]);
-  const [heldUntil, setHeldUntil] = useState(addDays(TODAY, 14));
+  const [heldUntil, setHeldUntil] = useState(addDays(today(), 14));
   const [error, setError] = useState("");
   // The whole amount lands on the first instalment not yet raised: one already due, the one
   // falling inside the milestone being built, or the next to come.
@@ -63,7 +66,7 @@ function RecommendForm({ p, by, onDone }: { p: ProjectView; by: PersonId; onDone
     if (!Number.isFinite(amount) || amount === 0) return setError("Add the price change");
     if (!Number.isInteger(delay) || delay < 0) return setError("Days in whole numbers");
     if (files.length === 0) return setError("Choose the specification");
-    if (!(heldUntil > TODAY)) return setError("Pick a later date");
+    if (!(heldUntil > today())) return setError("Pick a later date");
     setError("");
     const event = {
       kind: "revision.raised" as const,
@@ -122,7 +125,7 @@ function RecommendForm({ p, by, onDone }: { p: ProjectView; by: PersonId; onDone
           id={`${ids}-held`}
           className={field}
           type="date"
-          min={addDays(TODAY, 1)}
+          min={addDays(today(), 1)}
           value={heldUntil}
           onChange={(e) => setHeldUntil(e.target.value)}
         />
@@ -163,9 +166,10 @@ export function ProjectProgramme({ id }: { id: ProjectId }) {
   const demo = useDemo();
   const pause = usePause();
   const role = useStaffRole();
+  const money = useSeesMoney();
   const [recommending, setRecommending] = useState(false);
   const p = firm.project(id);
-  if (!p) return null;
+  if (!p || !money) return null;
 
   const stages = firm.payments(id);
   const timeline = firm.timeline(id);
@@ -199,6 +203,7 @@ export function ProjectProgramme({ id }: { id: ProjectId }) {
   };
 
   const changes = firm.revisions.filter((r) => r.projectId === id).sort((a, b) => b.raisedAt.localeCompare(a.raisedAt));
+  const onSite = firm.siteChanges(id);
 
   return (
     <div className="mt-6 grid gap-4">
@@ -288,8 +293,27 @@ export function ProjectProgramme({ id }: { id: ProjectId }) {
       >
         <span id="revision" className="sr-only" />
         {recommending && <RecommendForm p={p} by={viewer} onDone={() => setRecommending(false)} />}
+        {onSite.length > 0 && (
+          <ul className="mb-1 grid grid-cols-1 gap-1" aria-label="Client changes on site">
+            {onSite.map((c) => (
+              <li key={c.id}>
+                <Link href={c.href} className="glass-row flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 hover:bg-white/60">
+                  <span className="min-w-0 flex-[1_1_12rem]">
+                    <span className="block truncate text-15 text-ink">{c.what}</span>
+                    <span className="block text-13 text-ink-soft">
+                      Client change · {c.stageName} · {day(c.raisedAt)}
+                    </span>
+                  </span>
+                  <span className="figure text-15 text-ink">{c.amount === null ? "Not costed" : c.amount === 0 ? "No extra cost" : inr(c.amount)}</span>
+                  {c.holdDays > 0 && <span className="late-text text-15">{`${dayCount(c.holdDays)} on hold`}</span>}
+                  <StatusChip tone={c.tone}>{c.staffWords}</StatusChip>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
         {changes.length === 0 ? (
-          <Empty>No changes</Empty>
+          onSite.length === 0 && <Empty>No changes</Empty>
         ) : (
           <ul className="grid grid-cols-1 gap-1">
             {changes.map((r) => (

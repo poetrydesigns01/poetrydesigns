@@ -2,20 +2,15 @@
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
 import {
-  APPRAISAL_PERIOD,
   DUPLICATE_MONTHS,
   NPS_DESIGN,
   NPS_HANDOVER,
-  projectAdvisors,
-  projectPhones,
-  seedContacts,
   type ClientRequestType,
   type FeeQuote,
   type FeeRule,
   type LeadSource,
   type ProspectLevel,
 } from "./bd-data";
-import { TODAY } from "./demo-data";
 import {
   chargedHours,
   deriveClientRequests,
@@ -29,22 +24,24 @@ import {
 } from "./fees";
 import type { FirmCore, ProjectView } from "./firm";
 import {
-  courses,
-  performance,
+  isProcurementLead,
+  postHolderId,
   type CategoryId,
   type FirmEvent,
   type Person,
   type PersonId,
   type ProjectId,
 } from "./firm-data";
-import { addDays, datePart, daysBetween, formatShortDate, formatTime, inr } from "./format";
-import { DRAWING_HREF, DUE_SOON_DAYS, RECTIFY_DAYS } from "./drawing-schedule";
+import { addDays, datePart, dayCount, daysBetween, formatShortDate, formatTime, inr } from "./format";
+import { DUE_SOON_DAYS, RECTIFY_DAYS } from "./drawing-schedule";
 import type { DrawingWaitRow } from "./drawings";
 import { PRICING_HREF } from "./pricing";
 import type { Tone } from "./portal";
-import { PROJECT_HREF } from "./project-routes";
+import { CLIENT_CHANGES_HREF, PROJECT_HREF, STAGE_SECTION } from "./project-routes";
+import { CLOSE_OUT_TASKS } from "./close-out";
 import { SITE_HREF } from "./site-stages";
-import { TODAY_HREF } from "./staff-routes";
+import { instructionAnchor, moneyRowHref, SITE_PLACE_HREF, TODAY_HREF } from "./staff-routes";
+import { drawingStageHref } from "./role-screen";
 import {
   currentStageOf,
   groupRequestsByStage,
@@ -64,11 +61,15 @@ import {
   type DuplicateMatch,
   type ProspectView,
 } from "./prospects";
+import { today as clockToday } from "./clock";
+import { isClientOfHouse } from "./client-match";
+import { seedRecords } from "./seed";
+import type { SiteChangeView } from "./site-changes";
 
 // Business development and architect refinement on top of the firm: prospects and the
 // duplicate rule, client requests and architect fees, client feedback (NPS) and engagement,
 // appraisals, what is waiting on each person (with how long it has waited), the projects that
-// need attention, architects on a project, and project pictures. Pure: TODAY, never the clock.
+// need attention, architects on a project, and project pictures. Pure: clockToday(), never the clock.
 
 // ---- Where rows link (screens may move; change them here) ----
 
@@ -106,14 +107,16 @@ export const DESK_HREF = {
 export type WaitTier = "normal" | "waiting" | "urgent";
 
 const WAIT_DAYS = { waiting: 2, urgent: 5 };
+/** The plan's two close-out tasks: recorded by the Project Manager (close-out.ts), never a plan row. */
+const CLOSE_OUT_TEMPLATES: string[] = Object.values(CLOSE_OUT_TASKS);
 
-/** Whole days from `since` (a date or a stamp) to TODAY, never below 0. */
-export function waitedDaysOf(since: string, today: string = TODAY): number {
+/** Whole days from `since` (a date or a stamp) to clockToday(), never below 0. */
+export function waitedDaysOf(since: string, today: string = clockToday()): number {
   return Math.max(0, daysBetween(datePart(since), today));
 }
 
 /** The tier of a wait: urgent at 5+ days or once a due date has passed. */
-export function tierOf(waitedDays: number, due?: string | null, today: string = TODAY): WaitTier {
+export function tierOf(waitedDays: number, due?: string | null, today: string = clockToday()): WaitTier {
   if (due && datePart(due) < today) return "urgent";
   if (waitedDays >= WAIT_DAYS.urgent) return "urgent";
   if (waitedDays >= WAIT_DAYS.waiting) return "waiting";
@@ -137,7 +140,11 @@ type AttentionKind =
   | "invite"
   | "draft"
   | "nps"
-  | "exception";
+  | "exception"
+  /** A client change on site (site-changes.ts): to review, talk over, send the link for, confirm, revise, approve or pay. */
+  | "change"
+  /** An instruction, an order or a client change's hold for the site (instructions.ts). */
+  | "instruction";
 
 export type AttentionItem = {
   /** Stable; matches the TurnItem id where the same row exists there ("task:t3", "pay:iyer:5"). */
@@ -441,7 +448,7 @@ export type LeadInbox = {
 };
 
 /** When a lead came in, against the demo's day: "Today, 8:05 am", "Yesterday, 9:14 pm", "9 Nov, 7:05 pm". */
-export function arrivedWords(at: string, today: string = TODAY): string {
+export function arrivedWords(at: string, today: string = clockToday()): string {
   const days = daysBetween(datePart(at), today);
   const day = days === 0 ? "Today" : days === 1 ? "Yesterday" : formatShortDate(datePart(at));
   const time = formatTime(at);
@@ -520,8 +527,6 @@ export type DeskApi = {
   headWaiting: (person: PersonId) => { client: AttentionItem[]; engineer: DrawingWaitRow[]; team: DrawingWaitRow[] };
 };
 
-const CLIENT_IDS = new Set<PersonId>(["meera", "arjun"]);
-const CLIENT_PROJECTS: ProjectId[] = ["iyer", "iyer-cottage"];
 
 function median(values: number[]): number | null {
   if (values.length === 0) return null;
@@ -551,7 +556,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
   const live = core.projects.filter((p) => p.phase !== "draft");
   // One BD person per client: the point of contact the client sees (as set when the project is
   // opened) is the one measured on their feedback and sent their escalations.
-  const advisorOf = (id: ProjectId): PersonId => projectOf(id)?.team.poc ?? projectAdvisors[id] ?? "rohan";
+  const advisorOf = (id: ProjectId): PersonId => projectOf(id)?.team.poc ?? seedRecords().projectAdvisors[id] ?? postHolderId("businessHead") ?? "";
 
   // ---- Prospects ----
   const prospects = deriveProspects(events);
@@ -574,10 +579,10 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
           kind: "customer",
           ref: p.id,
           name: p.clients[0] ?? p.name,
-          phone: projectPhones[p.id] ?? "",
+          phone: seedRecords().projectPhones[p.id] ?? "",
           email: p.clientEmail,
           holder: advisorOf(p.id),
-          since: datePart(p.onboardedOn ?? p.signedOn ?? TODAY),
+          since: datePart(p.onboardedOn ?? p.signedOn ?? clockToday()),
         }),
       ),
     // An onboarding draft holds its client too, from the day it was started.
@@ -591,11 +596,11 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
           phone: d.step1?.phone ?? "",
           email: d.step1?.email ?? "",
           holder: d.by,
-          since: datePart(d.startedAt || TODAY),
+          since: datePart(d.startedAt || clockToday()),
         }),
       ),
   ];
-  const findDuplicate = (phone: string, email: string, at: string = TODAY, except?: string): DuplicateView | null => {
+  const findDuplicate = (phone: string, email: string, at: string = clockToday(), except?: string): DuplicateView | null => {
     const match = findDuplicateIn(holders, phone, email, at, except);
     return match ? { ...match, holderName: nameOf(match.holder), until: addMonths(match.since, DUPLICATE_MONTHS) } : null;
   };
@@ -682,15 +687,18 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
     const p = projectOf(id);
     const plan = core.plan(id);
     return p ? { head: p.team.head, client: p.clients[0] ?? "Client", stageAt: (date: string) => stageOnDate(plan, date) } : undefined;
-  });
+  }).map((r) =>
+    // An escalation sent to someone since deactivated is with the house's client contact now
+    // (the one who took their houses), so it is on an active person's Today and theirs to settle.
+    r.escalation?.open && !personOf(r.escalation.to)?.active ? { ...r, escalation: { ...r.escalation, to: advisorOf(r.projectId) } } : r,
+  );
   const openFirst = (list: ClientRequestView[]) =>
     [...list].sort((a, b) => Number(b.open) - Number(a.open) || b.raisedAt.localeCompare(a.raisedAt));
   // Only the client raises a request, on a project under way, inside a stage not finished.
+  // Her houses are decided by who she is, not her name (client-match.ts).
   const isClientOf = (projectId: ProjectId, person: PersonId): boolean => {
-    const me = personOf(person);
     const p = projectOf(projectId);
-    if (me?.role !== "client" || !p) return false;
-    return p.clients.includes(me.name) || (!!me.email && p.clientEmail.trim().toLowerCase() === me.email.trim().toLowerCase());
+    return !!p && isClientOfHouse(p, personOf(person));
   };
   const requestStageNow = (projectId: ProjectId): StageKey => currentStageOf(core.plan(projectId));
   const canRaiseRequest = (projectId: ProjectId, person: PersonId, stage?: StageKey): boolean => {
@@ -752,7 +760,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
     const projects = clientProjectsOf(person);
     const latest = latestOfClients(projects);
     const trend: NpsTrendPoint[] = [];
-    const [ty, tm] = TODAY.split("-").map(Number);
+    const [ty, tm] = clockToday().split("-").map(Number);
     for (let back = 5; back >= 0; back--) {
       const total = ty * 12 + (tm - 1) - back;
       const year = Math.floor(total / 12);
@@ -785,7 +793,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
   };
 
   // ---- Engagement: client messages and replies ----
-  const pairs: ReplyPair[] = [...seedContacts];
+  const pairs: ReplyPair[] = [...seedRecords().contacts];
   for (const p of live) {
     const chat = core.chat(p.id);
     chat.forEach((post, i) => {
@@ -834,13 +842,13 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
       return {
         personId,
         state: "assigned",
-        since: added?.at ?? datePart(p?.onboardedOn ?? p?.signedOn ?? TODAY),
-        by: added?.by ?? p?.team.head ?? "vikram",
+        since: added?.at ?? datePart(p?.onboardedOn ?? p?.signedOn ?? clockToday()),
+        by: added?.by ?? (p?.team.head || postHolderId("headArchitect") || ""),
       };
     });
     for (const inv of openInvites)
       if (inv.projectId === projectId) members.push({ personId: inv.personId, state: "invited", since: inv.at, by: inv.by, note: inv.note });
-    return { projectId, head: p?.team.head ?? "vikram", members };
+    return { projectId, head: p?.team.head || postHolderId("headArchitect") || "", members };
   };
   const strengthsCache = new Map<PersonId, ArchitectStrengths>();
   const architectStrengths = (person: PersonId): ArchitectStrengths => {
@@ -851,7 +859,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
     for (const p of worked) categories[p.category] = (categories[p.category] ?? 0) + 1;
     const items = worked.flatMap((p) => core.designStages(p.id).flatMap((s) => s.items)).filter((d) => d.preparedBy === person);
     const approved = items.filter((d) => d.status === "approved");
-    const blocks = courses[person] ?? [];
+    const blocks = seedRecords().courses[person] ?? [];
     // Accepted first time: the last 30 days' task blocks with no revision, else design items approved on version 1.
     const firstTime =
       blocks.length > 0
@@ -864,7 +872,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
       ...blocks.map((b) => daysBetween(b.assigned, b.accepted)),
       ...accepted.map((t) => daysBetween(t.assignedOn, datePart(t.acceptedAt ?? t.assignedOn))),
     ];
-    const row = performance.find((r) => r.person === person);
+    const row = seedRecords().performance.find((r) => r.person === person);
     const onTime = blocks.length > 0 ? Math.round((blocks.filter((b) => b.lateDays === 0).length / blocks.length) * 100) : null;
     const result: ArchitectStrengths = {
       personId: person,
@@ -946,14 +954,14 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
   }
   for (const s of core.paymentStages) {
     if (!s.clientPaidAt || !s.receivedAt) continue;
-    const by = [...events].reverse().find((e) => e.kind === "receipt.recorded" && e.receipt.projectId === s.projectId && e.receipt.n === s.n)?.by ?? "divya";
+    const by = [...events].reverse().find((e) => e.kind === "receipt.recorded" && e.receipt.projectId === s.projectId && e.receipt.n === s.n)?.by ?? postHolderId("accountant") ?? "";
     addRecord({ id: `receipt:${s.projectId}:${s.n}`, personId: by, kind: "receipt", what: `Confirm ${s.instalmentLabel}`, projectId: s.projectId, since: s.clientPaidAt, doneAt: s.receivedAt });
   }
   for (const r of core.requests) {
     const seen = events.find((e) => e.kind === "request.seen" && e.no === r.no);
     const seenAt = seen?.at ?? r.seenAt;
     if (!seenAt || r.queued) continue;
-    addRecord({ id: `mr:${r.no}`, personId: seen?.by ?? r.procurement[0] ?? "prakash", kind: "material", what: `See ${r.no}`, projectId: r.projectId, since: r.sentAt, doneAt: seenAt });
+    addRecord({ id: `mr:${r.no}`, personId: seen?.by ?? r.procurement[0] ?? postHolderId("procurementLead") ?? "", kind: "material", what: `See ${r.no}`, projectId: r.projectId, since: r.sentAt, doneAt: seenAt });
   }
   for (const e of events) {
     if (e.kind !== "task.accepted" && e.kind !== "task.sent-back") continue;
@@ -975,7 +983,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
   const item = (base: Omit<AttentionItem, "waitedDays" | "overdueDays" | "tier" | "projectName" | "projectCode"> & { overdue?: boolean }): AttentionItem => {
     const p = base.projectId ? projectOf(base.projectId) : undefined;
     const waitedDays = waitedDaysOf(base.since);
-    const overdueDays = base.due ? Math.max(0, daysBetween(datePart(base.due), TODAY)) : 0;
+    const overdueDays = base.due ? Math.max(0, daysBetween(datePart(base.due), clockToday())) : 0;
     const { overdue, ...rest } = base;
     return {
       ...rest,
@@ -997,10 +1005,19 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
     const push = (x: AttentionItem) => {
       if (!has(x.id)) out.push(x);
     };
+    // After stage 10, for whoever records the close-out: the final inspection, then the
+    // handover once the office has nothing left to wait for. No money word in either row.
+    const closeOutRows = (p: ProjectView) => {
+      const closing = core.closeOut(p.id);
+      if (closing?.state === "to-inspect")
+        push(item({ id: `close-out:${p.id}:inspection`, kind: "site", what: "Record the final inspection", detail: "All ten stages complete", projectId: p.id, since: closing.builtOn ?? clockToday(), href: closing.href, action: "Record", approval: false }));
+      if (closing?.state === "to-hand-over" && closing.inspection && closing.officeClear)
+        push(item({ id: `close-out:${p.id}:handover`, kind: "site", what: `Hand over ${p.name}`, detail: `Final inspection done ${formatShortDate(closing.inspection.on)}`, projectId: p.id, since: closing.inspection.at ?? closing.inspection.on, href: closing.href, action: "Hand over", approval: false }));
+    };
 
     // ---- The client ----
-    if (me.role === "client" || CLIENT_IDS.has(person)) {
-      for (const id of CLIENT_PROJECTS) {
+    if (me.role === "client") {
+      for (const id of live.filter((p) => isClientOf(p.id, person)).map((p) => p.id)) {
         for (const r of clientRequests) {
           if (r.projectId !== id || r.escalation?.open) continue;
           if (r.status === "fee-with-client" && r.fee)
@@ -1018,6 +1035,13 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
             push(item({ id: `rev:${r.id}`, kind: "approval", what: r.item, projectId: id, since: r.raisedAt, due: r.heldUntil, href: DESK_HREF.clientChanges, action: "Decide", approval: true }));
         const ask = npsAsk(id);
         if (ask) push(item({ id: `nps:${id}:${ask.milestone}`, kind: "nps", what: "Rate us", detail: ask.point, projectId: id, since: ask.since, href: DESK_HREF.client, action: "Rate", approval: false }));
+        // Her changes on site: the cost to approve, then the payment once the link is sent.
+        for (const c of core.siteChanges(id)) {
+          if (c.state === "with-client" && c.costedAt)
+            push(item({ id: `change:${c.id}:approve`, kind: "change", what: "Approve the change", detail: c.what, projectId: id, since: c.costedAt, href: CLIENT_CHANGES_HREF.change(c.id), action: "Review", figure: c.total ? inr(c.total) : undefined, approval: true }));
+          else if (c.state === "to-pay" && c.link)
+            push(item({ id: `change:${c.id}:pay`, kind: "change", what: "Pay for the change", detail: c.what, projectId: id, since: c.link.at, href: CLIENT_CHANGES_HREF.change(c.id), action: "Pay", figure: c.total ? inr(c.total) : undefined, approval: true }));
+        }
         // Revised pricing to approve, then its new payment schedule.
         const priced = core.revisedPricingFor(id);
         if (priced?.state === "sent" && priced.sentAt)
@@ -1032,7 +1056,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
     for (const t of core.tasks) {
       if (t.kind !== "work") continue;
       const open = t.status === "planned" || t.status === "in-progress" || t.status === "revision";
-      if (t.person === person && open && t.dueAt && daysBetween(TODAY, datePart(t.dueAt)) <= 2)
+      if (t.person === person && open && t.dueAt && daysBetween(clockToday(), datePart(t.dueAt)) <= 2)
         push(item({ id: `task:${t.id}`, kind: "task", what: t.title, detail: t.status === "revision" ? "Sent back" : undefined, projectId: t.projectId, since: t.assignedOn, due: datePart(t.dueAt), href: DESK_HREF.tasks(me.role), action: t.status === "planned" ? "Start" : "Log time", approval: false }));
       if (t.assignedBy === person && t.status === "submitted")
         push(item({ id: `task:${t.id}`, kind: "review", what: `Review ${firstOf(t.person)}'s ${t.short ?? t.title.toLowerCase()}`, projectId: t.projectId, since: t.submittedAt ?? t.assignedOn, href: DESK_HREF.tasks(me.role), action: "Review", approval: true }));
@@ -1055,43 +1079,107 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
         if (p.team.head !== person) continue;
         for (const m of p.milestones)
           if (m.state === "done")
-            push(item({ id: `pay:${p.id}:${m.n}`, kind: "payment", what: `Raise letter, instalment ${m.n}`, projectId: p.id, since: m.doneOn ?? m.dueOn, href: PROJECT_HREF.stages(p.id), action: "Raise", figure: inr(m.total), approval: true }));
+            push(item({ id: `pay:${p.id}:${m.n}`, kind: "payment", what: `Raise letter, ${m.n === 0 ? "sign-up" : `instalment ${m.n}`}`, projectId: p.id, since: m.doneOn ?? m.dueOn, href: PROJECT_HREF.stages(p.id), action: "Raise", figure: inr(m.total), approval: true }));
       }
       for (const p of live) {
         if (p.team.head !== person && !p.team.architects.includes(person)) continue;
         for (const s of core.designStages(p.id))
           for (const d of s.items)
             if (d.status === "modify" && d.preparedBy === person)
-              push(item({ id: `design:${p.id}:${d.id}`, kind: "design", what: `Revise ${d.title.toLowerCase()}`, detail: d.comment, projectId: p.id, since: d.decidedAt ?? TODAY, href: DESK_HREF.architectDesigns, action: "Upload", approval: false }));
+              push(item({ id: `design:${p.id}:${d.id}`, kind: "design", what: `Revise ${d.title.toLowerCase()}`, detail: d.comment, projectId: p.id, since: d.decidedAt ?? clockToday(), href: DESK_HREF.architectDesigns, action: "Upload", approval: false }));
       }
-      // Their drawings: corrections the Head Architect asked for, then drawings late or due within
-      // a week by their timeline (the clock started: the stage before is uploaded).
+      // Their drawings (12 Dec): flags the Project Manager sent back to them (to correct, add the
+      // detail, upload, or reply), then drawings late or due within a week by their timeline (the
+      // clock started: the stage before is uploaded), each opening its stage screen at the drawing.
+      // The Head Architect no longer answers flags: they are on his watch strip only.
+      for (const f of core.drawingFlags) {
+        if (f.state !== "with-architect" || f.architect !== person) continue;
+        const d = core.drawing(f.drawingId);
+        if (!d || projectOf(d.projectId)?.phase === "handed-over") continue;
+        const asked = f.answer?.at ?? f.at;
+        const what = f.kind === "missing" ? `Add the detail on ${d.sheet}` : f.kind === "late" ? `Upload ${d.sheet}` : `Correct ${d.sheet}`;
+        push(item({ id: `drawing-flag:${f.id}`, kind: "drawing", what, detail: [f.note, `from ${firstOf(f.by)}`, d.chasedWords].filter(Boolean).join(" · "), projectId: d.projectId, since: asked, due: addDays(datePart(asked), RECTIFY_DAYS), href: drawingStageHref(d), action: "Answer", approval: true }));
+      }
       for (const d of core.drawingTasksFor(person)) {
-        const flag = d.openFlag;
-        if (d.correcting && flag) {
-          const asked = flag.answer?.at ?? flag.at;
-          push(item({ id: `drawing-fix:${flag.id}`, kind: "drawing", what: `Correct ${d.sheet}`, detail: flag.answer?.note ?? flag.note, projectId: d.projectId, since: asked, due: addDays(datePart(asked), RECTIFY_DAYS), href: DRAWING_HREF.drawing(d.projectId, d.id), action: "Upload", approval: false }));
-        } else if ((d.overdue || d.dueSoon) && d.dueOn) {
-          // The timeline in the row: "Day 5 of 6 · due tomorrow", "5 days late".
+        if (d.openFlag?.state === "with-architect" && d.openFlag.architect === person) continue;
+        if ((d.overdue || d.dueSoon) && d.dueOn) {
+          // The timeline in the row: "Day 5 of 6 · due tomorrow", "5 days late"; and the site's chase.
           const when = d.clock === "running" ? `${d.clockWords} · ${d.dueWords.charAt(0).toLowerCase()}${d.dueWords.slice(1)}` : d.dueWords;
-          push(item({ id: `drawing:${d.id}`, kind: "drawing", what: `Upload ${d.sheet}`, detail: `${d.title} · ${when}`, projectId: d.projectId, since: (d.overdue ? d.dueOn : d.startedOn) ?? addDays(d.dueOn, -DUE_SOON_DAYS), due: d.dueOn, href: DRAWING_HREF.drawing(d.projectId, d.id), action: "Upload", approval: false }));
+          push(item({ id: `drawing:${d.id}`, kind: "drawing", what: `Upload ${d.sheet}`, detail: [d.title, when, d.chasedWords].filter(Boolean).join(" · "), projectId: d.projectId, since: (d.overdue ? d.dueOn : d.startedOn) ?? addDays(d.dueOn, -DUE_SOON_DAYS), due: d.dueOn, href: drawingStageHref(d), action: "Upload", approval: false }));
         }
       }
-      // A project with no site engineer: its Project Head receives the drawings in the app.
+      // Questions from the site on their drawings.
+      for (const d of core.drawings)
+        if (d.by === person && d.openQuery?.waitingOn === "architect" && projectOf(d.projectId)?.phase !== "handed-over")
+          push(item({ id: `drawing-query:${d.openQuery.id}`, kind: "drawing", what: `Answer ${d.openQuery.first} on ${d.sheet}`, detail: d.openQuery.text, projectId: d.projectId, since: d.openQuery.at, href: drawingStageHref(d), action: "Reply", approval: true }));
+      // A firm with no Project Manager: the house's Project Head accepts its drawings in the app.
       for (const d of core.drawings)
         if (d.state === "uploaded" && core.canReceiveDrawing(d.id, person) && projectOf(d.projectId)?.phase !== "handed-over")
-          push(item({ id: `drawing-receive:${d.id}:${d.rev}`, kind: "drawing", what: `Receive ${d.sheet} rev ${d.rev}`, detail: "No site engineer", projectId: d.projectId, since: d.uploadedAt ?? TODAY, href: DRAWING_HREF.drawing(d.projectId, d.id), action: "Receive", approval: false }));
-      // The Head Architect answers engineers' flags.
-      if (core.isHeadArchitect(person))
-        for (const f of core.drawingFlags)
-          if (f.state === "with-head")
-            push(item({ id: `drawing-flag:${f.id}`, kind: "drawing", what: `${f.kindWords} on ${f.sheet}`, detail: f.note, projectId: f.projectId, since: f.at, href: DRAWING_HREF.drawing(f.projectId, f.drawingId), action: "Answer", approval: true }));
+          push(item({ id: `drawing-receive:${d.id}:${d.rev}`, kind: "drawing", what: `Accept ${d.sheet} rev ${d.rev}`, detail: "No Project Manager", projectId: d.projectId, since: d.uploadedAt ?? clockToday(), href: drawingStageHref(d), action: "Accept", approval: false }));
+      // Client changes on their houses (the Project Head owns them): to review, then the revised drawing.
+      for (const c of core.siteChanges()) {
+        if (c.owner !== person) continue;
+        if (c.state === "with-architect")
+          push(item({ id: `change:${c.id}:review`, kind: "change", what: `Review ${c.raisedByFirst}'s change`, detail: `${c.what} · Stage ${c.n}`, projectId: c.projectId, since: c.raisedAt, href: c.href, action: "Review", approval: true }));
+        else if (c.state === "to-revise")
+          push(item({ id: `change:${c.id}:revise`, kind: "change", what: "Upload the revised drawing", detail: `${c.what} · Stage ${c.n}`, projectId: c.projectId, since: c.clearedAt ?? c.raisedAt, href: c.href, action: "Upload", approval: false }));
+        // The site's latest question with no architect's message after it (BD or the office
+        // writing in between does not answer it). A change done or closed lets an old one go.
+        const ask = siteQuestionOf(c);
+        if (ask && changeMessageLive(c, ask.at))
+          push(item({ id: `change-msg:${c.id}:${ask.id}`, kind: "change", what: `Answer ${ask.first} on the change`, detail: `${ask.text} · ${c.what}`, projectId: c.projectId, since: ask.at, href: c.href, action: "Reply", approval: false }));
+      }
     }
 
     if (me.role === "site") {
-      // Revisions uploaded for their projects, to receive in the app before the work they open.
-      for (const d of core.siteDrawingsFor(person).toReceive)
-        push(item({ id: `drawing-receive:${d.id}:${d.rev}`, kind: "drawing", what: `Receive ${d.sheet} rev ${d.rev}`, detail: d.title, projectId: d.projectId, since: d.uploadedAt ?? TODAY, href: DRAWING_HREF.siteProject(d.projectId), action: "Receive", approval: false }));
+      // The Project Manager accepts the revisions uploaded for his houses (or checks an architect's
+      // reply to his flag) before the work they open; each row opens the stage at the drawing.
+      for (const d of core.drawings) {
+        if (!core.canReceiveDrawing(d.id, person)) continue;
+        // His flag answered by a reply (no new revision): the row says so, whether or not he had
+        // accepted the revision before flagging it.
+        const replied = d.openFlag?.state === "with-pm" && d.openFlag.rectifiedRev === undefined;
+        push(
+          item({
+            id: `drawing-receive:${d.id}:${d.rev}`,
+            kind: "drawing",
+            what: replied ? `Check ${firstOf(d.openFlag?.reply?.by ?? d.by)}'s reply on ${d.sheet}` : `Accept ${d.sheet} rev ${d.rev}`,
+            detail: replied ? (d.openFlag?.reply?.note ?? d.title) : d.title,
+            projectId: d.projectId,
+            since: (replied ? d.openFlag?.reply?.at : d.uploadedAt) ?? clockToday(),
+            href: drawingStageHref(d),
+            action: "Accept",
+            approval: false,
+          }),
+        );
+      }
+      // An architect's question to the site on a drawing of their houses.
+      for (const d of core.drawings)
+        if (d.openQuery?.waitingOn === "site" && core.canCommentDrawing(d.id, person))
+          push(item({ id: `drawing-query:${d.openQuery.id}`, kind: "drawing", what: `Answer ${d.openQuery.first} on ${d.sheet}`, detail: d.openQuery.text, projectId: d.projectId, since: d.openQuery.at, href: drawingStageHref(d), action: "Reply", approval: false }));
+      // Instructions, orders and client-change holds sent to them (Tasks).
+      for (const x of core.tasksInbox(person).items) {
+        if (!x.to.includes(person) || !x.open) continue;
+        const href = `${SITE_PLACE_HREF.tasks}#${instructionAnchor(x.id)}`;
+        if (x.kind === "change" && x.state === "on-hold")
+          push(item({ id: x.id, kind: "instruction", what: `Stage ${x.n} on hold: client change`, detail: x.text, projectId: x.projectId, since: x.at, href, action: "Open", approval: false }));
+        else if (x.kind === "change" && x.state === "new")
+          push(item({ id: `instruction:${x.id}`, kind: "instruction", what: `Work resumes at stage ${x.n}`, detail: x.text, projectId: x.projectId, since: x.since, href, action: "Start", approval: false }));
+        else if (x.inForce)
+          push(item({ id: `instruction:${x.id}`, kind: "instruction", what: `${x.kindWords} at stage ${x.n}`, detail: `${x.text} · from ${x.fromFirst}`, projectId: x.projectId, since: x.at, href, action: "Open", approval: false }));
+        else if (x.state === "new")
+          push(item({ id: `instruction:${x.id}`, kind: "instruction", what: x.kind === "material" ? `Material change at stage ${x.n}` : `New instruction for stage ${x.n}`, detail: `${x.text} · from ${x.fromFirst}`, projectId: x.projectId, since: x.at, href, action: "Start", approval: false }));
+      }
+      // An architect's answer on a client change they wrote on: an architect's message after
+      // their own latest one, until they read it on the change page (or it is an old one on a
+      // change done or closed).
+      for (const c of core.siteChanges()) {
+        const answer = architectAnswerFor(c, person);
+        if (!answer || !changeMessageLive(c, answer.at)) continue;
+        const read = c.reads.find((r) => r.by === person)?.at ?? "";
+        if (read >= answer.at) continue;
+        push(item({ id: `change-msg:${c.id}:${answer.id}`, kind: "change", what: `${answer.first} answered on the change`, detail: `${answer.text} · ${c.what}`, projectId: c.projectId, since: answer.at, href: c.href, action: "Open", approval: false }));
+      }
       // The stage board and the weekly photos, for every site this person may act on: a site
       // engineer's own sites, and every site for the Project Manager (a row about a site he is not
       // on names its engineer). A stage just opened, a stage past its days, a stage at 100% still
@@ -1100,25 +1188,46 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
         const open = core.stageBoard(p.id)?.open ?? null;
         const who = p.team.engineers.includes(person) ? "" : p.team.engineers.map(firstOf).join(", ");
         const tag = (words: string) => (who ? `${who} · ${words}` : words);
-        const href = SITE_HREF.stage(p.id);
+        // Each row opens the stage's own screen (12 Dec); never a payment word on the site.
+        const href = open ? PROJECT_HREF.stage(p.id, open.n, STAGE_SECTION.work) : PROJECT_HREF.project(p.id);
         if (open && !open.begun && open.startedOn)
-          push(item({ id: `stage-open:${p.id}:${open.n}`, kind: "site", what: `Stage ${open.n} open`, detail: tag(open.openedBy === "payment" ? `Payment received · ${open.work}` : open.work), projectId: p.id, since: open.startedOn, href, action: "Open", approval: false }));
+          push(item({ id: `stage-open:${p.id}:${open.n}`, kind: "site", what: `Stage ${open.n} open`, detail: tag(open.work), projectId: p.id, since: open.startedOn, href, action: "Open", approval: false }));
         if (open?.late && open.dueOn)
           push(item({ id: `stage-late:${p.id}:${open.n}`, kind: "site", what: `Stage ${open.n}, ${open.clockWords}`, detail: tag(`${open.work} · due ${formatShortDate(open.dueOn)}`), projectId: p.id, since: open.dueOn, due: open.dueOn, href, action: "Open", approval: false, overdue: true }));
         if (open && open.percent >= 100)
-          push(item({ id: `stage:${p.id}:${open.n}`, kind: "site", what: `Mark stage ${open.n} complete`, detail: tag(open.work), projectId: p.id, since: open.dueOn && open.dueOn < TODAY ? open.dueOn : TODAY, href, action: "Complete", approval: false }));
+          push(item({ id: `stage:${p.id}:${open.n}`, kind: "site", what: `Mark stage ${open.n} complete`, detail: tag(open.work), projectId: p.id, since: open.dueOn && open.dueOn < clockToday() ? open.dueOn : clockToday(), href, action: "Complete", approval: false }));
         const weekly = core.weeklyProgress(p.id);
         if ((weekly.state === "due" || weekly.state === "late") && weekly.dueOn)
-          push(item({ id: `photos:${p.id}:${weekly.dueOn}`, kind: "site", what: "Post the week's photos", detail: tag(weekly.dueWords), projectId: p.id, since: weekly.dueOn, due: weekly.dueOn, href: SITE_HREF.progress(p.id), action: "Post", approval: false, overdue: weekly.state === "late" }));
+          push(item({ id: `photos:${p.id}:${weekly.dueOn}`, kind: "site", what: "Post the week's photos", detail: tag(weekly.dueWords), projectId: p.id, since: weekly.dueOn, due: weekly.dueOn, href: PROJECT_HREF.stage(p.id, open?.n ?? weekly.suggest?.stage ?? weekly.stages[0] ?? 1, STAGE_SECTION.photos), action: "Post", approval: false, overdue: weekly.state === "late" }));
+        // After stage 10, for the house's Project Manager: the final inspection to record, then
+        // the handover once the office has nothing left to wait for. No money word in either row.
+        if (core.projectManagerOf(p.id) === person) closeOutRows(p);
       }
     }
+    // A house with no Project Manager (the post left empty): the admin records both acts, so the
+    // same two rows are hers.
+    if (me.role === "admin")
+      for (const p of core.projects) if (p.phase === "building" && core.closeOut(p.id)?.manager === null) closeOutRows(p);
+
+    // The answer to a question they asked on a drawing: the asker is told until they open the
+    // drawing (drawing.seen) or write on it again. Both ways: the site's question answered by
+    // the architect, the architect's answered by the site. Counted under Drawings.
+    if (me.role === "architect" || me.role === "site" || me.role === "admin")
+      for (const a of core.drawingAnswersFor(person)) {
+        const d = core.drawing(a.drawingId);
+        if (!d || projectOf(d.projectId)?.phase === "handed-over") continue;
+        push(item({ id: `drawing-answer:${a.id}`, kind: "drawing", what: `${a.first} answered on ${d.sheet}`, detail: a.text, projectId: d.projectId, since: a.at, href: drawingStageHref(d), action: "Open", approval: false }));
+      }
 
     if (me.role === "architect" || me.role === "site") {
       for (const t of core.planTasksFor(person)) {
         if (!t.late || t.state === "done" || t.state === "locked" || t.track === "payment") continue;
+        // The final inspection and the handover are recorded by the Project Manager (his
+        // close-out rows above), not by the engineer the plan names for them.
+        if (CLOSE_OUT_TEMPLATES.includes(t.templateId)) continue;
         // On site a construction stage has its own clock and one row (above), not one a task.
         if (me.role === "site" && t.milestone !== null) continue;
-        push(item({ id: `plan:${t.id}`, kind: "site", what: t.name, detail: `${t.daysLate} d late`, projectId: t.projectId, since: t.plannedStart, due: t.plannedEnd, href: me.role === "site" ? DESK_HREF.siteStage(t.projectId) : DESK_HREF.project(t.projectId), approval: false }));
+        push(item({ id: `plan:${t.id}`, kind: "site", what: t.name, detail: `${t.daysLate} d late`, projectId: t.projectId, since: t.plannedStart, due: t.plannedEnd, href: DESK_HREF.project(t.projectId), approval: false }));
       }
     }
 
@@ -1129,6 +1238,38 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
       for (const r of clientRequests)
         if (r.waitingOn === "finance" && r.fee)
           push(item({ id: `fee:${r.id}`, kind: "fee", what: `Bill ${r.title.toLowerCase()}`, projectId: r.projectId, since: r.fee.approvedAt ?? r.raisedAt, href: DESK_HREF.financeMoney, action: "Bill", figure: inr(r.fee.total), approval: true }));
+      // Money that waits on the office (14 Dec): an instalment whose work is done and whose letter
+      // nobody has raised, and a letter out past its due date. Each row opens Money in at that
+      // instalment. The Project Head can raise the letter too (his own "Raise letter" row): once
+      // either of them has, the instalment is no longer one to raise and the row is gone for both.
+      for (const s of core.paymentStages) {
+        const p = projectOf(s.projectId);
+        if (!p || p.phase === "draft") continue;
+        if (s.canRaiseLetter) {
+          const m = p.milestones.find((x) => x.n === s.n);
+          // From the day the work was done; for money in with no letter (a booking token), the day it came in.
+          const lastIn = core.receipts.filter((r) => r.projectId === s.projectId && r.n === s.n).map((r) => r.on).sort().pop();
+          const from = m?.doneOn ?? lastIn ?? s.letterRequestedAt ?? s.expectedDueDate;
+          const since = from && datePart(from) < clockToday() ? from : clockToday();
+          push(item({ id: `raise:${s.projectId}:${s.n}`, kind: "payment", what: "Raise the letter", detail: s.instalmentLabel, projectId: s.projectId, since, href: moneyRowHref(s.projectId, s.n), action: "Raise", figure: inr(s.outstanding), approval: false }));
+        } else if (s.state === "due" && s.overdueDays > 0) {
+          push(item({ id: `overdue:${s.projectId}:${s.n}`, kind: "payment", what: "Overdue", detail: `${s.instalmentLabel} · ${dayCount(s.overdueDays)}`, projectId: s.projectId, since: s.dueDate ?? s.letterRaisedAt ?? clockToday(), due: s.dueDate ?? undefined, href: moneyRowHref(s.projectId, s.n), action: "Open", figure: inr(s.outstanding), approval: false, overdue: true }));
+        }
+      }
+    }
+
+    // Client changes approved with a cost: procurement (the house's and the lead) and accounts send
+    // the payment link; procurement confirms the money once she has paid (the hold clears then).
+    if (me.role === "finance") {
+      const accounts = me.access.includes("finance");
+      for (const c of core.siteChanges()) {
+        const house = projectOf(c.projectId);
+        const buyer = isProcurementLead(person) || !!house?.team.procurement.includes(person);
+        if (c.state === "to-send-link" && (buyer || accounts))
+          push(item({ id: `change:${c.id}:link`, kind: "change", what: "Send the payment link", detail: `${c.what} · ${c.raisedByFirst}`, projectId: c.projectId, since: c.decidedAt ?? c.raisedAt, href: c.href, action: "Link sent", figure: c.total ? inr(c.total) : undefined, approval: true }));
+        else if (c.state === "to-confirm" && buyer)
+          push(item({ id: `change:${c.id}:confirm`, kind: "change", what: "Confirm the change payment", detail: `${c.what} · ${c.raisedByFirst}${c.paid?.ref ? ` · ${c.paid.ref}` : ""}`, projectId: c.projectId, since: c.paid?.at ?? c.raisedAt, href: c.href, action: "Confirm", figure: c.total ? inr(c.total) : undefined, approval: true }));
+      }
     }
 
     // A new material request reaches the procurement lead as well as the site's own procurement
@@ -1153,6 +1294,10 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
       for (const r of clientRequests)
         if (r.escalation?.open && r.escalation.to === person)
           push(item({ id: `esc:${r.id}`, kind: "escalation", what: r.title, detail: r.escalation.reason, projectId: r.projectId, since: r.escalation.at, href: DESK_HREF.escalations, action: "Settle", approval: true }));
+      // A client change with the architect: her BD contact may talk it over (and talk her out of it).
+      for (const c of core.siteChanges())
+        if (c.state === "with-architect" && advisorOf(c.projectId) === person)
+          push(item({ id: `change:${c.id}:talk`, kind: "change", what: `Talk to ${c.raisedByFirst} about a change`, detail: `${c.what} · Stage ${c.n}`, projectId: c.projectId, since: c.raisedAt, href: c.href, action: "Call", approval: false }));
       for (const x of pairs)
         if (!x.repliedAt && advisorOf(x.projectId) === person)
           push(item({ id: `msg:${x.projectId}:${x.at}`, kind: "message", what: `Reply to ${x.from}`, projectId: x.projectId, since: x.at, href: DESK_HREF.project(x.projectId), action: "Reply", approval: false }));
@@ -1178,44 +1323,75 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
           push(item({ id: `rate:${v.draftId}`, kind: "approval", what: `Rework the rate, ${v.name}`, detail: v.decision.note ?? `${firstOf(v.decision.by)} declined ${sheet}`, since: v.decision.at, href: DESK_HREF.onboard(v.draftId), action: "Open", figure: `${inr(v.rate)}/sq ft`, approval: false }));
         else if (!head && v.owner === person && v.state === "needed") {
           const saved = events.findLast((e) => e.kind === "draft.saved" && e.draftId === v.draftId && e.step === 2)?.at;
-          const since = saved ?? core.drafts.find((d) => d.id === v.draftId)?.startedAt ?? TODAY;
-          push(item({ id: `rate:${v.draftId}`, kind: "approval", what: `Ask ${firstOf(core.businessHead)} to approve the rate`, detail: `${v.name} · ${sheet}`, since: since || TODAY, href: DESK_HREF.onboard(v.draftId), action: "Ask", figure: `${inr(v.rate)}/sq ft`, approval: false }));
+          const since = saved ?? core.drafts.find((d) => d.id === v.draftId)?.startedAt ?? clockToday();
+          push(item({ id: `rate:${v.draftId}`, kind: "approval", what: `Ask ${firstOf(core.businessHead)} to approve the rate`, detail: `${v.name} · ${sheet}`, since: since || clockToday(), href: DESK_HREF.onboard(v.draftId), action: "Ask", figure: `${inr(v.rate)}/sq ft`, approval: false }));
         }
       }
       if (head)
         for (const r of core.pricingForHead)
           push(item({ id: `pricing:${r.id}`, kind: "approval", what: "Approve revised pricing", detail: `From ${firstOf(r.submittedBy ?? r.preparedBy)} · Net cost ${inr(r.netCost.amount)} before GST`, projectId: r.projectId, since: r.submittedAt ?? r.savedAt, href: PRICING_HREF.staff(r.projectId), action: "Review", figure: inr(r.next.total), approval: true }));
       for (const r of core.revisedPricing) {
-        // Whoever prepared it (the last save); one prepared outside business development falls to the client's BD person.
-        const owner = personOf(r.preparedBy)?.role === "bd" ? r.preparedBy : advisorOf(r.projectId);
-        if (owner !== person) continue;
-        if (r.state === "returned" && r.returned)
-          push(item({ id: `pricing:${r.id}`, kind: "approval", what: r.returned.type === "question" ? "Answer on revised pricing" : "Revised pricing sent back", detail: r.returned.note, projectId: r.projectId, since: r.returned.at, href: PRICING_HREF.staff(r.projectId), action: "Open", figure: inr(r.next.total), approval: true }));
-        else if (r.state === "draft" && r.declined)
-          push(item({ id: `pricing:${r.id}`, kind: "approval", what: "Rework revised pricing", detail: r.declined.note, projectId: r.projectId, since: r.declined.at, href: PRICING_HREF.staff(r.projectId), action: "Open", figure: inr(r.next.total), approval: false }));
-        else if (r.state === "draft")
+        // Whoever prepared it (the last save); one prepared outside business development, or by
+        // someone since deactivated, falls to the client's BD person.
+        const preparer = personOf(r.preparedBy)?.role === "bd" && personOf(r.preparedBy)?.active ? r.preparedBy : null;
+        // The house's BD contact while active, else the Business Head: sent back by the client or
+        // declined by the Business Head, it always reaches this person too, so it is a counted
+        // row for someone even when the preparer does not hold the house (Today lists only the
+        // rows on houses a person holds).
+        const poc = advisorOf(r.projectId);
+        const contact = personOf(poc)?.role === "bd" && personOf(poc)?.active ? poc : core.businessHead;
+        const owner = preparer ?? contact;
+        const told = owner === person || contact === person;
+        const from = preparer && preparer !== person ? ` · prepared by ${firstOf(preparer)}` : "";
+        if (r.state === "returned" && r.returned) {
+          if (told)
+            push(item({ id: `pricing:${r.id}`, kind: "approval", what: r.returned.type === "question" ? "Answer on revised pricing" : "Revised pricing sent back", detail: `${r.returned.note}${from}`, projectId: r.projectId, since: r.returned.at, href: PRICING_HREF.staff(r.projectId), action: "Open", figure: inr(r.next.total), approval: true }));
+        } else if (r.state === "draft" && r.declined) {
+          if (told)
+            push(item({ id: `pricing:${r.id}`, kind: "approval", what: "Rework revised pricing", detail: `${r.declined.note}${from}`, projectId: r.projectId, since: r.declined.at, href: PRICING_HREF.staff(r.projectId), action: "Open", figure: inr(r.next.total), approval: false }));
+        } else if (r.state === "draft" && told)
           push(item({ id: `pricing:${r.id}`, kind: "approval", what: head ? "Send revised pricing" : "Send revised pricing for approval", detail: `Net cost ${inr(r.netCost.amount)} before GST`, projectId: r.projectId, since: r.savedAt, href: PRICING_HREF.staff(r.projectId), action: "Send", figure: inr(r.next.total), approval: false }));
       }
     }
 
+    // ---- Getting a new client started (onboard.ts) ----
+    // The Head Architect (the admin when nobody holds the post) confirms a team the portal
+    // suggested; a client's point of contact and the admin chase an invite nobody has used two
+    // days after it (or the last reminder); the Project Head (else the point of contact)
+    // confirms the first design meeting a client asked for.
+    const headArchitects = (core.postHolders.headArchitect ?? []).filter((id) => personOf(id)?.active);
+    const confirmsTeams = headArchitects.includes(person) || (headArchitects.length === 0 && me.role === "admin");
+    if (confirmsTeams)
+      for (const t of core.teamsToConfirm)
+        push(item({ id: t.rowId, kind: "approval", what: `Confirm the team for ${t.projectName}`, detail: "Team suggested", projectId: t.projectId, since: t.openedAt, href: PROJECT_HREF.teamSuggested(t.projectId), action: "Confirm", approval: true }));
+    for (const n of core.signInNudges)
+      if (n.poc === person || me.role === "admin")
+        push(item({ id: n.rowId, kind: "invite", what: `${n.first} hasn't signed in`, detail: n.invitedWords, projectId: n.projectId, since: n.lastAt, href: PROJECT_HREF.project(n.projectId), action: "Remind", approval: false }));
+    for (const m of core.meetingsToConfirm)
+      if (m.decider === person)
+        push(item({ id: m.rowId, kind: "approval", what: m.lapsed ? `Pick a new time for ${m.clientFirst}'s design meeting` : `Confirm ${m.clientFirst}'s design meeting`, detail: m.lapsed ? `${m.slotWords} · Time passed` : m.slotWords, projectId: m.projectId, since: m.requestedAt, due: m.day, href: PROJECT_HREF.designMeeting(m.projectId), action: m.lapsed ? "Pick another time" : "Confirm", approval: true }));
+
     // ---- Everything else on the person's register, dated from what created it ----
     for (const t of core.turns(person, "all")) {
       if (has(t.id)) continue;
-      let since = addDays(TODAY, -t.days);
+      let since = addDays(clockToday(), -t.days);
       let kind: AttentionKind = "approval";
       let approval = false;
       let detail = t.status?.[0];
       // A raised letter the client says she has paid is already on the list as "Confirm".
       const letter = /^pay:([^:]+):(\d+)$/.exec(t.id);
       if (letter && has(`confirm:${letter[1]}:${letter[2]}`)) continue;
+      // An overdue letter is on the accountant's list once, as "Overdue" with its days.
+      if (letter && has(`overdue:${letter[1]}:${letter[2]}`)) continue;
       if (t.id.startsWith("mr:")) {
         const r = core.requests.find((x) => `mr:${x.no}` === t.id);
         // With no PO yet it has waited since it reached procurement; after one, at its step.
-        if (r) since = r.pos.length === 0 && r.sentAt ? r.sentAt : addDays(TODAY, -r.days);
+        if (r) since = r.pos.length === 0 && r.sentAt ? r.sentAt : addDays(clockToday(), -r.days);
         kind = "material";
         approval = r?.status === "New";
         // The tag procurement reads: the stage and the engineer (the project's code is on the row).
-        if (r) detail = `${detail ?? requestStatusWords(r.status)} · ${stageName(r.n)} · ${firstOf(r.by)}`;
+        // The site reads its own status words (Requested, Accepted, Dispatched, Received).
+        if (r) detail = me.role === "site" ? `${r.siteStatusWords} · ${stageName(r.n)}` : `${detail ?? requestStatusWords(r.status)} · ${stageName(r.n)} · ${firstOf(r.by)}`;
       } else if (t.id.startsWith("draft:")) {
         const d = core.drafts.find((x) => `draft:${x.id}` === t.id);
         // A rate to ask about or rework on this draft is already on the list.
@@ -1244,6 +1420,8 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
       }
       push(item({ id: t.id, kind, what: t.title, detail, projectId: t.projectId, since, href: t.action?.href ?? t.href, action: t.action?.label, figure: t.figure, approval, overdue: t.overdue }));
     }
+    // After the handover the site has nothing left to do on a house: none of its rows reach a site person.
+    if (me.role === "site") return out.filter((x) => !x.projectId || projectOf(x.projectId)?.phase !== "handed-over");
     return out;
   }
 
@@ -1258,7 +1436,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
   const projectsOfPerson = (person: PersonId): ProjectView[] => {
     const me = personOf(person);
     if (!me) return [];
-    if (me.role === "client" || CLIENT_IDS.has(person)) return live.filter((p) => CLIENT_PROJECTS.includes(p.id));
+    if (me.role === "client") return live.filter((p) => isClientOf(p.id, person));
     // The projects the person holds (hierarchy.ts): every opened one for the head of a line,
     // accounts and the admin; for anyone else the ones given to them.
     return core.assignedProjects(me.role, person);
@@ -1297,7 +1475,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
         if (latest && latest.band === "detractor") reasons.push({ kind: "nps", words: `Scored ${latest.score}`, tone: "late" });
         const escalated = clientRequests.filter((r) => r.projectId === p.id && r.escalation?.open);
         if (escalated.length > 0) {
-          worst = Math.max(worst, ...escalated.map((r) => waitedDaysOf(r.escalation?.at ?? TODAY)));
+          worst = Math.max(worst, ...escalated.map((r) => waitedDaysOf(r.escalation?.at ?? clockToday())));
           reasons.push({ kind: "escalation", words: "Escalated", tone: "late" });
         }
         const urgent = mine.filter((x) => x.projectId === p.id && x.tier === "urgent");
@@ -1314,7 +1492,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
   };
 
   // ---- Appraisals ----
-  const appraisal = (person: PersonId, period: { from: string; to: string; label?: string } = APPRAISAL_PERIOD): Appraisal => {
+  const appraisal = (person: PersonId, period: { from: string; to: string; label?: string } = seedRecords().appraisalPeriod): Appraisal => {
     const me = personOf(person);
     const inPeriod = (at: string) => datePart(at) >= period.from && datePart(at) <= period.to;
     const handled = approvalRecords(person).filter((r) => inPeriod(r.doneAt));
@@ -1363,7 +1541,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
         result.engagement = engagement(person);
       }
     }
-    const row = performance.find((r) => r.person === person);
+    const row = seedRecords().performance.find((r) => r.person === person);
     if (row) result.tasks = { count: row.tasks, onTimePercent: row.onTimePercent, avgDays: row.avgDays };
     return result;
   };
@@ -1423,4 +1601,29 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
       };
     },
   };
+}
+// ---- Messages on a client change (Today's change-msg rows) ----
+
+type ChangeMessages = Pick<SiteChangeView, "messages" | "open">;
+
+/** How long a message row stays once its change is done or closed, in days. */
+const CHANGE_MESSAGE_AFTER_DAYS = 3;
+
+/** Whether a message row still belongs on Today: the change is open, or it was written in the last few days. */
+function changeMessageLive(c: ChangeMessages, at: string): boolean {
+  return c.open || daysBetween(datePart(at), clockToday()) <= CHANGE_MESSAGE_AFTER_DAYS;
+}
+
+/** The site's latest message on a change with no architect's message after it, or null. */
+function siteQuestionOf(c: ChangeMessages): SiteChangeView["messages"][number] | null {
+  const i = c.messages.findLastIndex((m) => m.side === "site");
+  if (i < 0) return null;
+  return c.messages.slice(i + 1).some((m) => m.side === "architect") ? null : c.messages[i];
+}
+
+/** The latest architect's message after `person`'s own latest one, when they have written at all; else null. */
+function architectAnswerFor(c: ChangeMessages, person: PersonId): SiteChangeView["messages"][number] | null {
+  const mine = c.messages.findLastIndex((m) => m.by === person);
+  if (mine < 0) return null;
+  return c.messages.slice(mine + 1).findLast((m) => m.side === "architect") ?? null;
 }

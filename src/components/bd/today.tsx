@@ -13,12 +13,13 @@ import { StatusChip } from "@/components/register/status-chip";
 import { EmptyCard } from "@/components/shared/empty-card";
 import { AttentionList } from "@/components/shared/attention-list";
 import { taskActionFor } from "@/components/shared/task-action";
+import { onboardRowAction } from "@/components/project/onboard-rows";
 import { NpsScore } from "@/components/shared/nps-score";
 import { ProjectPicture, ProjectTile } from "@/components/shared/project-tile";
-import { TODAY } from "@/lib/demo-data";
 import { DESK_HREF, replyWords, type AttentionItem, type NpsBand } from "@/lib/desk";
 import { useDemo, useFirm } from "@/lib/demo-store";
-import { addDays } from "@/lib/format";
+import { addDays, formatDate } from "@/lib/format";
+import type { Firm, ProjectView } from "@/lib/firm";
 import type { Tone } from "@/lib/portal";
 import type { ProjectCard } from "@/lib/projects-home";
 import { projectTitle } from "@/lib/project-label";
@@ -28,9 +29,11 @@ import { postFirst } from "@/lib/posts";
 import { todayBoard } from "@/lib/today-count";
 import { LIST_WORDS } from "@/lib/words";
 import { firstNames, signInWords } from "./bd-words";
-import { useMe } from "./prospect-bits";
+import { useActor, useMe } from "./prospect-bits";
+import { clientPeopleOf } from "./client-invites";
 import { BdTaskRow, bdTasksOf } from "./plan-panel";
 import { AskFold, askRows, HeadApprovals, headApprovalRows } from "./approvals";
+import { today } from "@/lib/clock";
 
 // BD Today, the second page: what a card on Projects opens. For one project it is that
 // project's page: its picture, stage and progress, what waits on the person there, the business
@@ -43,13 +46,21 @@ import { AskFold, askRows, HeadApprovals, headApprovalRows } from "./approvals";
 
 const BAND_TONE: Record<NpsBand, Tone> = { promoter: "done", passive: "waiting", detractor: "late" };
 
-/** "Resend" on a client's invitation not taken up: one press, then the pause. */
+/**
+ * "Resend" on a client's invitation not taken up: one press, then the pause. Each of the
+ * project's clients who has an invite link and has not signed in gets it again (the same link);
+ * a sample client invited before the record began is resent for the project.
+ */
 function ResendInvite({ item }: { item: AttentionItem }) {
   const demo = useDemo();
-  const meId = useMe();
+  const firm = useFirm();
+  const actor = useActor();
   const pause = usePause();
   const projectId = item.projectId;
   if (!projectId) return null;
+  const waitingFor = clientPeopleOf(firm, projectId)
+    .map((person) => firm.inviteOf(person.id))
+    .filter((invite) => !!invite && !invite.signedInAt);
   return (
     <button
       type="button"
@@ -57,11 +68,15 @@ function ResendInvite({ item }: { item: AttentionItem }) {
       aria-disabled={pause.pending !== null ? true : undefined}
       onClick={(event) => {
         if (pause.pending !== null) return;
-        const { record } = demo;
+        const { record, resendInvite } = demo;
         pause.start({
+          verb: "Sending",
           what: `Invite for ${item.projectCode ?? item.projectName ?? "the client"}, sent again`,
           origin: event.currentTarget,
-          commit: () => record({ kind: "invite.resent", projectId, by: meId }),
+          commit: () => {
+            if (waitingFor.length === 0) record({ kind: "invite.resent", projectId, by: actor });
+            for (const invite of waitingFor) if (invite) resendInvite(invite.personId, actor);
+          },
         });
       }}
     >
@@ -136,6 +151,19 @@ function ProjectBand({ card }: { card: ProjectCard }) {
   );
 }
 
+/**
+ * "Signed in 4 Dec.": the project's own sign-in day first (each house keeps its own), else the
+ * first of its clients to sign in, else "Not signed in yet."
+ */
+function clientSignInWords(firm: Firm, p: ProjectView): string {
+  if (p.clientSignedInOn) return signInWords(p);
+  const days = clientPeopleOf(firm, p.id)
+    .map((person) => firm.signedInOn(person.id, p.id))
+    .filter((d): d is string => !!d)
+    .sort();
+  return days[0] ? `Signed in ${formatDate(days[0])}.` : signInWords(p);
+}
+
 /** How one project's client feels: the latest score, when it was given, and what has gone unanswered. */
 function ClientPanel({ card, unanswered }: { card: ProjectCard; unanswered: number }) {
   const firm = useFirm();
@@ -170,7 +198,7 @@ function ClientPanel({ card, unanswered }: { card: ProjectCard; unanswered: numb
           <dd className={`figure text-17 ${unanswered > 0 ? "late-text" : ""}`}>{unanswered}</dd>
         </div>
       </dl>
-      <p className="text-13 text-lime/75">{signInWords(p)}</p>
+      <p className="text-13 text-lime/75">{clientSignInWords(firm, p)}</p>
     </section>
   );
 }
@@ -199,7 +227,7 @@ export function BdToday() {
 
   // Plan tasks the business team supports (sign-up, design brief, approvals), open and started
   // or starting within two weeks: on the clients the person holds, or on the one project open.
-  const soon = addDays(TODAY, 14);
+  const soon = addDays(today(), 14);
   const bdTasks = firm.projects
     .filter((p) => p.phase !== "draft" && (card ? p.id === card.projectId : firm.advisorOf(p.id) === meId))
     .flatMap((p) => bdTasksOf(firm, p.id).map((task) => ({ ...task, project: projectTitle(p, "bd") })))
@@ -221,7 +249,9 @@ export function BdToday() {
             label={LIST_WORDS.staff}
             showProject={!card}
             projectWords="code"
-            action={(item) => (item.id.startsWith("invite:") ? <ResendInvite item={item} /> : taskActionFor(firm, item.id, meId))}
+            action={(item) =>
+              onboardRowAction(firm, item, meId) ?? (item.id.startsWith("invite:") ? <ResendInvite item={item} /> : taskActionFor(firm, item.id, meId))
+            }
           />
         ) : null,
     },

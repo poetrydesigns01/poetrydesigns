@@ -1,11 +1,16 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { ProfitTable } from "@/components/admin/profit-table";
-import { ProjectsHome } from "@/components/projects-home/projects-home";
+import { Suspense } from "react";
+import { AdminProjects } from "@/components/admin/admin-projects";
 
 // The first page after signing in: every project as a picture to pick, then the profit view
-// (margin so far and cash, before GST) under its own heading, once a project has opened.
+// (margin so far and cash, before GST) under its own heading, once a project has opened. While
+// nothing runs yet, the "Get Poetry ready" checklist; `?add=running` adds a running project.
 export default function AdminProjectsPage() {
-  return <ProjectsHome role="admin" below={<ProfitTable />} />;
+  return (
+    <Suspense>
+      <AdminProjects />
+    </Suspense>
+  );
 }

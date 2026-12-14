@@ -25,8 +25,8 @@ import { RequestLadder } from "@/components/instruments/request-ladder";
 import { SamplePhoto } from "@/components/instruments/sample-photo";
 import { courseWords, TaskCourse } from "@/components/instruments/task-course";
 import { TeakCut, teakWords } from "@/components/instruments/teak-cut";
-import { stampNow } from "@/lib/clock";
-import { client, TODAY, withGst } from "@/lib/demo-data";
+import { stampNow, today as clockToday } from "@/lib/clock";
+import { client, withGst } from "@/lib/demo-data";
 import {
   DEMO_STORAGE_KEY,
   resetDemo,
@@ -60,6 +60,8 @@ const ALL_KEYS: LegendKey[] = ["built", "paid", "approved", "to-come", "peg", "s
 const GROUPS: StoreyGroup[] = ["ground", "first", "second"];
 const MARKERS: NonNullable<HouseScene["markers"]>[] = ["all", "needs-you", "agreed", "none"];
 const HOLD_TARGETS = ["pay:3", "change:terrace-jacuzzi", "change:living-glazing"];
+/** The house the gallery's client writers act on: the sample's Iyer Residence, whose projection it shows. */
+const GALLERY_HOUSE: ProjectId = "iyer";
 const FIGURES = [8710000, 8950000, 9034000, 10277800, 999999];
 const DAYS = [0, 12, 16];
 
@@ -112,7 +114,7 @@ export function HouseGallery() {
   const terrace = projection.designs.find(({ design }) => design.id === "terrace-plan");
   const payment = inr(projection.milestones.find((milestone) => milestone.id === 3)?.agreedTotal ?? 0);
   const triedNote = `with ${listWords(projection.tried.map((change) => change.short))}, not approved`;
-  const signed = `Approved by ${client.name} on ${formatDate(TODAY)}`;
+  const signed = `Approved by ${client.name} on ${formatDate(clockToday())}`;
 
   const tag = stop < TODAY_STOP ? "Looking back" : stop > TODAY_STOP ? "Forecast" : "Today";
   const sentence = focus
@@ -209,15 +211,15 @@ export function HouseGallery() {
                 <div>
                   <p className="lettering">Decide</p>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    <Toggle on={demo.paymentApproved} onClick={demo.approvePayment}>
+                    <Toggle on={demo.paymentApproved} onClick={() => demo.approvePayment(GALLERY_HOUSE)}>
                       Approve the payment
                     </Toggle>
                     {projection.pending.map((change) => (
-                      <Toggle key={change.id} onClick={() => demo.decideChange(change.id, "approved")}>
+                      <Toggle key={change.id} onClick={() => demo.decideChange(GALLERY_HOUSE, change.id, "approved")}>
                         Approve {change.short}
                       </Toggle>
                     ))}
-                    <Toggle onClick={() => demo.decideDesign("terrace-plan", "approved")}>Approve the terrace plan</Toggle>
+                    <Toggle onClick={() => demo.decideDesign(GALLERY_HOUSE, "terrace-plan", "approved")}>Approve the terrace plan</Toggle>
                     <Toggle onClick={resetDemo}>Start the gallery again</Toggle>
                   </div>
                 </div>
@@ -455,7 +457,7 @@ export function HouseGallery() {
                     confirmTitle={`Approve ${payment} for the first floor structure?`}
                     confirmBody="Approving writes a demand letter that you can send to your bank. It does not move any money, and it is recorded with your name, the date and the time."
                     approved={demo.paymentApproved}
-                    onApprove={demo.approvePayment}
+                    onApprove={(note) => demo.approvePayment(GALLERY_HOUSE, note)}
                     receipt={<p>{signed}. Waiting for your bank to release the payment.</p>}
                     holdTarget="pay:3"
                     scopeRef={scopeRef}
@@ -469,7 +471,7 @@ export function HouseGallery() {
                       confirmTitle={`Approve the jacuzzi on the terrace for ${inr(withGst(jacuzzi.cost).total)} with GST and ${jacuzzi.delayDays} more days?`}
                       confirmBody="It is added to your approved value and recorded as an addendum to your agreement, with your name, the date and the time."
                       approved={jacuzzi.status === "approved"}
-                      onApprove={() => demo.decideChange(jacuzzi.id, "approved")}
+                      onApprove={() => demo.decideChange(GALLERY_HOUSE, jacuzzi.id, "approved")}
                       receipt={
                         <p>
                           {signed}. Recorded as {jacuzzi.addendum}. Your home is now {inr(projection.agreedValue)}{" "}
@@ -494,7 +496,7 @@ export function HouseGallery() {
                       confirmTitle={`Approve second floor and terrace plan, version ${terrace.latest.version}?`}
                       confirmBody="This is recorded with your name, the date and the time."
                       approved={terrace.status === "approved"}
-                      onApprove={() => demo.decideDesign(terrace.design.id, "approved")}
+                      onApprove={() => demo.decideDesign(GALLERY_HOUSE, terrace.design.id, "approved")}
                       receipt={
                         <p>
                           {signed}, version {terrace.latest.version}. Ananya Rao and the project team have been told.
@@ -725,6 +727,10 @@ export function HouseGallery() {
 
 /** The state every tab starts from, written out so the checks never read storage. */
 const START: DemoState = {
+  dataset: "sample",
+  day: "2026-11-11",
+  accounts: [],
+  signedIn: {},
   designDecisions: {},
   changeDecisions: {},
   paymentApproved: false,
@@ -818,12 +824,12 @@ function runChecks(): Check[] {
     { kind: "payment.approved", projectId: "iyer", n: 3, by: "meera" },
     {
       kind: "receipt.recorded",
-      receipt: { id: "chk-1", projectId: "iyer", n: 3, amount: 850000, source: "bank", reference: "UTR ...5501", on: TODAY, by: "divya" },
+      receipt: { id: "chk-1", projectId: "iyer", n: 3, amount: 850000, source: "bank", reference: "UTR ...5501", on: clockToday(), by: "divya" },
       by: "divya",
     },
     {
       kind: "receipt.recorded",
-      receipt: { id: "chk-2", projectId: "iyer", n: 3, amount: 177780, source: "client", reference: "UTR ...5502", on: TODAY, by: "divya" },
+      receipt: { id: "chk-2", projectId: "iyer", n: 3, amount: 177780, source: "client", reference: "UTR ...5502", on: clockToday(), by: "divya" },
       by: "divya",
     },
   ]);
@@ -991,7 +997,7 @@ function ChainsBlock() {
         <div className="space-y-3">
           <p className="lettering">Payment chain, Iyer milestone 3</p>
           <div className="flex flex-wrap gap-2">
-            {!demo.paymentApproved && <Toggle onClick={() => demo.approvePayment()}>Meera approves</Toggle>}
+            {!demo.paymentApproved && <Toggle onClick={() => demo.approvePayment(GALLERY_HOUSE)}>Meera approves</Toggle>}
             {demo.paymentApproved && m3 && m3.received < m3.total && (
               <Toggle
                 onClick={() =>
@@ -1004,7 +1010,7 @@ function ChainsBlock() {
                       amount: m3.received === 0 ? 850000 : m3.total - m3.received,
                       source: m3.received === 0 ? "bank" : "client",
                       reference: `UTR ...55${receipts + 1}`,
-                      on: TODAY,
+                      on: clockToday(),
                       by: "divya",
                     },
                     by: "divya",

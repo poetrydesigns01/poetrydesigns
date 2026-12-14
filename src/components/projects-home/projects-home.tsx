@@ -3,40 +3,71 @@
  */
 "use client";
 
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useId, useRef, useState, type ReactNode } from "react";
 import { viewerIdOf } from "@/components/register/project-switch";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { EmptyCard } from "@/components/shared/empty-card";
 import { ThumbnailUpload } from "@/components/shared/thumbnail-upload";
+import { AddRunningProjectButton, RunningProjectScreen } from "@/components/running-project/running-project";
 import { sessionPersonOf, useDemo, useFirm } from "@/lib/demo-store";
 import type { ProjectId, StaffRole } from "@/lib/firm-data";
 import { DELEGATE_PROBLEM_WORDS } from "@/lib/hierarchy";
 import type { ProjectCard } from "@/lib/projects-home";
-import { HOME_LABEL } from "@/lib/staff-routes";
+import { HOME_HREF, HOME_LABEL } from "@/lib/staff-routes";
 import { AssignDialog, type AssignPick } from "./assign-dialog";
 import { AllProjectsTile, AssignFoot, ProjectCardTile } from "./project-card";
 
 // The first page after signing in, the same for every staff role: the projects the person
-// holds, as pictures to pick from. A card sets the role's project and opens Today for it. The
+// holds, as pictures to pick from. A card sets the role's project and opens where its href says:
+// the project screen for the site and the architects (Poetry, 12 Dec), Today for the rest. The
 // board says how much waits on the person, by first name (the same count as the "All projects"
 // card and the rail's Today badge); business development's says its new leads and follow-ups,
 // which are listed above the cards (`lead`), never "waiting". With no project yet the page shows
 // one card saying who sends the work (lib/empty-words.ts). The head of a line hands a
 // project down from its card. The admin and business development can also set the pictures.
 // Everything shown is firm.projectsHome(role, person); this file only lays it out.
+//
+// The Business Head also brings in houses Poetry is already designing or building (S7): "Add a
+// running project" beside "Your projects" opens the admin builder's screen in place of the page
+// (`?add=running`, the same address the admin's Projects page uses).
 
-export function ProjectsHome({
-  role,
-  lead,
-  below,
-}: {
+type HomeProps = {
   role: StaffRole;
   /** What stands between the board and the cards: business development's leads. */
   lead?: ReactNode;
   /** What follows the cards: the admin's profit view. */
   below?: ReactNode;
-}) {
+  /** One button beside "Your projects". */
+  add?: ReactNode;
+};
+
+/** The running-project screen's address on business development's Projects page. */
+const BD_ADD_RUNNING = `${HOME_HREF.bd}?add=running`;
+
+export function ProjectsHome(props: HomeProps) {
+  if (props.role !== "bd") return <ProjectsHomeBody {...props} />;
+  // The address is read under its own boundary, so the page still draws before it is known.
+  return (
+    <Suspense fallback={<ProjectsHomeBody {...props} />}>
+      <BdProjectsHome {...props} />
+    </Suspense>
+  );
+}
+
+/** Business development's page: the Business Head can add a running project from it. */
+function BdProjectsHome(props: HomeProps) {
+  const demo = useDemo();
+  const firm = useFirm();
+  const params = useSearchParams();
+  const person = viewerIdOf("bd", demo.session);
+  const head = firm.isBusinessHead(person);
+  if (head && params.get("add") === "running") return <RunningProjectScreen backHref={HOME_HREF.bd} />;
+  return <ProjectsHomeBody {...props} add={head ? <AddRunningProjectButton href={BD_ADD_RUNNING} /> : props.add} />;
+}
+
+function ProjectsHomeBody({ role, lead, below, add }: HomeProps) {
   const demo = useDemo();
   const firm = useFirm();
   const pause = usePause();
@@ -102,10 +133,15 @@ export function ProjectsHome({
                 <span className="figure inline-grid h-6 min-w-6 place-items-center rounded-full bg-ink/10 px-2 text-13 text-ink">{home.cards.length}</span>
               )}
             </h2>
-            {mayPicture && (
-              <button type="button" className="btn btn-glass min-h-11 px-4 text-15" aria-pressed={showPictures} onClick={() => setPictures((v) => !v)}>
-                {showPictures ? "Done" : "Pictures"}
-              </button>
+            {(mayPicture || add) && (
+              <span className="flex flex-wrap items-center gap-2">
+                {add}
+                {mayPicture && (
+                  <button type="button" className="btn btn-glass min-h-11 px-4 text-15" aria-pressed={showPictures} onClick={() => setPictures((v) => !v)}>
+                    {showPictures ? "Done" : "Pictures"}
+                  </button>
+                )}
+              </span>
             )}
           </header>
 

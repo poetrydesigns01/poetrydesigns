@@ -6,8 +6,9 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ArrowLeftIcon, DownloadIcon, LockIcon } from "@/components/payments/icons";
+import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
-import { useDemo, useFirm } from "@/lib/demo-store";
+import { useClientHouse, useDemo, useFirm, useStoreReady } from "@/lib/demo-store";
 import { datePart, formatDate, formatStampShort, inr } from "@/lib/format";
 import { siteLine } from "@/lib/workflow-plan";
 import { instalmentTitle, PRICE_WORDS } from "@/lib/words";
@@ -15,13 +16,21 @@ import { instalmentTitle, PRICE_WORDS } from "@/lib/words";
 // One instalment's demand letter, the only thing a client downloads: it prints as the letter
 // alone (see .letter-sheet in globals.css). The instalment is named by the stage it opens, as on
 // Payments, and the amount payable is with GST. Until the letter is raised the page says so.
+// It is addressed to the owners' home loan bank when onboarding named it. The house is the one
+// she is looking at; an instalment that is not on it (n below 0) is not found. The sign-up (n 0)
+// has a letter only when the office raised one for the rest of it, after a part came in at
+// booking. With part of an instalment already in, the letter says what was received and asks for
+// what is left, the same two figures as Payments.
 
 export function DemandLetter({ n }: { n: number }) {
   const demo = useDemo();
   const firm = useFirm();
-  const stages = firm.payments("iyer");
-  const stage = stages.find((s) => s.n === n);
-  const project = firm.project("iyer");
+  const house = useClientHouse();
+  const ready = useStoreReady();
+  const pause = usePause();
+  const project = house.project;
+  const stages = project ? firm.payments(project.id) : [];
+  const stage = n >= 0 ? stages.find((s) => s.n === n) : undefined;
   const raised = !!stage?.letterNo && ["due", "client-paid", "paid"].includes(stage.state);
 
   const back = (
@@ -31,6 +40,7 @@ export function DemandLetter({ n }: { n: number }) {
     </Link>
   );
 
+  if (!ready) return null;
   if (!stage || !raised || !stage.letterNo) {
     return (
       <div className="mx-auto grid max-w-3xl gap-4 px-4 py-6 sm:px-6 lg:py-10">
@@ -39,15 +49,31 @@ export function DemandLetter({ n }: { n: number }) {
           <span className="inline-grid h-11 w-11 place-items-center rounded-full bg-white/60 text-ink-soft">
             <LockIcon />
           </span>
-          <h1 className="display text-32 text-ink">Letter not raised yet</h1>
+          <h1 className="display text-32 text-ink">{stage ? "Letter not raised yet" : "Letter not found"}</h1>
+          {!stage && <p className="text-17 text-ink">There is no such instalment on your home. Your letters are on Payments.</p>}
           {stage && (
             <p className="flex flex-wrap items-center gap-2 text-15 text-ink-soft">
               {stage.instalmentLabel} · {stage.dueWeekLabel}
-              <StatusChip tone={stage.tone}>{stage.status}</StatusChip>
+              <StatusChip tone={stage.tone}>{stage.clientStatus}</StatusChip>
             </p>
           )}
-          {stage?.canRequestLetter && (
-            <button type="button" className="btn btn-primary mt-2 min-h-11" onClick={() => demo.requestDemandLetter(stage.n)}>
+          {stage?.canRequestLetter && project && (
+            <button
+              type="button"
+              className="btn btn-primary mt-2 min-h-11"
+              aria-disabled={pause.pending !== null || undefined}
+              onClick={(event) => {
+                if (pause.pending !== null) return;
+                // The house is taken as she presses: a house switch inside the pause leaves it here.
+                const house = project.id;
+                pause.start({
+                  verb: "Sending",
+                  what: `Request for a demand letter, ${stage.instalmentLabel}`,
+                  origin: event.currentTarget,
+                  commit: () => demo.requestDemandLetter(house, stage.n),
+                });
+              }}
+            >
               Request demand letter
             </button>
           )}
@@ -60,14 +86,16 @@ export function DemandLetter({ n }: { n: number }) {
   const earlier = stages.filter((s) => s.n < n).reduce((total, s) => total + s.received, 0);
   // The Project Head signs every letter, whoever in the office raised it.
   const signatory = project?.team.head ? firm.person(project.team.head) : undefined;
-  const owners = project?.clients.join(" and ") ?? "the owners";
+  const owners = project?.clients.length ? project.clients.join(" and ") : "the owners";
+  // Part of it is in and the rest is still to come: the letter asks for what is left.
+  const part = !!stage.partWords && stage.state !== "paid";
 
   return (
     <div className="mx-auto grid max-w-3xl gap-4 px-4 py-6 sm:px-6 lg:py-10">
       <div className="no-print flex flex-wrap items-center justify-between gap-3">
         {back}
         <div className="flex flex-wrap items-center gap-3">
-          <StatusChip tone={stage.tone}>{stage.status}</StatusChip>
+          <StatusChip tone={stage.tone}>{stage.clientStatus}</StatusChip>
           <button type="button" className="btn btn-primary min-h-11 gap-2" onClick={() => window.print()}>
             <DownloadIcon />
             Download
@@ -92,7 +120,7 @@ export function DemandLetter({ n }: { n: number }) {
         <p>
           To the Branch Manager,
           <br />
-          home loan bank of {owners}
+          {project?.loanBank ? `${project.loanBank}, home loan bank of ${owners}` : `home loan bank of ${owners}`}
         </p>
 
         <div className="grid gap-1">
@@ -107,12 +135,13 @@ export function DemandLetter({ n }: { n: number }) {
 
         <dl className="grid">
           {stage.workDoneAt && <Line term="Work done" value={formatDate(stage.workDoneAt)} />}
-          <Line term={`Instalment amount, ${PRICE_WORDS.beforeGst}`} value={inr(stage.amount)} money />
+          <Line term={`${stage.n === 0 ? "Sign-up" : "Instalment"} amount, ${PRICE_WORDS.beforeGst}`} value={inr(stage.amount)} money />
           <Line term="GST 18%" value={inr(stage.gst)} money />
           <Line term="Received earlier" value={inr(earlier)} money />
+          {part && <Line term={`Received against this ${stage.n === 0 ? "sign-up" : "instalment"}, ${PRICE_WORDS.withGst}`} value={inr(stage.received)} money />}
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-6 border-t border-ink/30 pt-4">
             <dt className="font-semibold">Payable now, {PRICE_WORDS.withGst}</dt>
-            <dd className="figure text-32">{inr(stage.total)}</dd>
+            <dd className="figure text-32">{inr(part ? stage.outstanding : stage.total)}</dd>
           </div>
         </dl>
 

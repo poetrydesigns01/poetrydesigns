@@ -1,12 +1,13 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { ProjectOverview } from "@/components/project/overview";
+import { ProjectPage } from "@/components/role-project/project-page";
 import { projectIdOf } from "./project-id";
 
-// The project at a glance: the site, the team, the hand-off note and every milestone.
+// The project's first tab. The site and the architect see the house's progress, its ten stages,
+// the latest photos, notifications and the project sheet (no money); business development,
+// finance and the admin see the overview: the site, the team, the hand-off note and the money.
 export default function Page({ params }: PageProps<"/staff/projects/[id]">) {
   return (
     <Suspense>
@@ -17,6 +18,5 @@ export default function Page({ params }: PageProps<"/staff/projects/[id]">) {
 
 async function FromParams({ params }: { params: Promise<{ id: string }> }) {
   const projectId = projectIdOf((await params).id);
-  if (!projectId) notFound();
-  return <ProjectOverview projectId={projectId} />;
+  return <ProjectPage projectId={projectId} />;
 }

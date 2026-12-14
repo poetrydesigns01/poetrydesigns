@@ -1,7 +1,7 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { TODAY } from "./demo-data";
+import { today } from "./clock";
 
 const inrFormat = new Intl.NumberFormat("en-IN", {
   style: "currency",
@@ -40,12 +40,19 @@ function threeLetterMonth(text: string): string {
 
 /** ISO date (YYYY-MM-DD, or a timestamp, whose time is ignored) to "12 Jan 2026". */
 export function formatDate(iso: string): string {
+  if (!isIsoDay(iso)) return "";
   return threeLetterMonth(dateFormat.format(new Date(`${iso.slice(0, 10)}T12:00:00+05:30`)));
 }
 
 /** ISO date (YYYY-MM-DD, or a timestamp, whose time is ignored) to "12 Jan". */
 export function formatShortDate(iso: string): string {
+  if (!isIsoDay(iso)) return "";
   return threeLetterMonth(shortDateFormat.format(new Date(`${iso.slice(0, 10)}T12:00:00+05:30`)));
+}
+
+/** True for a value that starts with an ISO date: the date formatters return "" (and the arithmetic 0) for anything else, never a crash or NaN. */
+export function isIsoDay(value: string | null | undefined): value is string {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value);
 }
 
 /** Credits are hours; show halves and quarters without trailing zeros. */
@@ -63,11 +70,13 @@ function utcDay(iso: string): number {
 
 /** ISO date plus a number of days, as an ISO date. Plain calendar arithmetic, no clock. */
 export function addDays(iso: string, days: number): string {
+  if (!isIsoDay(iso)) return iso;
   return new Date(utcDay(iso) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
 /** Whole days from one ISO date to another; negative when the second is earlier. */
 export function daysBetween(fromIso: string, toIso: string): number {
+  if (!isIsoDay(fromIso) || !isIsoDay(toIso)) return 0;
   return Math.round((utcDay(toIso) - utcDay(fromIso)) / DAY_MS);
 }
 
@@ -164,7 +173,7 @@ export function shortWeekdayDate(iso: string): string {
 
 /** Due words against the demo's day: "Due today", "Due tomorrow", "Due Fri 13 Nov" or "Overdue". */
 export function dueWords(dueAt: string): string {
-  const days = daysBetween(TODAY, datePart(dueAt));
+  const days = daysBetween(today(), datePart(dueAt));
   if (days < 0) return "Overdue";
   if (days === 0) return "Due today";
   if (days === 1) return "Due tomorrow";

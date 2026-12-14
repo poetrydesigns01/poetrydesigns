@@ -1,12 +1,12 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ProjectUpdates } from "@/components/project/updates";
 import { projectIdOf } from "../project-id";
 
-// The project's chat with the client as its own screen (the Chat button below 1280 px).
+// The project's updates as their own screen (the button below 1280 px): the client chat for the
+// people in it, the site updates (photos and videos) for the site, a plain card for finance.
 export default function Page({ params }: PageProps<"/staff/projects/[id]/updates">) {
   return (
     <Suspense>
@@ -17,6 +17,5 @@ export default function Page({ params }: PageProps<"/staff/projects/[id]/updates
 
 async function FromParams({ params }: { params: Promise<{ id: string }> }) {
   const projectId = projectIdOf((await params).id);
-  if (!projectId) notFound();
   return <ProjectUpdates projectId={projectId} />;
 }

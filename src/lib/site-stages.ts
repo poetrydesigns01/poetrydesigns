@@ -1,14 +1,15 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { TODAY } from "./demo-data";
 import type { ProjectView, RequestView } from "./firm";
 import {
   isProjectManager,
   mayActOnSite,
-  PROJECT_MANAGER,
+  postHolderId,
   seesSiteScores,
   type CatalogueItem,
+  type CatalogueUnit,
+  type CategoryId,
   type ChatImage,
   type FirmEvent,
   type Person,
@@ -21,12 +22,10 @@ import type { PaymentStageView, Tone } from "./portal";
 import { REQUEST_LEAD_DAYS } from "./portal-data";
 import {
   PHOTO_KINDS,
-  PROGRESS_FROM,
   PROGRESS_MAX_PHOTOS,
   PROGRESS_MAX_VIDEOS,
   PROGRESS_MIN_PHOTOS,
   PROGRESS_REMARKS_MAX,
-  seedProgress,
   SITE_LATE_CAP_DAYS,
   SITE_MATERIAL_WORDS,
   STAGE_LABELS,
@@ -37,11 +36,15 @@ import {
 } from "./site-data";
 import type { PlanStageView } from "./workflow-plan";
 import { completeWords, stageFigure, stageName } from "./words";
+import { customerDaysOf, type ChangeHold } from "./site-changes";
+import { today } from "./clock";
+import { isClientOfHouse } from "./client-match";
+import { seedRecords } from "./seed";
 
 // The Project Manager's module, worked out: the board of ten stages for a site (locked, open,
 // complete, and why), each stage's clock, the materials the open stage orders, the weekly
 // Saturday upload and what it does to the progress bars, the site delay score, and what a
-// client may see of the weekly photos. Pure: TODAY, never the clock.
+// client may see of the weekly photos. Pure: today(), never the clock.
 //
 // One rule runs through it. A stage is LOCKED until finance has recorded its instalment in
 // full AND the stage before is complete; so at most one stage is OPEN on a site; a stage the
@@ -102,7 +105,7 @@ export function progressEntries(events: FirmEvent[]): ProgressEntry[] {
       at: e.at,
     });
   }
-  return [...seedProgress, ...live]
+  return [...seedRecords().progress, ...live]
     .map((entry, index) => ({ entry, index }))
     .sort((a, b) => a.entry.at.localeCompare(b.entry.at) || a.index - b.index)
     .map(({ entry }) => entry);
@@ -233,8 +236,13 @@ export type StageView = {
   /** Only the open stage opens; the others are not clickable. */
   canOpen: boolean;
   /** Why it is locked: its instalment is not in, the stage before is not complete, or both. Both false unless locked. */
-  lockedBy: { payment: boolean; stageBefore: boolean };
-  /** "Opens when instalment 5 is received", "Opens when stage 4 is complete", "Opens after stage 5 and instalment 6". "" unless locked. */
+  lockedBy: {
+    payment: boolean;
+    stageBefore: boolean;
+    /** Stage 1 only: the design is done and the sign-up advance is not in full, so it is money that holds it (payment is true, stageBefore false). */
+    signUp: boolean;
+  };
+  /** "Opens when instalment 5 is received", "Opens when the sign-up is received", "Opens when stage 4 is complete", "Opens after stage 5 and instalment 6". "" unless locked. */
   lockWords: string;
   /** The first locked stage on the site: the one that opens next. */
   next: boolean;
@@ -260,9 +268,14 @@ export type StageView = {
   dueOn: string | null;
   completedOn: string | null;
   completedBy: PersonId | null;
+  /**
+   * Finished before its project joined the portal (a project brought in already being built,
+   * with no completion marked here): never timed, so never late and out of the delay score.
+   */
+  beforePortal: boolean;
   /** Open and not late: day N of its days (1 on its first day). null otherwise. */
   dayOf: number | null;
-  /** Open: days from TODAY to dueOn (0 on the day, negative once late). null otherwise. */
+  /** Open: days from today() to dueOn (0 on the day, negative once late). null otherwise. */
   daysLeft: number | null;
   /** Open and past due: days late so far. Complete: days it finished after dueOn. Else 0. */
   daysLate: number;
@@ -276,6 +289,38 @@ export type StageView = {
   /** The plan's own dates for the stage. */
   plannedStart: string;
   plannedEnd: string;
+  // ---- Holds (Poetry, 12 Dec) and the site's words, with no money in them ----
+  /** "Opens after stage 4", "Opens after the design", "Waiting to open" (only its instalment holds it); "" unless locked. Never names a payment. */
+  siteLockWords: string;
+  /** "Open", "Complete", "Waiting to open", "On hold", "Paused": the tile's word for the site. */
+  siteStatusWords: string;
+  /** Days client changes held it at the client's side (customer delay, D12): counted while it is open, once where changes overlap. dueOn is moved later by them. */
+  customerDays: number;
+  /**
+   * Days it was held for the office, not the client: waiting for the architect's revised drawing
+   * after a change's hold cleared, and stop, hold or pause orders in force. dueOn moves later by
+   * these too, so the site is never late for a hold it did not make. Days that overlap a client
+   * hold count once, as the client's.
+   */
+  officeDays: number;
+  /** A client change on it is open, or a stop or hold order is in force. */
+  onHold: boolean;
+  /** A pause order is in force. */
+  paused: boolean;
+  /** customerDays, under the name the screens use. */
+  holdDays: number;
+  /** customer: a client change holds it. architect: the hold cleared, the revised drawing is awaited. order: a stop, hold or pause order. null: not held. */
+  holdBy: "customer" | "architect" | "order" | null;
+  /** "On hold · 3 days at the client's request", "On hold · waiting for the revised drawing", "On hold · stop order", "Paused", "Client change waiting"; "" when not held. */
+  holdWords: string;
+};
+
+/** What holds a stage: its client changes and the orders in force on it (worked out in firm.ts from the records). */
+export type StageHolds = {
+  changes: ChangeHold[];
+  orders: { id: string; kind: "stop" | "hold" | "pause"; since: string; by: PersonId }[];
+  /** Every order the stage has had, in force (to null) or lifted, as day spans. */
+  orderSpans?: { id: string; kind: "stop" | "hold" | "pause"; from: string; to: string | null; by: PersonId }[];
 };
 
 export type StageBoard = {
@@ -294,6 +339,8 @@ export type StageBoard = {
   percent: number;
   /** "Stage 4 of 10 · First floor block work", "Stage 5 locked · Payment due", "All 10 stages complete". */
   words: string;
+  /** The same for the site, with no money: "Stage 4 of 10 · First floor block work", "Stage 5 · Waiting to open", "Stage 4 of 10 · On hold". */
+  siteWords: string;
 };
 
 // ---- Materials ----
@@ -444,6 +491,8 @@ type ProjectProgress = {
   phasePercent: number;
   /** The stage's own figure, always with its stage: "Stage 4: 55%", "Design: 60%", "Stage 5: payment due", "Handed over". */
   words: string;
+  /** The same with no money in it, for the site: "Stage 5: waiting to open". */
+  siteWords: string;
   /** The whole project, the same words for staff and client: "42% complete". */
   completeWords: string;
   /** The open stage's figure comes from a weekly upload. */
@@ -568,6 +617,8 @@ type SiteInput = {
   requests: RequestView[];
   /** The live catalogue (deleted items left out). */
   catalogue: CatalogueItem[];
+  /** What holds each stage: client changes and orders (none when not given). */
+  holds?: (projectId: ProjectId, n: number) => StageHolds;
 };
 
 const STATE_WORDS: Record<StageState, string> = { locked: "Locked", open: "Open", complete: "Complete" };
@@ -591,6 +642,24 @@ const later = (a: string | null | undefined, b: string | null | undefined): stri
 
 const lengthOf = (s: Pick<PlanStageView, "plannedStart" | "plannedEnd">) => daysBetween(s.plannedStart, s.plannedEnd) + 1;
 
+/**
+ * A project type's material list for construction stage n as the admin left it (Setup > Stage
+ * materials), counting only the changes recorded before event index `before` (every change when
+ * omitted). The sample's lists are the same for every type until the admin changes one.
+ */
+export function stageMaterialsOfType(
+  category: CategoryId,
+  n: number,
+  events: FirmEvent[],
+  before: number = events.length,
+): { material: string; sub: string; unit: CatalogueUnit }[] {
+  let list = stagePresets(n).map((m) => ({ material: m.material, sub: m.sub, unit: m.unit }));
+  events.slice(0, before).forEach((e) => {
+    if (e.kind === "stage-materials.set" && e.category === category && e.n === n) list = e.lines.map((l) => ({ ...l }));
+  });
+  return list;
+}
+
 export function deriveSite(input: SiteInput): SiteApi {
   const { events, projects, people, requests, catalogue } = input;
   const personOf = (id: PersonId) => people.find((p) => p.id === id);
@@ -608,13 +677,19 @@ export function deriveSite(input: SiteInput): SiteApi {
     if (milestones.length === 0) return null;
     const pre = plan.stages.filter((s) => s.phase === "pre-construction");
     const preDone = pre.length > 0 && pre.every((s) => s.state === "done");
-    const initiation = plan.stages.find((s) => s.id === "initiation");
+    // The day the last of them finished: stage 1's clock never starts before it, whichever came
+    // last (the last sheet approved, the sign-up in full, the handover to site).
+    const preDoneOn = pre.reduce<string | null>((latest, s) => later(latest, s.doneOn), null);
+    // Everything before construction is done but the sign-up advance, still to come in full: it
+    // is money that holds stage 1 then, not the design.
+    const preLeft = plan.tasks.filter((t) => pre.some((s) => s.id === t.stage) && t.state !== "done");
+    const signUpHolds = !preDone && preLeft.length > 0 && preLeft.every((t) => t.instalment === 0);
     const paidOnOf = (n: number): string | null => plan.tasks.find((t) => t.instalment === n && t.state === "done")?.doneOn ?? null;
     const doneBy = (n: number) => events.find((e) => e.kind === "stage.done" && e.projectId === p.id && e.n === n)?.by ?? null;
 
     // Stage 1 follows the design: every stage before construction done (or, on an older site, work already begun).
     let beforeComplete = preDone || milestones[0].state !== "upcoming";
-    let beforeDoneOn: string | null = preDone ? (initiation?.doneOn ?? null) : null;
+    let beforeDoneOn: string | null = preDone ? preDoneOn : null;
     let nextMarked = false;
     const stages: StageView[] = milestones.map((s) => {
       const n = s.milestone ?? 0;
@@ -622,7 +697,8 @@ export function deriveSite(input: SiteInput): SiteApi {
       const paidOn = paidOnOf(n);
       const complete = s.state === "done";
       const state: StageState = complete ? "complete" : paidOn && beforeComplete ? "open" : "locked";
-      const lockedBy = { payment: state === "locked" && !paidOn, stageBefore: state === "locked" && !beforeComplete };
+      const signUp = n === 1 && state === "locked" && !beforeComplete && signUpHolds;
+      const lockedBy = { payment: state === "locked" && (!paidOn || signUp), stageBefore: state === "locked" && !beforeComplete && !signUp, signUp };
       const paymentState: StagePaymentState = !pay
         ? "not-due"
         : pay.state === "paid"
@@ -634,6 +710,8 @@ export function deriveSite(input: SiteInput): SiteApi {
               : "not-due";
       const paymentDue = state === "locked" && (paymentState === "due" || paymentState === "part");
       const before = n === 1 ? "the design is approved" : `stage ${n - 1} is complete`;
+      // The site's words never name the instalment: the stage before, or only "Waiting to open".
+      const siteLockWords = state !== "locked" ? "" : lockedBy.stageBefore ? (n === 1 ? "Opens after the design" : `Opens after stage ${n - 1}`) : "Waiting to open";
       const lockWords =
         state !== "locked"
           ? ""
@@ -641,21 +719,49 @@ export function deriveSite(input: SiteInput): SiteApi {
             ? n === 1
               ? "Opens after the design and instalment 1"
               : `Opens after stage ${n - 1} and instalment ${n}`
-            : lockedBy.payment
-              ? `Opens when instalment ${n} is received`
-              : `Opens when ${before}`;
+            : lockedBy.signUp
+              ? paidOn
+                ? "Opens when the sign-up is received"
+                : "Opens when the sign-up and instalment 1 are received"
+              : lockedBy.payment
+                ? `Opens when instalment ${n} is received`
+                : `Opens when ${before}`;
       const next = state === "locked" && !nextMarked;
       if (next) nextMarked = true;
 
       // The clock: it starts the day the stage unlocked, and runs for the stage's planned days.
+      // On a project brought in already being built (portalFrom), a stage unlocked before it
+      // joined starts no earlier than the plan laid for it, and a stage it finished before then
+      // (no completion marked here) was never timed: never late, and out of the delay score.
       const days = lengthOf(s);
-      const startedOn = state === "locked" ? null : (later(paidOn, beforeDoneOn) ?? s.startedOn ?? s.plannedStart);
-      const dueOn = startedOn ? addDays(startedOn, days) : null;
+      const unlocked = state === "locked" ? null : (later(paidOn, beforeDoneOn) ?? s.startedOn ?? s.plannedStart);
+      const startedOn = unlocked && p.portalFrom && unlocked < p.portalFrom ? later(unlocked, s.plannedStart) : unlocked;
+      // Client changes hold the stage at the client's side: its due date moves later by those days (D12).
+      // So do the days it is held for the office (the architect's revised drawing after a change
+      // cleared, stop, hold and pause orders): the clock stops whenever the site may not work.
+      const holds = input.holds?.(p.id, n) ?? { changes: [], orders: [] };
       const completedOn = complete ? (s.doneOn ?? null) : null;
-      const daysLeft = state === "open" && dueOn ? daysBetween(TODAY, dueOn) : null;
+      const customerDays = customerDaysOf(holds.changes, startedOn);
+      const officeSpans = [
+        ...holds.changes
+          .filter((c) => c.clearedOn !== null && (c.toRevise || c.revisedOn !== null))
+          .map((c) => ({ raisedOn: c.clearedOn as string, clearedOn: c.revisedOn })),
+        ...(holds.orderSpans ?? []).map((o) => ({ raisedOn: o.from, clearedOn: o.to })),
+      ];
+      const officeDays =
+        officeSpans.length === 0 ? 0 : Math.max(0, customerDaysOf([...holds.changes, ...officeSpans], startedOn, completedOn ?? today()) - customerDays);
+      const dueOn = startedOn ? addDays(startedOn, days + customerDays + officeDays) : null;
+      const beforePortal = complete && !!p.portalFrom && (!doneBy(n) || (!!completedOn && completedOn < p.portalFrom));
+      const daysLeft = state === "open" && dueOn ? daysBetween(today(), dueOn) : null;
       const late = daysLeft !== null && daysLeft < 0;
-      const daysLate = late ? -(daysLeft ?? 0) : complete && dueOn && completedOn ? Math.max(0, daysBetween(dueOn, completedOn)) : 0;
-      const dayOf = state === "open" && startedOn && !late ? Math.min(days, Math.max(1, daysBetween(startedOn, TODAY))) : null;
+      const daysLate = beforePortal
+        ? 0
+        : late
+          ? -(daysLeft ?? 0)
+          : complete && dueOn && completedOn
+            ? Math.max(0, daysBetween(dueOn, completedOn))
+            : 0;
+      const dayOf = state === "open" && startedOn && !late ? Math.min(days, Math.max(1, daysBetween(startedOn, today()))) : null;
       const clock: StageClock =
         state === "locked"
           ? "waiting"
@@ -693,6 +799,23 @@ export function deriveSite(input: SiteInput): SiteApi {
       // What opened it last: the payment (it came in on or after the day the stage before was complete), or that stage.
       const openedBy: StageView["openedBy"] = state !== "open" ? null : paidOn && (!beforeDoneOn || paidOn >= beforeDoneOn) ? "payment" : "stage";
 
+      const openChanges = holds.changes.filter((c) => c.open);
+      const customerHeld = openChanges.some((c) => !c.toRevise);
+      const stopped = holds.orders.find((o) => o.kind === "stop" || o.kind === "hold");
+      const pausedBy = holds.orders.find((o) => o.kind === "pause");
+      const onHold = openChanges.length > 0 || !!stopped;
+      const holdBy: StageView["holdBy"] = customerHeld ? "customer" : openChanges.length > 0 ? "architect" : stopped || pausedBy ? "order" : null;
+      const holdWords = customerHeld
+        ? state === "open"
+          ? `On hold · ${customerDays > 0 ? dayCount(customerDays) : "since today"} at the client's request`
+          : "Client change waiting"
+        : openChanges.length > 0
+          ? "On hold · waiting for the revised drawing"
+          : stopped
+            ? `On hold · ${stopped.kind === "stop" ? "stop" : "hold"} order`
+            : pausedBy
+              ? "Paused"
+              : "";
       const view: StageView = {
         projectId: p.id,
         n,
@@ -730,6 +853,7 @@ export function deriveSite(input: SiteInput): SiteApi {
         dueOn,
         completedOn,
         completedBy: complete ? doneBy(n) : null,
+        beforePortal,
         dayOf,
         daysLeft,
         daysLate,
@@ -739,6 +863,15 @@ export function deriveSite(input: SiteInput): SiteApi {
         dueWords,
         plannedStart: s.plannedStart,
         plannedEnd: s.plannedEnd,
+        siteLockWords,
+        siteStatusWords: state === "complete" ? STATE_WORDS.complete : onHold ? "On hold" : pausedBy ? "Paused" : state === "locked" ? "Waiting to open" : STATE_WORDS[state],
+        customerDays,
+        officeDays,
+        onHold,
+        paused: !!pausedBy,
+        holdDays: customerDays,
+        holdBy,
+        holdWords,
       };
       beforeComplete = complete;
       beforeDoneOn = complete ? (s.doneOn ?? null) : null;
@@ -755,6 +888,11 @@ export function deriveSite(input: SiteInput): SiteApi {
       : next
         ? `Stage ${next.n} locked · ${next.paymentDue ? "Payment due" : next.lockWords}`
         : `All ${stages.length} stages complete`;
+    const siteWords = open
+      ? `Stage ${open.n} of ${stages.length} · ${open.onHold ? "On hold" : open.paused ? "Paused" : open.work}`
+      : next
+        ? `Stage ${next.n} · ${next.siteLockWords}`
+        : `All ${stages.length} stages complete`;
     return {
       projectId: p.id,
       projectName: p.name,
@@ -765,6 +903,7 @@ export function deriveSite(input: SiteInput): SiteApi {
       complete,
       percent: totalDays > 0 ? Math.round((builtDays / totalDays) * 100) : 0,
       words,
+      siteWords,
     };
   };
   const stageBoard = (projectId: ProjectId): StageBoard | null => {
@@ -799,8 +938,14 @@ export function deriveSite(input: SiteInput): SiteApi {
       requestNos: [],
     };
   };
-  const stageMaterialList = (n: number): StageMaterialLine[] =>
-    stagePresets(n)
+  // A project orders from its type's list as it stood when the project opened (Setup > Stage
+  // materials changes reach projects opened later, never the ones running).
+  const openedAt = (projectId: ProjectId): number => {
+    const i = events.findIndex((e) => (e.kind === "workspace.opened" || e.kind === "project.added") && (e.kind === "workspace.opened" ? e.projectId : e.project.id) === projectId);
+    return i < 0 ? 0 : i;
+  };
+  const stageMaterialList = (projectId: ProjectId, n: number): StageMaterialLine[] =>
+    stageMaterialsOfType(projectOf(projectId)?.category ?? "city-villa", n, events, openedAt(projectId))
       .map((m) => lineOf(m.material, m.sub))
       .filter((line): line is StageMaterialLine => line !== null);
   const stageMaterials = (projectId: ProjectId): StageMaterials | null => {
@@ -808,7 +953,7 @@ export function deriveSite(input: SiteInput): SiteApi {
     const open = board?.open;
     if (!board || !open) return null;
     const mine = requests.filter((r) => r.projectId === projectId && r.n === open.n).sort((a, b) => b.at.localeCompare(a.at));
-    const lines = stageMaterialList(open.n).map((line) => {
+    const lines = stageMaterialList(projectId, open.n).map((line) => {
       const asked = mine.filter((r) => r.lines.some((l) => l.material === line.material && l.sub === line.sub));
       return {
         ...line,
@@ -824,23 +969,25 @@ export function deriveSite(input: SiteInput): SiteApi {
       stageName: open.name,
       work: open.work,
       lines,
-      earliestNeededBy: addDays(TODAY, REQUEST_LEAD_DAYS),
+      earliestNeededBy: addDays(today(), REQUEST_LEAD_DAYS),
       leadDays: REQUEST_LEAD_DAYS,
       requests: mine,
     };
   };
+  // Since 12 Dec the stage's Order takes any material of the whole list (materials-list.ts, the
+  // live catalogue), the stage's own list offered first; still the open stage only.
   const checkStageOrder = (projectId: ProjectId, lines: StageOrderLine[], neededBy: string, by: PersonId): StageOrderProblem | null => {
     if (!mayAct(projectId, by)) return "not-allowed";
     const list = stageMaterials(projectId);
     if (!list) return "no-open-stage";
     if (lines.length === 0) return "empty";
     for (const line of lines) {
-      const offered = list.lines.find((l) => l.material === line.material);
+      const offered = list.lines.find((l) => l.material === line.material) ?? lineOf(line.material, line.sub);
       if (!offered || !offered.subs.includes(line.sub)) return "not-in-list";
       if (typeof line.qty !== "number" || !Number.isFinite(line.qty) || line.qty <= 0) return "quantity";
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(neededBy)) return "date";
-    if (daysBetween(TODAY, neededBy) < REQUEST_LEAD_DAYS) return "lead-time";
+    if (daysBetween(today(), neededBy) < REQUEST_LEAD_DAYS) return "lead-time";
     return null;
   };
   const checkOtherOrder = (projectId: ProjectId, lines: StageOrderLine[], neededBy: string, by: PersonId, taskId?: string | null): StageOrderProblem | null => {
@@ -856,7 +1003,7 @@ export function deriveSite(input: SiteInput): SiteApi {
       if (typeof line.qty !== "number" || !Number.isFinite(line.qty) || line.qty <= 0) return "quantity";
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(neededBy)) return "date";
-    if (daysBetween(TODAY, neededBy) < REQUEST_LEAD_DAYS) return "lead-time";
+    if (daysBetween(today(), neededBy) < REQUEST_LEAD_DAYS) return "lead-time";
     return null;
   };
   // Procurement leads the buying (a senior on the Procurement team with nobody over him); accounts hold the finance access.
@@ -879,8 +1026,11 @@ export function deriveSite(input: SiteInput): SiteApi {
     const p = projectOf(projectId);
     const board = stageBoard(projectId);
     const firstStart = board?.stages[0]?.startedOn ?? null;
-    const applies = !!p && p.phase === "building" && !!board && !!firstStart;
-    const from = saturdayOnOrAfter(later(PROGRESS_FROM, firstStart) ?? PROGRESS_FROM);
+    // From the final inspection on, the building is done: no more weekly photos are asked for.
+    const applies = !!p && p.phase === "building" && !p.inspectedOn && !!board && !!firstStart;
+    // Weeks are owed from the first Saturday the upload applied, the site's start, and (for a
+    // running project brought in here) the day it joined the portal, whichever is latest.
+    const from = saturdayOnOrAfter(later(later(seedRecords().progressFrom, firstStart), p?.portalFrom) ?? today());
     const mine = entries.filter((e) => e.projectId === projectId);
     const views: WeeklyEntryView[] = mine
       .map((e) => {
@@ -902,22 +1052,22 @@ export function deriveSite(input: SiteInput): SiteApi {
         };
       })
       .reverse();
-    const last = saturdayOnOrBefore(TODAY);
+    const last = saturdayOnOrBefore(today());
     const weeks: WeekRow[] = [];
     if (applies) {
       for (let week = last; week >= from; week = addDays(week, -7)) {
         const first = [...views].reverse().find((v) => v.week === week);
         if (first) weeks.push({ week, state: first.onTime ? "on-time" : "late", daysLate: first.daysLate, entryId: first.id });
-        else if (week === TODAY) weeks.push({ week, state: "due", daysLate: 0, entryId: null });
-        else if (week === last) weeks.push({ week, state: "late", daysLate: daysBetween(week, TODAY), entryId: null });
+        else if (week === today()) weeks.push({ week, state: "due", daysLate: 0, entryId: null });
+        else if (week === last) weeks.push({ week, state: "late", daysLate: daysBetween(week, today()), entryId: null });
         else weeks.push({ week, state: "missed", daysLate: 7, entryId: null });
       }
     }
     const postedLast = views.some((v) => v.week === last);
-    const state: WeeklyState = !applies ? "none" : last < from || postedLast ? "upcoming" : last === TODAY ? "due" : "late";
+    const state: WeeklyState = !applies ? "none" : last < from || postedLast ? "upcoming" : last === today() ? "due" : "late";
     const coming = last < from ? from : addDays(last, 7);
     const dueOn = state === "none" ? null : state === "upcoming" ? coming : last;
-    const daysLate = state === "late" ? daysBetween(last, TODAY) : 0;
+    const daysLate = state === "late" ? daysBetween(last, today()) : 0;
     const open = board?.open ?? null;
     const stages = board ? [...(open ? [open.n] : []), ...board.stages.filter((s) => s.state === "complete").map((s) => s.n).reverse()] : [];
     const result: WeeklyProgress = {
@@ -927,7 +1077,7 @@ export function deriveSite(input: SiteInput): SiteApi {
       applies,
       state,
       dueOn,
-      nextSaturday: state === "due" ? TODAY : coming,
+      nextSaturday: state === "due" ? today() : coming,
       daysLate,
       marker: state === "upcoming" ? "Photos due Sat" : state === "due" ? "Photos due today" : state === "late" ? `Photos ${dayCount(daysLate)} late` : "",
       dueWords: state === "upcoming" ? `Due ${shortWeekdayDate(coming)}` : state === "due" ? "Due today" : state === "late" ? `${dayCount(daysLate)} late` : "",
@@ -950,11 +1100,10 @@ export function deriveSite(input: SiteInput): SiteApi {
     const complete = (stageBoard(projectId)?.stages ?? []).filter((s) => s.state === "complete").map((s) => s.n);
     return checkProgressInput(progress, weekly.stages, complete);
   };
+  /** Her houses are decided by who she is, not her name (client-match.ts). */
   const isClientOf = (projectId: ProjectId, person: PersonId): boolean => {
-    const me = personOf(person);
     const p = projectOf(projectId);
-    if (me?.role !== "client" || !p) return false;
-    return p.clients.includes(me.name) || (!!me.email && p.clientEmail.trim().toLowerCase() === me.email.trim().toLowerCase());
+    return !!p && isClientOfHouse(p, personOf(person));
   };
   const clientWeekly = (projectId: ProjectId, viewer: PersonId): ClientWeek[] => {
     const me = personOf(viewer);
@@ -989,9 +1138,9 @@ export function deriveSite(input: SiteInput): SiteApi {
     const board = stageBoard(projectId);
     let result: ProjectProgress;
     if (!p || !plan || p.phase === "draft") {
-      result = { projectId, percent: 0, phase: "draft", phasePercent: 0, words: "Not started", completeWords: completeWords(0), reported: false };
+      result = { projectId, percent: 0, phase: "draft", phasePercent: 0, words: "Not started", siteWords: "Not started", completeWords: completeWords(0), reported: false };
     } else if (p.phase === "handed-over") {
-      result = { projectId, percent: 100, phase: "handed-over", phasePercent: 100, words: "Handed over", completeWords: completeWords(100), reported: false };
+      result = { projectId, percent: 100, phase: "handed-over", phasePercent: 100, words: "Handed over", siteWords: "Handed over", completeWords: completeWords(100), reported: false };
     } else {
       // Each group of stages by its planned days, a stage under way by its own percent.
       const share = (list: PlanStageView[]) => {
@@ -1005,6 +1154,9 @@ export function deriveSite(input: SiteInput): SiteApi {
       const percent = Math.max(0, Math.min(100, Math.round(SHARE.design * design + SHARE.construction * build + SHARE.closeOut * close)));
       const constructing = p.phase === "building" || (board?.complete ?? 0) > 0 || !!board?.open;
       const open = board?.open ?? null;
+      // All ten stages complete: the close-out step in hand, not "Building".
+      const built = !!board && board.stages.length > 0 && board.complete === board.stages.length;
+      const closing = built ? (p.inspectedOn ? "Handover" : "Final inspection") : "Building";
       result = constructing
         ? {
             projectId,
@@ -1015,7 +1167,12 @@ export function deriveSite(input: SiteInput): SiteApi {
               ? stageFigure(open.n, open.percent)
               : board?.next
                 ? `${stageName(board.next.n)}: ${board.next.statusWords.toLowerCase()}`
-                : "Building",
+                : closing,
+            siteWords: open
+              ? stageFigure(open.n, open.percent)
+              : board?.next
+                ? `${stageName(board.next.n)}: ${board.next.siteStatusWords.toLowerCase()}`
+                : closing,
             completeWords: completeWords(percent),
             reported: !!open?.reported,
           }
@@ -1025,6 +1182,7 @@ export function deriveSite(input: SiteInput): SiteApi {
             phase: "design",
             phasePercent: Math.round(design * 100),
             words: `Design: ${Math.round(design * 100)}%`,
+            siteWords: `Design: ${Math.round(design * 100)}%`,
             completeWords: completeWords(percent),
             reported: false,
           };
@@ -1083,9 +1241,9 @@ export function deriveSite(input: SiteInput): SiteApi {
     // for whoever was on the site the day it finished, or the day its time ran out if that came first.
     const countedBy = live.map((p) =>
       (stageBoard(p.id)?.stages ?? []).filter((s) => {
-        if (s.state !== "complete" && !s.late) return false;
+        if ((s.state !== "complete" && !s.late) || s.beforePortal) return false;
         const finished = s.state === "complete" ? s.completedOn : null;
-        const day = finished && s.dueOn ? (finished < s.dueOn ? finished : s.dueOn) : (finished ?? s.dueOn ?? TODAY);
+        const day = finished && s.dueOn ? (finished < s.dueOn ? finished : s.dueOn) : (finished ?? s.dueOn ?? today());
         return engineersOn(p.id, day).includes(person);
       }),
     );
@@ -1143,6 +1301,7 @@ export function deriveSite(input: SiteInput): SiteApi {
     const open = board.open;
     const reasons: string[] = [];
     if (open?.late) reasons.push(`Stage ${open.n} is ${open.clockWords}`);
+    if (open?.onHold) reasons.push(`Stage ${open.n} ${open.holdWords.charAt(0).toLowerCase()}${open.holdWords.slice(1)}`);
     if (weekly.state === "late") reasons.push(weekly.marker);
     const names = p.team.engineers.map(firstOf);
     return {
@@ -1153,7 +1312,8 @@ export function deriveSite(input: SiteInput): SiteApi {
       engineerWords: names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`,
       stage: open,
       next: board.next,
-      words: board.words,
+      // The Project Manager's list: the site's words, never a payment.
+      words: board.siteWords,
       clockWords: open?.clockWords ?? "",
       late: !!open?.late,
       daysLate: open?.late ? open.daysLate : 0,
@@ -1161,7 +1321,7 @@ export function deriveSite(input: SiteInput): SiteApi {
       percent: projectProgressView(projectId).percent,
       status: reasons.length > 0 ? "flag" : "green",
       reasons,
-      markers: siteMarkers(projectId),
+      markers: siteMarkers(projectId).filter((m) => m.kind !== "payment"),
     };
   };
   const flaggedFirst = (a: SiteStatus, b: SiteStatus) =>
@@ -1173,7 +1333,7 @@ export function deriveSite(input: SiteInput): SiteApi {
       .sort(flaggedFirst);
 
   return {
-    projectManager: PROJECT_MANAGER,
+    projectManager: postHolderId("projectManager") ?? "",
     isProjectManager: (person) => isProjectManager(person),
     mayActOnSite: mayAct,
     sitesFor,
@@ -1213,7 +1373,7 @@ type StageDot = {
   state: StageState;
   /** "tick" on a complete stage, "lock" on a locked one, none on the open one (its number shows). */
   mark: "tick" | "lock" | null;
-  /** "Stage 4, open, day 17 of 28", "Stage 3, complete, on time", "Stage 5, locked, opens after stage 4 and instalment 5". */
+  /** "Stage 4, open, day 17 of 28", "Stage 3, complete, on time", "Stage 5, locked, opens after stage 4". */
   name: string;
 };
 
@@ -1221,7 +1381,7 @@ type StageDot = {
 type StageStrip = {
   projectId: ProjectId;
   dots: StageDot[];
-  /** "Stage 5 opens after stage 4 and instalment 5" while a stage is open; else what opens next, or "All 10 stages complete". */
+  /** "Stage 5 opens after stage 4" while a stage is open; else what opens next, or "All 10 stages complete". Never a payment (the strip is the site's). */
   line: string;
   /** The strip's own accessible name: "Stages: 3 complete, stage 4 open". */
   name: string;
@@ -1237,12 +1397,12 @@ export function stageStrip(board: StageBoard): StageStrip {
         ? `complete, ${lowerFirstWord(s.clockWords)}`
         : s.state === "open"
           ? `open, ${lowerFirstWord(s.clockWords)}`
-          : `locked, ${lowerFirstWord(s.lockWords || s.statusWords)}`;
+          : `locked, ${lowerFirstWord(s.siteLockWords || s.siteStatusWords)}`;
     return { n: s.n, state: s.state, mark: s.state === "complete" ? "tick" : s.state === "locked" ? "lock" : null, name: `${s.name}, ${what}` };
   });
   const next = board.next;
   const line = next
-    ? `${next.name} ${lowerFirstWord(next.lockWords || next.statusWords)}`
+    ? `${next.name} ${lowerFirstWord(next.siteLockWords || next.siteStatusWords)}`
     : board.open
       ? `${board.open.name}, ${lowerFirstWord(board.open.clockWords)}`
       : `All ${board.stages.length} stages complete`;

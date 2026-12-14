@@ -165,12 +165,6 @@ export function daysFor(item: Pick<DrawingTemplateItem, "days" | "discipline">, 
   return validTimelineDays(days) ? days : defaultBandDays(item.discipline)[band];
 }
 
-/**
- * The Head Architect: answers engineers' flags on drawings, sees every project's drawings and
- * the architects' status. Vikram leads the studio (the juniors work under him).
- */
-export const HEAD_ARCHITECT: PersonId = "vikram";
-
 /** Days a revision may wait for the engineer to receive it before it shows on the Head Architect's list. */
 export const RECEIVE_WAIT_DAYS = 3;
 
@@ -460,12 +454,13 @@ export const DRAWING_HREF = {
   head: "/staff/architect",
   /** The architects' status and scores. */
   team: "/staff/architect/team",
-  /** The site engineer's drawings: to receive, tasks waiting on drawings, flags raised. */
+  /** The site's drawings (the project engineers and the Project Manager): late and due soon, to accept, flags raised, questions. */
   site: "/staff/site/drawings",
-  siteProject: (id: ProjectId) => `/staff/site/drawings?project=${id}`,
+  /** One house's drawings, stage by stage (its Drawings tab; the site's Drawings page lists every house at once). */
+  siteProject: (id: ProjectId) => `/staff/projects/${id}/drawings`,
   /** The admin's lists, in Setup. */
   setup: "/staff/admin/setup",
 };
 
 /** Said wherever the gate stops site work. */
-export const GATE_NOTE = "Work starts only once the drawing is uploaded and received here. Phone or WhatsApp does not count.";
+export const GATE_NOTE = "Work starts only once the drawing is uploaded and accepted here. Phone or WhatsApp does not count.";

@@ -5,6 +5,7 @@
 
 import type { ReactNode } from "react";
 import { Icon } from "@/components/admin/glass-kit";
+import { getDemoSnapshot } from "@/lib/demo-store";
 import { priced, type RespreadRow } from "@/lib/estimate";
 import type { ProjectId } from "@/lib/firm-data";
 import { inr, inrDelta } from "@/lib/format";
@@ -16,15 +17,18 @@ import type { Tone } from "@/lib/portal";
 // pricing is never called an escalation, and its final figure is the Net cost: the contract
 // value is only ever the signed one.
 
-/** Meera's houses: each is its own project, but a revised pricing on either waits for her. */
-const CLIENT_PRICING_PROJECTS: ProjectId[] = ["iyer", "iyer-cottage"];
-
-/** The client's revised pricing to show, the one waiting on her first; drafts stay with staff. */
-export function clientPricingOf(views: RevisedPricingView[]): RevisedPricingView[] {
+/**
+ * The client's revised pricing to show, the one waiting on her first; drafts stay with staff.
+ * Only her own houses: pass them (useClientHouse().houses); left out,
+ * it is the house she is looking at (the state's clientProject, which the session gate keeps one
+ * of hers), so another client's pricing never shows.
+ */
+export function clientPricingOf(views: RevisedPricingView[], houses?: readonly ProjectId[]): RevisedPricingView[] {
+  const mine = houses ?? [getDemoSnapshot().clientProject];
   const rank = (v: RevisedPricingView) =>
     v.waitingOn === "client" ? 0 : v.state === "returned" ? 1 : 2;
   return views
-    .filter((v) => CLIENT_PRICING_PROJECTS.includes(v.projectId) && v.forClient)
+    .filter((v) => mine.includes(v.projectId) && v.forClient)
     .sort((a, b) => rank(a) - rank(b) || (b.sentAt ?? "").localeCompare(a.sentAt ?? ""));
 }
 

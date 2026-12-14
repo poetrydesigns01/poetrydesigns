@@ -9,55 +9,122 @@ import { field } from "@/components/register/chips";
 import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
 import { useDemo, useFirm } from "@/lib/demo-store";
+import type { RequestView } from "@/lib/firm";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { formatShortDate, shortWeekdayDate } from "@/lib/format";
+import type { Tone } from "@/lib/portal";
 import { SITE_HREF, STAGE_ORDER_PROBLEM_WORDS, type StageOrderLine, type StageOrderProblem } from "@/lib/site-stages";
-import { Icon, PanelHead, requestStatus } from "./site-kit";
+import { Icon, PanelHead } from "./site-kit";
 
-// Ordering inside the open stage: a dropdown of the stage's own materials (for the foundation:
-// sand, steel, cement and jelly), how much, and the day it is needed. It is raised as a
-// material request, so it reaches procurement with the project code and the
-// engineer's name on it. Anything not on the stage's list goes through the full form.
+// Ordering inside the open stage: one dropdown of materials ("This stage" first, the stage's
+// own list, then "All materials", the whole list: firm.stageOrderOptions, Poetry 12 Dec), how
+// much, and the day it is needed. It is raised as a material request, so it reaches procurement
+// with the project code and the engineer's name on it. Below, what was ordered for the stage,
+// each with where it stands in the site's words: Requested, Accepted, Dispatched, Received.
 
-/** Where the full request form opens, for a material the stage's list does not have. */
+/** Where the full request form opens (an older page offers it beside the stage's list). */
 const OTHER_MATERIAL_HREF = "/staff/site/request?other=1";
 
 function shortNo(no: string): string {
-  return no.replace("MR-2026-", "MR ");
+  return no.replace(/^MR-\d{4}-/, "MR ");
 }
 
-export function OrderMaterials({ projectId, person, other = true, id }: { projectId: ProjectId; person: PersonId; other?: boolean; id?: string }) {
+/** A request's step as a chip: grey not sent, amber requested, the progress colour on its way, green received. */
+const SITE_STEP_TONE: Record<RequestView["siteStep"], Tone> = { 0: "locked", 1: "waiting", 2: "progress", 3: "progress", 4: "done" };
+
+/**
+ * What was ordered for a stage, newest first, each with its site status. Each opens the site's
+ * request page; `hrefOf` gives another address for those who are not the site (an architect
+ * opens the house's material orders, never the site's own pages), or null to read in place.
+ */
+export function StageRequests({
+  requests,
+  stage,
+  hrefOf = (r) => SITE_HREF.request(r.no),
+}: {
+  requests: RequestView[];
+  stage: number;
+  hrefOf?: (r: RequestView) => string | null;
+}) {
+  if (requests.length === 0) return <p className="px-2 pb-1 text-15 text-ink-soft">Nothing ordered for this stage yet</p>;
+  const box = "flex min-h-11 items-center justify-between gap-3 px-3 py-2";
+  return (
+    <ul className="grid gap-1" aria-label={`Ordered for stage ${stage}`}>
+      {requests.map((r) => {
+        const href = hrefOf(r);
+        const body = (
+          <>
+            <span className="grid min-w-0 gap-0.5">
+              <span className="truncate text-15 text-ink">
+                {r.lineWords[0]}
+                {r.lines.length > 1 && ` +${r.lines.length - 1}`}
+              </span>
+              <span className="truncate text-13 text-ink-soft">
+                {shortNo(r.no)} · need {formatShortDate(r.neededBy)} · {r.raisedByName.split(" ")[0]}
+              </span>
+            </span>
+            <StatusChip tone={SITE_STEP_TONE[r.siteStep]}>{r.siteStatusWords}</StatusChip>
+          </>
+        );
+        return (
+          <li key={r.no} className="glass-row">
+            {href ? (
+              <Link href={href} className={box}>
+                {body}
+              </Link>
+            ) : (
+              <div className={box}>{body}</div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function OrderMaterials({
+  projectId,
+  person,
+  other = true,
+  id,
+  n,
+}: {
+  projectId: ProjectId;
+  person: PersonId;
+  /** Offer the full request form too (an older page). The stage screen's dropdown already holds the whole list. */
+  other?: boolean;
+  id?: string;
+  /** The stage screen's stage: nothing is drawn unless it is the open one. */
+  n?: number;
+}) {
   const demo = useDemo();
   const firm = useFirm();
   const pause = usePause();
   const ids = useId();
   const list = firm.stageMaterials(projectId);
   const [key, setKey] = useState("");
-  const [size, setSize] = useState<string | null>(null);
   const [qtyText, setQtyText] = useState("");
   const [picked, setNeededBy] = useState<string | null>(null);
   const [lines, setLines] = useState<StageOrderLine[]>([]);
   const [problem, setProblem] = useState<StageOrderProblem | null>(null);
   const [sent, setSent] = useState<string | null>(null);
 
-  if (!list) return null;
+  if (!list || (n !== undefined && list.stage !== n)) return null;
+  const options = firm.stageOrderOptions(projectId, list.stage);
   const may = demo.mayActOnSite(projectId, person);
   const busy = pause.pending !== null;
-  const offered = list.lines.find((l) => l.key === key) ?? null;
-  const sub = offered ? (size && offered.subs.includes(size) ? size : offered.sub) : "";
+  const offered = options.all.find((l) => l.key === key) ?? null;
   const neededBy = picked ?? list.earliestNeededBy;
   const qty = Number(qtyText);
   // The line being filled in: it goes with the ones already added.
-  const draft: StageOrderLine | null = offered ? { material: offered.material, sub, qty: Number.isFinite(qty) ? qty : 0 } : null;
+  const draft: StageOrderLine | null = offered ? { material: offered.material, sub: offered.sub, qty: Number.isFinite(qty) ? qty : 0 } : null;
   const all = draft ? [...lines, draft] : lines;
-  const nameOf = (material: string) => list.lines.find((l) => l.material === material)?.name ?? material;
-  const unitOf = (material: string) => list.lines.find((l) => l.material === material)?.unit ?? "";
+  const lineOf = (l: StageOrderLine) => options.all.find((x) => x.material === l.material && x.sub === l.sub);
   const engineer = firm.person(person)?.name ?? "";
   const sentRequest = sent ? firm.requests.find((r) => r.no === sent) : undefined;
 
   const clearDraft = () => {
     setKey("");
-    setSize(null);
     setQtyText("");
   };
 
@@ -104,38 +171,41 @@ export function OrderMaterials({ projectId, person, other = true, id }: { projec
         <div className="grid gap-3 px-1">
           {lines.length > 0 && (
             <ul className="grid gap-1.5" aria-label="In this order">
-              {lines.map((l, i) => (
-                <li key={`${l.material}-${l.sub}-${i}`} className="glass-inner flex items-center justify-between gap-3 py-1 pr-1 pl-3">
-                  <span className="min-w-0 text-15 text-ink">
-                    {nameOf(l.material)}, {l.sub} ·{" "}
-                    <span className="tabular-nums">
-                      {l.qty.toLocaleString("en-IN")} {unitOf(l.material)}
+              {lines.map((l, i) => {
+                const line = lineOf(l);
+                const name = line?.label ?? `${l.material}, ${l.sub}`;
+                return (
+                  <li key={`${l.material}-${l.sub}-${i}`} className="glass-inner flex items-center justify-between gap-3 py-1 pr-1 pl-3">
+                    <span className="min-w-0 text-15 text-ink">
+                      {name} ·{" "}
+                      <span className="tabular-nums">
+                        {l.qty.toLocaleString("en-IN")} {line?.unit ?? ""}
+                      </span>
                     </span>
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-glass btn-sm"
-                    aria-label={`Remove ${nameOf(l.material)}`}
-                    onClick={() => setLines((current) => current.filter((_, j) => j !== i))}
-                  >
-                    Remove
-                  </button>
-                </li>
-              ))}
+                    <button
+                      type="button"
+                      className="btn btn-glass btn-sm"
+                      aria-label={`Remove ${name}`}
+                      onClick={() => setLines((current) => current.filter((_, j) => j !== i))}
+                    >
+                      Remove
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className={offered && offered.subs.length > 1 ? "" : "sm:col-span-2"}>
+            <div className="sm:col-span-2">
               <label htmlFor={`${ids}-material`} className="lettering text-ink-soft">
-                Material for stage {list.stage}
+                Material
               </label>
               <select
                 id={`${ids}-material`}
                 value={key}
                 onChange={(event) => {
                   setKey(event.target.value);
-                  setSize(null);
                   setProblem(null);
                 }}
                 className={`${field} mt-1`}
@@ -143,25 +213,24 @@ export function OrderMaterials({ projectId, person, other = true, id }: { projec
                 aria-describedby={problem ? `${ids}-problem` : undefined}
               >
                 <option value="">Choose a material</option>
-                {list.lines.map((l) => (
-                  <option key={l.key} value={l.key}>
-                    {l.name} · {l.sub}
-                  </option>
-                ))}
+                {options.stage.length > 0 && (
+                  <optgroup label={`This stage (stage ${list.stage})`}>
+                    {options.stage.map((l) => (
+                      <option key={l.key} value={l.key}>
+                        {l.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label="All materials">
+                  {options.others.map((l) => (
+                    <option key={l.key} value={l.key}>
+                      {l.label}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </div>
-            {offered && offered.subs.length > 1 && (
-              <div>
-                <label htmlFor={`${ids}-size`} className="lettering text-ink-soft">
-                  Size
-                </label>
-                <select id={`${ids}-size`} value={sub} onChange={(event) => setSize(event.target.value)} className={`${field} mt-1`}>
-                  {offered.subs.map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </select>
-              </div>
-            )}
             <div>
               <label htmlFor={`${ids}-qty`} className="lettering text-ink-soft">
                 Quantity{offered ? `, ${offered.unit}` : ""}
@@ -241,31 +310,7 @@ export function OrderMaterials({ projectId, person, other = true, id }: { projec
         </p>
       )}
 
-      {list.requests.length > 0 ? (
-        <ul className="grid gap-1" aria-label={`Ordered for stage ${list.stage}`}>
-          {list.requests.map((r) => {
-            const status = requestStatus(r);
-            return (
-              <li key={r.no} className="glass-row">
-                <Link href={SITE_HREF.request(r.no)} className="flex min-h-11 items-center justify-between gap-3 px-3 py-2">
-                  <span className="grid min-w-0 gap-0.5">
-                    <span className="truncate text-15 text-ink">
-                      {r.lineWords[0]}
-                      {r.lines.length > 1 && ` +${r.lines.length - 1}`}
-                    </span>
-                    <span className="truncate text-13 text-ink-soft">
-                      {shortNo(r.no)} · need {formatShortDate(r.neededBy)} · {r.raisedByName.split(" ")[0]}
-                    </span>
-                  </span>
-                  <StatusChip tone={status.tone}>{status.words}</StatusChip>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="px-2 pb-1 text-15 text-ink-soft">Nothing ordered for this stage yet</p>
-      )}
+      <StageRequests requests={list.requests} stage={list.stage} />
     </section>
   );
 }

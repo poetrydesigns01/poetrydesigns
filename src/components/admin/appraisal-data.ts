@@ -1,12 +1,12 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { APPRAISAL_PERIOD } from "@/lib/bd-data";
-import { TODAY } from "@/lib/demo-data";
+import { ACCOUNTS } from "@/lib/demo-accounts";
 import type { Appraisal, ApprovalRecord } from "@/lib/desk";
 import type { Person, PersonId } from "@/lib/firm-data";
 import { addDays } from "@/lib/format";
 import { FINANCE_AREA } from "@/lib/words";
+import { today } from "@/lib/clock";
 
 // The periods an appraisal can cover, who is appraised, and the orders the team table sorts
 // by. The figures themselves come from firm.appraisal (lib/desk.ts).
@@ -15,17 +15,21 @@ export type PeriodId = "cycle" | "quarter" | "year";
 
 type Period = { id: PeriodId; from: string; to: string; label: string };
 
-const PERIODS: Period[] = [
-  { id: "cycle", from: APPRAISAL_PERIOD.from, to: APPRAISAL_PERIOD.to, label: APPRAISAL_PERIOD.label },
-  { id: "quarter", from: addDays(TODAY, -90), to: TODAY, label: "Last 90 days" },
-  // India's financial year opens on 1 April.
-  { id: "year", from: `${TODAY.slice(0, 4)}-04-01`, to: TODAY, label: "Year to date" },
-];
+/** The periods as of the tab's day; the cycle is the firm's (firm.appraisalPeriod), else the 90 days. */
+function periods(cycle?: { from: string; to: string; label: string }): Period[] {
+  return [
+    { id: "cycle", from: cycle?.from || addDays(today(), -90), to: cycle?.to || today(), label: cycle?.label || "Last 90 days" },
+    { id: "quarter", from: addDays(today(), -90), to: today(), label: "Last 90 days" },
+    // India's financial year opens on 1 April.
+    { id: "year", from: `${today().slice(0, 4)}-04-01`, to: today(), label: "Year to date" },
+  ];
+}
 
-export const PERIOD_OPTIONS = PERIODS.map((p) => ({ id: p.id, label: p.id === "cycle" ? "Cycle" : p.id === "quarter" ? "90 days" : "Year" }));
+export const PERIOD_OPTIONS = periods().map((p) => ({ id: p.id, label: p.id === "cycle" ? "Cycle" : p.id === "quarter" ? "90 days" : "Year" }));
 
-export function periodOf(id: string | null | undefined): Period {
-  return PERIODS.find((p) => p.id === id) ?? PERIODS[0];
+export function periodOf(id: string | null | undefined, cycle?: { from: string; to: string; label: string }): Period {
+  const list = periods(cycle);
+  return list.find((p) => p.id === id) ?? list[0];
 }
 
 /** Everyone on the staff but the admin, who appraises them. */
@@ -33,21 +37,11 @@ export function appraised(people: Person[]): Person[] {
   return people.filter((p) => p.role !== "client" && p.role !== "admin");
 }
 
-/** The staff ids the report route opens. */
-export const APPRAISED_IDS: PersonId[] = [
-  "rohan",
-  "kavya",
-  "vikram",
-  "lakshmi",
-  "ananya",
-  "karan",
-  "suresh",
-  "manjunath",
-  "ravi",
-  "prakash",
-  "imran",
-  "divya",
-];
+/**
+ * The staff ids the report route builds ahead: the staff who can sign in (both datasets keep
+ * them), but the admin. Anyone else, someone added under People included, opens on demand.
+ */
+export const APPRAISED_IDS: PersonId[] = ACCOUNTS.filter((a) => a.role !== "client" && a.role !== "admin").map((a) => a.person);
 
 export type TeamSort = "delay" | "overdue" | "handled" | "name";
 
@@ -92,7 +86,7 @@ export const ROLE_WORDS: Record<Person["role"], string> = {
   client: "Client",
   bd: "Business development",
   architect: "Architect",
-  // The team: a person's own title says Project Manager or Site engineer.
+  // The team: a person's own title says Project Manager or Project engineer.
   site: "Site team",
   finance: FINANCE_AREA,
   admin: "Admin",

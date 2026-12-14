@@ -24,12 +24,12 @@ import { day, dayTime, Empty, IconChat, IconCheck, IconEye, IconHistory, IconUpl
 import { stageName } from "@/lib/words";
 import { inWeek, lateWords, planChip, planDates, weekNowLabel } from "./plan-bits";
 
-// The design track of one project, as Poetry's workflow lays it out: drafts and options,
-// approvals and the BOM, technical drawings, MEP, and the selections each milestone needs.
-// Each task shows its planned dates, who has it and where it stands; a client item also
-// shows its version, when the client viewed it and what they decided. The next draft or
-// option is uploaded in its row. A switch beside Tasks shows the project's Drawings, the
-// register by construction stage the architects issue to site.
+// Design drawings: the design track of one project, as Poetry's workflow lays it out: drafts
+// and options, approvals and the BOM, technical drawings, MEP, and the selections each
+// milestone needs. Each task shows its planned dates, who has it and where it stands; a client
+// item also shows its version, when the client viewed it and what they decided. The next draft
+// or option is uploaded in its row. A switch beside Design shows the house's construction
+// drawings stage by stage (the same lines as its Drawings tab). The rail lights Drawings here.
 
 export const DESIGNS_HREF = "/staff/architect/designs";
 
@@ -600,7 +600,7 @@ export function ArchitectDesigns() {
   const asked = demo.focusRow && demo.focusRow.href === DESIGNS_HREF ? demo.focusRow.id : null;
   const [focus] = useState(asked);
   const [picked, setPicked] = useState<ProjectId | null>(() => (asked ? (asked.split(":")[0] as ProjectId) : null));
-  // Tasks (the design track) or Drawings (the register the site works from), side by side.
+  // Design (the design track) or Construction (the drawings the site works from, stage by stage), side by side.
   const [view, setView] = useState<"tasks" | "drawings">("tasks");
   const { setFocusRow } = demo;
   useEffect(() => {
@@ -615,7 +615,7 @@ export function ArchitectDesigns() {
 
   return (
     <>
-      <StaffBoard place="Designs" headline={current ? current.name : "Design track"} chip={false} />
+      <StaffBoard place="Drawings" headline={current ? current.name : "Design drawings"} chip={false} />
       <div className="mt-6 grid gap-4 lg:mt-8">
         {projects.length > 1 && (
           <nav aria-label="Projects" className="glass flex gap-1.5 overflow-x-auto p-1.5">
@@ -645,7 +645,7 @@ export function ArchitectDesigns() {
                 onClick={() => setView(v)}
                 className="inline-flex min-h-11 items-center rounded-full px-4 text-15 text-ink hover:bg-white/60 aria-pressed:bg-rosewood aria-pressed:font-semibold aria-pressed:text-lime"
               >
-                {v === "tasks" ? "Tasks" : "Drawings"}
+                {v === "tasks" ? "Design" : "Construction"}
               </button>
             ))}
           </div>
@@ -655,7 +655,7 @@ export function ArchitectDesigns() {
         ) : current ? (
           <Track key={current.id} p={current} me={me} focus={focusItem} />
         ) : (
-          <EmptyCard {...emptyPlace(firm, DESIGNS_HREF)} />
+          <EmptyCard {...emptyPlace(firm, DESIGNS_HREF)} words="Design drawings appear here once a project opens" />
         )}
       </div>
     </>

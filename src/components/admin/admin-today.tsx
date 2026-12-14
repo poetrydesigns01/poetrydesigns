@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useScope, viewerIdOf } from "@/components/register/project-switch";
 import { StaffBoard } from "@/components/register/staff-board";
 import { EmptyCard } from "@/components/shared/empty-card";
+import { onboardRowAction } from "@/components/project/onboard-rows";
 import { taskActionFor } from "@/components/shared/task-action";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import { emptyProjects } from "@/lib/empty-words";
@@ -52,7 +53,7 @@ export function AdminToday() {
       <StaffBoard place="Today" headline={board.headline} state={board.state || undefined} />
 
       <div className="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <WaitingPanel items={board.items} scope={scope} title={LIST_WORDS.staff} action={(item) => taskActionFor(firm, item.id, me)} />
+        <WaitingPanel items={board.items} scope={scope} title={LIST_WORDS.staff} action={(item) => onboardRowAction(firm, item, me) ?? taskActionFor(firm, item.id, me)} />
         <Queues projects={live} firm={firm} />
       </div>
     </>
@@ -79,7 +80,8 @@ function Queues({ projects, firm }: { projects: ProjectView[]; firm: Firm }) {
       key: "approvals",
       words: `${plural(sum.approvals, "approval", "approvals")} with clients`,
       icon: "check" as const,
-      href: hrefOf((s) => s.approvals, "designs"),
+      // The client's design sheets sit at the top of the Drawings tab (Poetry, 12 Dec).
+      href: hrefOf((s) => s.approvals, "drawings"),
     },
     sum.openRequests > 0 && {
       key: "requests",

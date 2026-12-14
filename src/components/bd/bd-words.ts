@@ -34,12 +34,21 @@ export function signInWords(p: ProjectView): string {
   return p.clientSignedInOn ? `Signed in ${formatDate(p.clientSignedInOn)}.` : "Not signed in yet.";
 }
 
-/** The name a draft goes by: what step 1 calls it, or Kulkarni Eco Home for the seeded one. */
-export function draftName(d: Pick<DraftView, "id" | "step1">): string {
-  if (d.step1?.name) return d.step1.name;
+/**
+ * The name a draft goes by: what step 1 calls it, or Kulkarni Eco Home for the seeded one. A
+ * converted lead's draft reads its owner from the enquiry until step 1 is saved ("Nair home").
+ */
+export function draftName(d: Pick<DraftView, "id" | "step1"> & Partial<Pick<DraftView, "prefill">>): string {
+  const s1 = d.step1 ?? d.prefill?.step1;
+  if (s1?.name) return s1.name;
   if (d.id === "kulkarni") return "Kulkarni Eco Home";
-  const surname = d.step1?.clients[0]?.split(" ").slice(-1)[0];
+  const surname = s1?.clients[0]?.split(" ").slice(-1)[0];
   return surname ? `${surname} home` : "New project";
+}
+
+/** What a draft is called once it is opened: its project's name ("Nair Residence"), else draftName. */
+export function openedName(d: Pick<DraftView, "id" | "step1" | "projectId"> & Partial<Pick<DraftView, "prefill">>, projectName: string | undefined): string {
+  return (d.projectId && projectName) || draftName(d);
 }
 
 /** "Aditi and Mohan": the first names of the people on an agreement. */

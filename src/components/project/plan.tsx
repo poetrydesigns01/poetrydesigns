@@ -9,10 +9,9 @@ import { Empty, Icon, Initials, Panel } from "@/components/admin/glass-kit";
 import { usePause } from "@/components/register/recording-pause";
 import { useStaffRole } from "@/components/register/staff-shell";
 import { StatusChip } from "@/components/register/status-chip";
-import { TODAY } from "@/lib/demo-data";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import type { ProjectView } from "@/lib/firm";
-import type { PersonId, ProjectId } from "@/lib/firm-data";
+import { postHolderId, type PersonId, type ProjectId } from "@/lib/firm-data";
 import type { Tone } from "@/lib/portal";
 import { stageAnchor } from "@/lib/project-routes";
 import type { StageRequests } from "@/lib/stage-requests";
@@ -21,23 +20,25 @@ import { WORKFLOW_TASKS, type WorkflowRole } from "@/lib/workflow-template";
 import { dateRangeWords } from "@/lib/words";
 import { Gantt, GanttKey, projectGantt, stageLabel } from "./gantt";
 import { ProjectHours } from "./hours";
+import { SiteChangeChip, StageSiteChanges } from "@/components/site-changes/stage-changes";
 import { SiteStages } from "./site-progress";
 import { focusOfHash, StageRequestChip, StageRequestList, useLocationHash, waitingOnViewer } from "./stage-requests";
 import { useProjectViewer } from "./viewer";
+import { today as clockToday } from "@/lib/clock";
 
 // The project's Stages tab (was Programme): the ten site stages as the Project Manager's board
 // has them (locked, open, complete, each with its days and how many it ran late), the week
 // chart (stages, instalments, today, extra days in brick), then every stage with the client's requests raised inside it and its tasks
 // (owner, planned dates, status), then the hours pools. A stage's row counts its
 // requests; opening it shows them with the answers the viewer may give (the Project Head
-// decides, BD sees only escalations and settles them). The admin generates the plan from the
-// workflow template when a project has none, and gives a task to someone else from its owner
-// cell. Only the client raises a request, on her own stage list; no staff screen does.
+// decides, BD sees only escalations and settles them), and a construction stage also lists the
+// client's changes on site (red "On hold" while one holds it), each opening the change page.
+// The admin generates the plan from the workflow template when a project has none, and gives a
+// task to someone else from its owner cell. Only the client raises a request or a change, on
+// her own stage list; no staff screen does.
 
-const ADMIN: PersonId = "shalini";
 
 /** The plan's finance owner (see teamFor in firm.ts). */
-const FINANCE: PersonId = "divya";
 
 /**
  * The people a task can go to: the project's own people for its manager's role, so a task
@@ -46,7 +47,7 @@ const FINANCE: PersonId = "divya";
 function teamFor(p: ProjectView, role: WorkflowRole): PersonId[] {
   if (role === "architect") return [p.team.head, ...p.team.architects];
   if (role === "site") return p.team.engineers.length > 0 ? p.team.engineers : [p.team.head];
-  if (role === "finance") return [FINANCE, ...p.team.procurement];
+  if (role === "finance") return [...(postHolderId("accountant") ? [postHolderId("accountant") as PersonId] : []), ...p.team.procurement];
   if (role === "business") return [p.onboardedBy, p.team.poc];
   return [];
 }
@@ -136,7 +137,7 @@ function GeneratePlan({ projectId, signedOn }: { projectId: ProjectId; signedOn?
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   // The week the client signed (P1), as the BD's own Generate form has it.
-  const [start, setStart] = useState(() => mondayOf(signedOn ?? TODAY));
+  const [start, setStart] = useState(() => mondayOf(signedOn ?? clockToday()));
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -145,7 +146,7 @@ function GeneratePlan({ projectId, signedOn }: { projectId: ProjectId; signedOn?
     pause.start({
       what: `The plan from ${dayWords(preStart)}`,
       origin: button.current,
-      commit: () => demo.record({ kind: "plan.generated", projectId, preStart, by: ADMIN }),
+      commit: () => demo.record({ kind: "plan.generated", projectId, preStart, by: demo.actor("admin") }),
     });
   };
 
@@ -221,8 +222,11 @@ function PlanTasks({
   groups?: StageRequests[];
 }) {
   const role = useStaffRole();
+  const firm = useFirm();
   const hash = useLocationHash();
   const focus = focusOfHash(hash, groups);
+  /** A construction stage's client changes on site. */
+  const changesOf = (s: PlanStageView) => (s.milestone !== null ? firm.siteChangesForStage(plan.projectId, s.milestone) : []);
   // Stages the viewer opened or closed; the rest follow the default below.
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const rows = useRef(new Map<string, HTMLElement>());
@@ -234,7 +238,8 @@ function PlanTasks({
   const groupOf = (id: string) => groups.find((g) => g.stage === id);
   // Open: the stage a link named, the stage in hand, and any stage with a request waiting on the viewer.
   const isOpen = (s: PlanStageView) =>
-    toggled[s.id] ?? (s.id === focus.stage || s.id === plan.currentStage || (groupOf(s.id)?.forViewer ?? 0) > 0);
+    toggled[s.id] ??
+    (s.id === focus.stage || s.id === plan.currentStage || (groupOf(s.id)?.forViewer ?? 0) > 0 || changesOf(s).some((c) => c.open));
   const toggle = (s: PlanStageView) => setToggled((t) => ({ ...t, [s.id]: !isOpen(s) }));
   // Answering a request keeps its stage open, even once nothing there waits on the viewer.
   const keepOpen = (id: string) => setToggled((t) => (t[id] ? t : { ...t, [id]: true }));
@@ -277,6 +282,7 @@ function PlanTasks({
             const { tag, label } = stageLabel(s);
             const panelId = `stage-${plan.projectId}-${s.id}-panel`;
             const group = groupOf(s.id);
+            const changes = changesOf(s);
             return (
               <li key={s.id} id={stageAnchor(s.id)} ref={keep(`s:${s.id}`)} className="grid scroll-mt-28">
                 <button
@@ -308,14 +314,16 @@ function PlanTasks({
                       <span className="figure shrink-0 text-13 text-ink-soft">{dateRangeWords(s.plannedStart, s.plannedEnd)}</span>
                     </span>
                     {/* In a narrow panel the requests chip sits under the name, so the name keeps its room. */}
-                    {group && group.requests.length > 0 && (
-                      <span className="@2xl:hidden">
+                    {((group && group.requests.length > 0) || changes.length > 0) && (
+                      <span className="flex flex-wrap gap-1 @2xl:hidden">
+                        <SiteChangeChip changes={changes} />
                         <StageRequestChip group={group} role={role} />
                       </span>
                     )}
                   </span>
                   <span className="flex flex-wrap items-center justify-end gap-1.5">
                     <span className="hidden @2xl:contents">
+                      <SiteChangeChip changes={changes} />
                       <StageRequestChip group={group} role={role} />
                     </span>
                     <Chip c={chip} />
@@ -323,6 +331,7 @@ function PlanTasks({
                 </button>
                 {opened && (
                   <div id={panelId} className="grid gap-2 pt-1 pb-2 @2xl:pl-7">
+                    {s.milestone !== null && <StageSiteChanges projectId={plan.projectId} n={s.milestone} />}
                     {group && (
                       <StageRequestList
                         group={group}
@@ -331,7 +340,7 @@ function PlanTasks({
                         onAnswer={() => keepOpen(s.id)}
                       />
                     )}
-                    {group && group.requests.length > 0 && s.tasks.length > 0 && (
+                    {((group && group.requests.length > 0) || changes.length > 0) && s.tasks.length > 0 && (
                       <p className="lettering px-1 pt-1 text-ink-soft">Tasks</p>
                     )}
                     <ul className="grid gap-0.5">
@@ -444,7 +453,7 @@ function OwnerSelect({ task }: { task: PlanTaskView }) {
                 taskId: task.templateId,
                 to,
                 from: task.assignee ?? undefined,
-                by: ADMIN,
+                by: demo.actor("admin"),
               }),
           });
         }}

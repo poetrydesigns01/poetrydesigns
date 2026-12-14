@@ -3,6 +3,7 @@
  */
 "use client";
 
+import Link from "next/link";
 import { dayWords } from "@/components/admin/admin-data";
 import { Count, Empty, GlassTable, inrShort, Panel, StatCard } from "@/components/admin/glass-kit";
 import { StruckNote, TwoStepDelete } from "@/components/admin/two-step-delete";
@@ -25,7 +26,9 @@ const BEFORE = "Before GST";
 // or a cash shortfall in brick), the instalments (the eleven-dot track, "Sign-up + 4 of 10
 // paid", then each with money in and bills against it), the net cost's history from
 // the contract value as signed (the contract never changes; addenda move the net cost), orders not yet billed, and the bills. The admin alone deletes a bill, in two
-// steps with a reason; it stays as a struck line and leaves the figures.
+// steps with a reason; it stays as a struck line and leaves the figures. A client change on site
+// with a cost has its own line under the instalments ("Change payments"): it is in the Net cost
+// from her approval and in Received and Cash once its payment is confirmed.
 
 function billWhat(bill: BillView, projectName: string): string {
   return `bill ${bill.billNo} from ${bill.vendor} on ${projectName}, ${inr(bill.amount)} before GST`;
@@ -39,6 +42,8 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
   if (!seesMoney(role)) return <NotForRole>Finance and admin only</NotForRole>;
 
   const stages = firm.payments(p.id);
+  // Client changes on site with a cost: in the Net cost once approved, in Received and Cash once confirmed.
+  const changePays = firm.changePayments(p.id);
   const bills = firm.bills.filter((b) => b.projectId === projectId);
   const committed = firm.pos.filter((po) => po.projectId === projectId && !po.billed);
   const projectPos = firm.pos.filter((po) => po.projectId === projectId).length;
@@ -116,6 +121,32 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
           ]}
         />
       </Panel>
+
+      {/* Changes on site the client approved with a cost: paid apart from the instalments. */}
+      {changePays.length > 0 && (
+        <Panel title="Change payments" aside={<Count n={changePays.length} />}>
+          <ul className="grid gap-1">
+            {changePays.map((c) => (
+              <li key={c.id} data-row-id={`change-pay:${c.id}`} className="glass-row flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2.5">
+                <span className="grid min-w-0 flex-1 basis-40">
+                  <Link href={c.href} className="link justify-self-start truncate text-15 font-semibold">
+                    {c.what}
+                  </Link>
+                  <span className="text-13 text-ink-soft">
+                    Change payment · {stageTag(c.n)}
+                    {c.reference ? ` · Ref ${c.reference}` : ""}
+                  </span>
+                </span>
+                <StatusChip tone={c.tone}>{c.staffWords}</StatusChip>
+                <span className="grid text-right">
+                  <span className="figure whitespace-nowrap text-15">{inr(c.total)}</span>
+                  <span className="text-13 text-ink-soft">{PRICE_WORDS.withGst}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
 
       <div className="grid gap-5 @2xl:grid-cols-2">
         <Panel

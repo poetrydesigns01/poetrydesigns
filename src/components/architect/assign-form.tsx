@@ -6,11 +6,11 @@
 import { useId, useState, type FormEvent } from "react";
 import { Chip, ChipGroup, field } from "@/components/register/chips";
 import { usePause } from "@/components/register/recording-pause";
-import { TODAY } from "@/lib/demo-data";
 import { getDemoSnapshot, useDemo, useFirm } from "@/lib/demo-store";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { addDays, shortWeekdayDate } from "@/lib/format";
 import { IconPlus } from "./glass-ui";
+import { today } from "@/lib/clock";
 
 // Giving a junior a task: who, what, on which project, the file to hand in and by when.
 // It waits five seconds, then the task is in the junior's list.
@@ -26,7 +26,7 @@ const TIMES = [
 const DAYS = (() => {
   const days: string[] = [];
   for (let d = 1; days.length < 10 && d < 20; d++) {
-    const iso = addDays(TODAY, d);
+    const iso = addDays(today(), d);
     if (!shortWeekdayDate(iso).startsWith("Sun")) days.push(iso);
   }
   return days;
@@ -42,7 +42,7 @@ export function AssignForm({ from, juniors, onDone }: { from: PersonId; juniors:
   );
   const [person, setPerson] = useState<PersonId>(juniors[0] ?? from);
   const [title, setTitle] = useState("");
-  const [projectId, setProjectId] = useState<ProjectId>(projects[0]?.id ?? "iyer");
+  const [projectId, setProjectId] = useState<ProjectId>(projects[0]?.id ?? "");
   const [deliverable, setDeliverable] = useState(DELIVERABLES[1]);
   const [dayIso, setDayIso] = useState(DAYS[2] ?? DAYS[0]);
   const [time, setTime] = useState(TIMES[1].value);
@@ -53,6 +53,7 @@ export function AssignForm({ from, juniors, onDone }: { from: PersonId; juniors:
     if (pause.pending !== null) return;
     const named = title.trim();
     if (!named) return setError("Name the task");
+    if (!firm.project(projectId)) return setError("Choose the project");
     setError("");
     const projectName = firm.project(projectId)?.name ?? projectId;
     const { record } = demo;
@@ -70,7 +71,7 @@ export function AssignForm({ from, juniors, onDone }: { from: PersonId; juniors:
             project: projectName,
             deliverable,
             assignedBy: from,
-            assignedOn: TODAY,
+            assignedOn: today(),
             status: "planned",
             loggedHours: 0,
             person,
@@ -85,6 +86,11 @@ export function AssignForm({ from, juniors, onDone }: { from: PersonId; juniors:
       },
     });
   };
+
+  // A task is given on a project: with none held yet there is nothing to give it on.
+  if (projects.length === 0) {
+    return <p className="text-15 text-ink-soft">A task is given on a project. You can assign one once you head or work on a project.</p>;
+  }
 
   return (
     <form onSubmit={submit} noValidate aria-label="Assign a task" className="grid gap-4">

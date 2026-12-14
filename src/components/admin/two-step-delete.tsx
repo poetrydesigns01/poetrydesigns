@@ -58,7 +58,7 @@ export function TwoStepDelete({
     pause.start({
       what: `Delete ${what}`,
       commit: () => {
-        demo.record({ kind: "record.deleted", what, reason: why, target, by: "shalini" });
+        demo.record({ kind: "record.deleted", what, reason: why, target, by: demo.actor("admin") });
         setAsking(false);
         setReason("");
       },

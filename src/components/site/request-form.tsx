@@ -11,9 +11,9 @@ import { useScope } from "@/components/register/project-switch";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
-import { TODAY } from "@/lib/demo-data";
 import { useDemo, useFirm, useViewer } from "@/lib/demo-store";
-import { TODAY_HREF, TODAY_LABEL } from "@/lib/staff-routes";
+import { PROJECT_HREF, STAGE_SECTION } from "@/lib/project-routes";
+import { HOME_HREF, HOME_LABEL } from "@/lib/staff-routes";
 import type { ProjectId, RequestLine } from "@/lib/firm-data";
 import { addDays, formatShortDate, shortWeekdayDate } from "@/lib/format";
 import { checkLeadTime } from "@/lib/portal";
@@ -21,8 +21,8 @@ import { REQUEST_LEAD_DAYS } from "@/lib/portal-data";
 import { STAGE_ORDER_PROBLEM_WORDS, type StageOrderProblem } from "@/lib/site-stages";
 import { Icon, PanelHead, materialChip, requestHref, requestStatus } from "./site-kit";
 import { PRESETS, STEP, howManyWords } from "./site-words";
-import { ORDER_ANCHOR } from "./stage-board";
 import "./site.css";
+import { today } from "@/lib/clock";
 
 // "Other material": the full request from site, for anything the open stage's own list does
 // not have: the task, the material, the grade, how many, and the day it is needed, at least
@@ -88,10 +88,11 @@ function RequestForm({ prefill }: { prefill: Prefill }) {
   const me = useViewer("site");
   const scope = useScope("site");
   const ids = useId();
-  const projectId: ProjectId = scope === "all" ? "iyer" : scope;
+  // No site held (scope "all"): no project, so the form says no stage is open.
+  const projectId: ProjectId = scope === "all" ? "" : scope;
   const project = firm.project(projectId);
   const stage = firm.siteStage(projectId);
-  // The one stage that is open (its instalment in, the stage before complete): only its tasks
+  // The one stage that is open (the stage before complete, the office's part done): only its tasks
   // take a request. Nothing is asked ahead for a stage still locked.
   const open = firm.stageBoard(projectId)?.open ?? null;
   const tasks = open && stage && stage.n === open.n ? stage.tasks.filter((t) => t.n === open.n && t.state !== "done" && t.track !== "design") : [];
@@ -105,7 +106,7 @@ function RequestForm({ prefill }: { prefill: Prefill }) {
   const [qty, setQty] = useState<number | null>(preItem ? prefill.qty : null);
   const [qtyText, setQtyText] = useState(preItem && prefill.qty ? String(prefill.qty) : "");
   const [lines, setLines] = useState<Line[]>([]);
-  const [neededBy, setNeededBy] = useState(prefill.need ?? addDays(TODAY, REQUEST_LEAD_DAYS));
+  const [neededBy, setNeededBy] = useState(prefill.need ?? addDays(today(), REQUEST_LEAD_DAYS));
   const [other, setOther] = useState(false);
   const [error, setError] = useState<"task" | "qty" | null>(null);
   const [refused, setRefused] = useState<StageOrderProblem | null>(null);
@@ -117,11 +118,11 @@ function RequestForm({ prefill }: { prefill: Prefill }) {
   const draft: Line | null = item && qty ? { material: item.id, sub, qty, unit: item.unit, outsideEstimate: false } : null;
   const items = draft ? [...lines, draft] : lines;
   const lead = checkLeadTime(neededBy);
-  const choices = LEAD_CHOICES.map((d) => addDays(TODAY, d));
+  const choices = LEAD_CHOICES.map((d) => addDays(today(), d));
   const isOther = other || !choices.includes(neededBy);
   const task = tasks.find((t) => t.id === taskId);
   const busy = pause.pending !== null;
-  // The Project Manager on any site being built, a site engineer on his own.
+  // The Project Manager on any site being built, a project engineer on his own.
   const may = project ? demo.mayActOnSite(project.id, me.id) : false;
   const canSend = may && items.length > 0 && lead.ok && Boolean(taskId);
   // Planned materials not yet asked for, soonest request-by first: the 7-day rule at a glance.
@@ -172,11 +173,15 @@ function RequestForm({ prefill }: { prefill: Prefill }) {
   const sentRequest = sent ? firm.requests.find((r) => r.no === sent) : undefined;
   const sentStatus = sentRequest ? requestStatus(sentRequest) : null;
 
-  // The way back: the open stage's own Order materials, on Today.
-  const back = { label: TODAY_LABEL, href: `${TODAY_HREF.site}#${ORDER_ANCHOR}` };
+  // The way back: the open stage's own Order materials, on its screen; else the project, else Projects.
+  const back = open
+    ? { label: open.name, href: PROJECT_HREF.stage(projectId, open.n, STAGE_SECTION.order) }
+    : project
+      ? { label: project.name, href: PROJECT_HREF.project(project.id) }
+      : { label: HOME_LABEL, href: HOME_HREF.site };
 
-  // Nothing to ask for: no stage open (a house still in design, a stage waiting for its
-  // payment, a site all built), or not his site.
+  // Nothing to ask for: no stage open (a house still in design, a stage waiting to open, a site
+  // all built), or not his site.
   if (!sentRequest && (!may || tasks.length === 0)) {
     return (
       <div className="site-screen">
@@ -186,8 +191,8 @@ function RequestForm({ prefill }: { prefill: Prefill }) {
             <Icon name="lock" className="size-4" />
           </span>
           <p className="min-w-0 flex-1 basis-40 text-17 font-semibold text-ink">{may && open ? "No task to request for" : "No stage open"}</p>
-          <Link href={TODAY_HREF.site} className="btn btn-glass">
-            {TODAY_LABEL}
+          <Link href={back.href} className="btn btn-glass">
+            {back.label}
           </Link>
         </div>
       </div>
@@ -204,7 +209,7 @@ function RequestForm({ prefill }: { prefill: Prefill }) {
             <Icon name="check" />
           </span>
           <div className="grid min-w-0 flex-1 gap-0.5">
-            <p className="text-15 font-semibold text-ink">Sent · {sentRequest.no.replace("MR-2026-", "MR ")}</p>
+            <p className="text-15 font-semibold text-ink">Sent · {sentRequest.no.replace(/^MR-\d{4}-/, "MR ")}</p>
             <p className="text-13 text-ink-soft">Need {formatShortDate(sentRequest.neededBy)}</p>
           </div>
           {sentStatus && <StatusChip tone={sentStatus.tone}>{sentStatus.words}</StatusChip>}

@@ -20,8 +20,18 @@ import {
 
 // ---- Events ----
 
-/** error: something on the sheet is wrong. late: the site is waiting for it. missing: a detail is not on it. */
+/**
+ * error: something on the sheet is wrong. missing: a detail is not on it. late: the site is
+ * waiting for it (older flags only: since 12 Dec the site chases a late drawing instead, a
+ * drawing comment of type "chase", and only the Project Manager flags, error or missing).
+ */
 export type DrawingFlagKind = "error" | "late" | "missing";
+
+/** The kinds the Project Manager may flag a drawing back with (Poetry, 12 Dec). */
+export const PM_FLAG_KINDS: DrawingFlagKind[] = ["error", "missing"];
+
+/** A drawing comment: a question about the sheet, a reply to one, or the site chasing a drawing not uploaded yet. */
+export type DrawingCommentKind = "query" | "reply" | "chase";
 
 export const FLAG_WORDS: Record<DrawingFlagKind, string> = {
   error: "Error",
@@ -36,10 +46,27 @@ export type DrawingEventBody =
   // ---- A project's drawings ----
   /** An architect uploads a revision in the app: rev 1, then 2, ... */
   | { kind: "drawing.uploaded"; projectId: ProjectId; drawingId: string; rev: number; file: string; note?: string }
-  /** The project's site engineer received that revision in the app. Only this opens the site work. */
+  /**
+   * The house's Project Manager accepted that revision in the app ("Accept"). Only this opens the
+   * site work. Older records: the project's engineer received it. Accepting again after the
+   * architect replied to a flag (no new revision) closes the flag.
+   */
   | { kind: "drawing.received"; projectId: ProjectId; drawingId: string; rev: number }
-  /** A site engineer flags a drawing to the Head Architect. `rev` is the revision it is about (none for a late one). */
+  /**
+   * The Project Manager flags a drawing back to its architect (error or detail missing), with a
+   * comment. Older records: a site engineer flagged it to the Head Architect. `rev` is the
+   * revision it is about (none for a late one).
+   */
   | { kind: "drawing.flagged"; projectId: ProjectId; drawingId: string; flagId: string; flag: DrawingFlagKind; note: string; rev?: number }
+  /** The drawing's architect answers a flag with a reply instead of a new revision: it goes back to the Project Manager. */
+  | { kind: "drawing.flag-replied"; projectId: ProjectId; drawingId: string; flagId: string; note: string }
+  /** A query on a drawing, a reply to one, or a chase for a drawing not uploaded: by the site people and architects on the house. */
+  | { kind: "drawing.comment"; projectId: ProjectId; drawingId: string; commentId: string; type: DrawingCommentKind; text: string }
+  /**
+   * Someone who asked a question on a drawing has opened it and read the reply: the row that told
+   * them of the answer clears. A marker only: not a step, never in the record.
+   */
+  | { kind: "drawing.seen"; projectId: ProjectId; drawingId: string }
   /** The Head Architect accepts the flag (the drawing's architect corrects it) or closes it as not an error. */
   | { kind: "drawing.flag-answered"; projectId: ProjectId; drawingId: string; flagId: string; answer: "accept" | "close"; note?: string }
   /** The architect's corrected revision, answering an accepted flag. The flag closes once the engineer receives it. */
@@ -63,6 +90,9 @@ export const DRAWING_KINDS = new Set<string>([
   "drawing.flagged",
   "drawing.flag-answered",
   "drawing.rectified",
+  "drawing.flag-replied",
+  "drawing.comment",
+  "drawing.seen",
   "drawing-template.added",
   "drawing-template.edited",
   "drawing-template.removed",
@@ -239,7 +269,7 @@ const FLAGS: FlagSeed[] = [
     projectId: "iyer",
     item: "dr-iyer-p201",
     flag: "late",
-    note: "The slab steel goes up on 23 Nov. We need the plumbing sleeves.",
+    note: "The slab steel goes up on {{2026-11-23}}. We need the plumbing sleeves.",
     at: "2026-11-10T10:00",
     by: "suresh",
   },
@@ -329,7 +359,19 @@ export const seedDrawingEvents: SeedDrawingEvent[] = (() => {
       if (f.fix.received) out.push({ kind: "drawing.received", projectId: f.projectId, drawingId, rev: 2, at: f.fix.received, by: f.by });
     }
   });
-  return out
-    .sort((a, b) => a.at.localeCompare(b.at))
-    .map((e, i) => ({ ...e, id: `ds${i + 1}` }) as SeedDrawingEvent);
+  const facts = out.sort((a, b) => a.at.localeCompare(b.at)).map((e, i) => ({ ...e, id: `ds${i + 1}` }) as SeedDrawingEvent);
+  // Manjunath's question on the plumbing sleeves (10 Nov), not answered yet. Kept after the
+  // facts with its own id, so the facts keep their numbers.
+  const query: SeedDrawingEvent = {
+    kind: "drawing.comment",
+    projectId: "iyer",
+    drawingId: "dr-iyer-p201",
+    commentId: "dc-seed-1",
+    type: "query",
+    text: "What size are the sleeves through the beam at the toilets, 75 mm or 100 mm?",
+    id: "dq1",
+    at: "2026-11-10T11:20",
+    by: "manjunath",
+  };
+  return [...facts, query];
 })();

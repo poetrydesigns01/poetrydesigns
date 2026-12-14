@@ -9,12 +9,15 @@ import { useId } from "react";
 import { SheetIcon } from "@/components/craft/glass-icons";
 import type { DraftId, ProjectId } from "@/lib/firm-data";
 import { inr } from "@/lib/format";
+import { PROJECT_HREF } from "@/lib/project-routes";
 import type { SpecId } from "@/lib/spec-sheets";
 import { specHref, useSpecView } from "./spec-sheet";
 
 // The spec a client builds to, beside the agreement: the tier it is named by (its rate per
 // sq ft, "₹2,600 spec"), its code and name, the three lines that tell one spec from another,
-// and the way to the whole sheet. The whole card opens the sheet.
+// and the way to the whole sheet. The whole card opens the sheet. `moneyFree` (the site's
+// screens) names the spec by its name instead of its rate, says no rate, and opens the house's
+// Specification sheet tab, which shows the sheet without money.
 
 /** The lines that tell specs apart, as the card names them. */
 const KEY_LINES: { id: string; label: string }[] = [
@@ -28,6 +31,7 @@ export function SpecCard({
   projectId,
   draftId,
   href,
+  moneyFree = false,
   className = "",
 }: {
   /** The spec chosen. A project or draft that has its own sheet shows that sheet (with its client's changes). */
@@ -36,6 +40,8 @@ export function SpecCard({
   draftId?: DraftId;
   /** Where the card opens; by default the client's own sheet, the project's or the draft's. */
   href?: string;
+  /** No rate, no price: for the site's screens. */
+  moneyFree?: boolean;
   className?: string;
 }) {
   const id = useId();
@@ -44,7 +50,7 @@ export function SpecCard({
   if (!sheet) return null;
 
   const client = pathname.startsWith("/client");
-  const to = href ?? specHref(pathname, { projectId, draftId });
+  const to = href ?? (moneyFree && projectId ? PROJECT_HREF.sheet(projectId) : specHref(pathname, { projectId, draftId }));
   const lines = sheet.sections.flatMap((s) => s.lines);
   const keys = KEY_LINES.flatMap((k) => {
     const line = lines.find((l) => l.id === k.id);
@@ -63,11 +69,11 @@ export function SpecCard({
       </div>
       <div className="-mt-2 grid gap-1">
         <h2 id={`${id}-tier`} className="display text-32 text-ink">
-          {sheet.tierLabel}
+          {moneyFree ? sheet.name : sheet.tierLabel}
         </h2>
-        <p className="text-17 text-ink">{sheet.name}</p>
+        {!moneyFree && <p className="text-17 text-ink">{sheet.name}</p>}
         {/* Staff see the sheet's own rate when this client's is below it. */}
-        {!client && sheet.rate < sheet.sheetRate && (
+        {!client && !moneyFree && sheet.rate < sheet.sheetRate && (
           <p className="text-13 text-ink-soft">
             Sheet <span className="figure">{inr(sheet.sheetRate)}</span>
           </p>

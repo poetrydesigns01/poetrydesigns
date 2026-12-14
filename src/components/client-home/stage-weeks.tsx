@@ -6,10 +6,11 @@
 import type { ClientWeek } from "@/lib/site-stages";
 import { stageFigure } from "@/lib/words";
 import { postedWords, WeekBar, WeekPhotos, WeekVideos } from "./week-kit";
+import { SITE_TEAM_WORDS } from "./week-on-site";
 
 // The weeks the site posted while a stage was being built, inside that stage on the timeline:
 // the day, how far the stage had got, a row of small photos (each opens full size) and the
-// remarks. Newest first.
+// remarks, posted by the site team (she is not given the engineer's name). Newest first.
 
 export function StageWeeks({ weeks, stageName }: { weeks: ClientWeek[]; stageName: string }) {
   if (weeks.length === 0) return null;
@@ -29,6 +30,7 @@ export function StageWeeks({ weeks, stageName }: { weeks: ClientWeek[]; stageNam
             <WeekPhotos week={week} caption={`${postedWords(week)} · ${week.work}`} layout="strip" />
             {week.remarks && <p className="max-w-[62ch] text-15 text-ink">{week.remarks}</p>}
             <WeekVideos videos={week.videos} />
+            <p className="text-13 text-ink-soft">{SITE_TEAM_WORDS}</p>
           </li>
         ))}
       </ul>

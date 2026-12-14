@@ -3,17 +3,19 @@
  */
 "use client";
 
-import { client } from "@/lib/demo-data";
-import { useDemo, useFirm, useProjection } from "@/lib/demo-store";
+import { beforePortal } from "@/lib/clean-start";
+import { useClientHouse, useDemo, useFirm, useProjection } from "@/lib/demo-store";
 import { datePart, formatDate, formatTime } from "@/lib/format";
 import type { DesignItemStatus, DesignItemVersionView, DesignItemView, DesignStageView } from "@/lib/portal";
 import type { ProjectedDesign } from "@/lib/projection";
 
-// The client's design items, read once for the table and the viewer. Every item in the three
-// stages comes from firm.designStages; a sheet that lives outside the stages (the kitchen
-// specification) is read from the older projection so its links keep working.
+// The client's design items for the house she is looking at, read once for the table and the
+// viewer. Every item in the stages comes from firm.designStages; a sheet that lives outside the
+// stages (the sample's kitchen specification) is read from the older projection, which holds
+// the sample's first house only, so its links keep working there.
 
-const PROJECT = "iyer" as const;
+/** The house the older projection's designs belong to. */
+const PROJECTION_HOUSE = "iyer";
 
 type DrawingKind = "plan" | "elevation" | "boq" | "spec";
 
@@ -47,9 +49,20 @@ export function initials(name: string): string {
     .join("");
 }
 
-/** The three design stages of the client's project, in order. */
+/** The design stages of the house she is looking at, in order; none without a house. */
 export function useDesignStages(): DesignStageView[] {
-  return useFirm().designStages(PROJECT);
+  const firm = useFirm();
+  const { projectId } = useClientHouse();
+  return projectId ? firm.designStages(projectId) : [];
+}
+
+/**
+ * Whether a design was decided before her house joined the portal (a house brought in while
+ * being built): its dates then read "Before the portal".
+ */
+export function useBeforePortal(at: string | undefined): boolean {
+  const { project } = useClientHouse();
+  return beforePortal(project, at);
 }
 
 function fromStage(item: DesignItemView): ItemView {
@@ -74,13 +87,14 @@ export function useDesignItem(id: string): { item: ItemView | null; stage: Desig
   const stages = useDesignStages();
   const projection = useProjection();
   const demo = useDemo();
+  const { projectId } = useClientHouse();
 
   for (const stage of stages) {
     const found = stage.items.find((item) => item.id === id);
     if (found) return { item: fromStage(found), stage };
   }
 
-  const old = projection.designs.find((row) => row.design.id === id);
+  const old = projectId === PROJECTION_HOUSE ? projection.designs.find((row) => row.design.id === id) : undefined;
   if (!old) return { item: null, stage: null };
 
   const decision = demo.designDecisions[id];
@@ -104,7 +118,7 @@ export function useDesignItem(id: string): { item: ItemView | null; stage: Desig
   return {
     item: {
       id,
-      taskId: `${PROJECT}-${id}`,
+      taskId: `${PROJECTION_HOUSE}-${id}`,
       milestone: null,
       neededBy: null,
       workflowName: old.design.title,
@@ -130,8 +144,10 @@ export function useDesignItem(id: string): { item: ItemView | null; stage: Desig
   };
 }
 
-/** Who the view-only mark names. */
-export const VIEWER_NAME = client.name;
+/** The signed-in client's name, for the view-only mark on a sheet. */
+export function useViewerName(): string {
+  return useClientHouse().person?.name ?? "";
+}
 
 /**
  * The designs in the workflow's order, in groups that fold: before construction one group per

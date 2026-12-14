@@ -18,7 +18,7 @@ import { formatStamp, inr } from "@/lib/format";
 // control: tap for two steps or hold, then the five-second pause, then the receipt. Instead of
 // approving she can ask a question, which sends it back to the team with her note.
 
-export function PricingDecision({ projectId, by = "meera" }: { projectId: ProjectId; by?: PersonId }) {
+export function PricingDecision({ projectId, by }: { projectId: ProjectId; by?: PersonId }) {
   const demo = useDemo();
   const firm = useFirm();
   const view = firm.revisedPricingFor(projectId);
@@ -46,7 +46,7 @@ export function PricingDecision({ projectId, by = "meera" }: { projectId: Projec
   );
 }
 
-export function ScheduleDecision({ projectId, by = "meera" }: { projectId: ProjectId; by?: PersonId }) {
+export function ScheduleDecision({ projectId, by }: { projectId: ProjectId; by?: PersonId }) {
   const demo = useDemo();
   const firm = useFirm();
   const view = firm.revisedPricingFor(projectId);
@@ -73,7 +73,7 @@ export function ScheduleDecision({ projectId, by = "meera" }: { projectId: Proje
  * knows what to answer. Sending waits in the pause like an approval, then the pricing goes
  * back to the team until they answer and send it again.
  */
-function AskQuestion({ projectId, by = "meera" }: { projectId: ProjectId; by?: PersonId }) {
+function AskQuestion({ projectId, by }: { projectId: ProjectId; by?: PersonId }) {
   const demo = useDemo();
   const pause = usePause();
   const fieldId = useId();

@@ -108,7 +108,8 @@ export function EstimateSheet({
   input: shown,
   printButton = true,
 }: {
-  projectId: ProjectId | "kulkarni";
+  /** A project, or a draft's project being set up (its draft gives the figures and the spec). */
+  projectId: ProjectId;
   /** Show the figures above the sheet. A page that keeps them in its own panel passes `input` instead. */
   editable?: boolean;
   /** For a client page: no frame and no rules between rows. */
@@ -132,7 +133,9 @@ export function EstimateSheet({
   const result = estimate(input);
   const template = templateOf(input.category);
   // The spec the client chose names the house line; the category stands in where there is none.
-  const spec = firm.projectSpec(projectId) ?? (projectId === "kulkarni" ? firm.draftSpec("kulkarni") : null);
+  // A project still being set up reads the spec from the draft it opens from (or the draft named).
+  const draft = firm.draftOfProject(projectId) ?? firm.drafts.find((d) => d.id === projectId);
+  const spec = firm.projectSpec(projectId) ?? (draft ? firm.draftSpec(draft.id) : null);
   const houseWords = spec ? `${tierLabel(input.rate)}, ${spec.name} (${spec.code})` : template.name;
 
   return (

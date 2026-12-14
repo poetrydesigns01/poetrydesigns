@@ -6,6 +6,7 @@ import type { PersonId, ProjectId } from "./firm-data";
 import { dayCount, formatShortDate, inr } from "./format";
 import type { PaymentStageView, Tone } from "./portal";
 import { PRICING_HREF } from "./pricing";
+import { CLIENT_CHANGES_HREF } from "./project-routes";
 import type { Projection } from "./projection";
 import { completeWords, instalmentName, instalmentOpens, PRICE_WORDS, stageFigure, stageTitle } from "./words";
 
@@ -19,7 +20,7 @@ import { completeWords, instalmentName, instalmentOpens, PRICE_WORDS, stageFigur
 /** The place a row belongs to: a tab, or Hours in the person menu. */
 type ClientPlace = "/client/payments" | "/client/designs" | "/client/changes" | "/client/hours";
 
-export type ClientNextKind = "payment" | "letter" | "schedule" | "pricing" | "design" | "fee" | "change";
+export type ClientNextKind = "payment" | "letter" | "schedule" | "pricing" | "design" | "fee" | "change" | "site-change";
 
 /** One row of "Next for you". The same shape as the home's NextAction, plus where it belongs. */
 export type ClientNextItem = {
@@ -51,12 +52,15 @@ type ClientNext = {
 function dueChip(s: PaymentStageView): { tone: Tone; words: string } {
   if (s.overdueDays > 0) return { tone: "late", words: `Overdue ${dayCount(s.overdueDays)}` };
   // On time, the row's title already says "by 16 Nov": the chip says where the payment stands.
-  return { tone: s.tone, words: s.status };
+  // Her words: "Letter coming" while no letter was raised (never "Demand letter raised" then).
+  return { tone: s.tone, words: s.clientStatus };
 }
 
+/** "Instalment 5 · opens stage 5"; with part of it in, "Sign-up · ₹2,50,000 received, ₹1,48,840 left". */
 function subjectOf(s: PaymentStageView): string {
   const opens = instalmentOpens(s.n);
-  return opens ? `${instalmentName(s.n)} · ${opens.charAt(0).toLowerCase()}${opens.slice(1)}` : instalmentName(s.n);
+  const name = opens ? `${instalmentName(s.n)} · ${opens.charAt(0).toLowerCase()}${opens.slice(1)}` : instalmentName(s.n);
+  return s.partWords ? `${name} · ${s.partWords}` : name;
 }
 
 /**
@@ -87,6 +91,33 @@ export function clientNext(firm: Firm, projectId: ProjectId, projection?: Pick<P
       place: "/client/payments",
     });
   });
+
+  // Her changes on site (12 Dec): the cost to approve, then the payment once the link is sent.
+  // After the instalment's payment row, so the next instalment stays first.
+  for (const c of firm.clientSiteChanges(projectId)) {
+    if (c.state === "with-client")
+      items.push({
+        key: `change:${c.id}:approve`,
+        kind: "site-change",
+        title: "Approve the change",
+        subject: c.what,
+        chip: { tone: "waiting", words: c.amount === 0 ? "No extra cost" : c.total !== null ? `${inr(c.total)} with GST` : "Waiting" },
+        href: CLIENT_CHANGES_HREF.change(c.id),
+        cta: "Review",
+        place: "/client/changes",
+      });
+    else if (c.state === "to-pay")
+      items.push({
+        key: `change:${c.id}:pay`,
+        kind: "site-change",
+        title: c.total !== null ? `Pay for the change ${inr(c.total)}` : "Pay for the change",
+        subject: c.what,
+        chip: { tone: "waiting", words: c.link ? `Link sent by ${c.link.viaWords}` : "Waiting" },
+        href: CLIENT_CHANGES_HREF.change(c.id),
+        cta: "Mark paid",
+        place: "/client/changes",
+      });
+  }
 
   // Revised pricing for this house: the pricing, then its new schedule. It changes what she pays.
   const priced = firm.revisedPricingFor(projectId);

@@ -21,14 +21,14 @@ import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { hours, inr } from "@/lib/format";
 import { projectTitle } from "@/lib/project-label";
 import { Segmented } from "./bd-ui";
-import { useMe } from "./prospect-bits";
+import { useActor, useMe } from "./prospect-bits";
 
 // Escalations: only the client requests a Project Head passed to BD because they are
 // commercial (waive the fee or not). Routine hour and design requests stay with the head.
 
 function SettleForm({ r, onDone }: { r: ClientRequestView; onDone: () => void }) {
   const demo = useDemo();
-  const meId = useMe();
+  const actor = useActor();
   const pause = usePause();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [note, setNote] = useState("");
@@ -51,7 +51,7 @@ function SettleForm({ r, onDone }: { r: ClientRequestView; onDone: () => void })
           what: `${r.title}, settled`,
           origin: buttonRef.current,
           commit: () => {
-            settleEscalation(r.id, note, waive === "waive", meId);
+            settleEscalation(r.id, note, waive === "waive", actor);
             onDone();
           },
         });

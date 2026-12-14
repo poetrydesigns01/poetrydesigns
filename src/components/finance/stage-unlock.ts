@@ -40,6 +40,10 @@ export function stageUnlock(firm: Firm, projectId: ProjectId, n: number): StageU
     return { ...base, chip: `Stage ${n} open`, tone: "done", opens: false, full: `Stage ${n} is open for the site.`, part: "" };
   }
   const part = `Stage ${n} stays locked until the rest is in.`;
+  // The sign-up advance holds stage 1 as well: this instalment alone does not open it.
+  if (stage.lockedBy.signUp) {
+    return { ...base, chip: `Opens stage ${n} after the sign-up`, tone: "locked", opens: false, full: `Stage ${n} then opens by itself once the sign-up is received.`, part };
+  }
   if (stage.lockedBy.payment && !stage.lockedBy.stageBefore) {
     return { ...base, chip: `Opens stage ${n}`, tone: "progress", opens: true, full: `Opens stage ${n} for the site: ${stage.work}.`, part };
   }

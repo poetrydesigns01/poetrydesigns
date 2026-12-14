@@ -4,7 +4,6 @@
 import {
   DUPLICATE_MONTHS,
   PROSPECT_IDLE_DAYS,
-  seedProspects,
   type AssetClass,
   type Enquiry,
   type LeadContactHow,
@@ -13,10 +12,11 @@ import {
   type ProspectLevel,
   type SeedDeskEvent,
 } from "./bd-data";
-import { TODAY } from "./demo-data";
 import type { CategoryId, DraftId, DraftStep1, FirmEvent, PersonId, ProjectId } from "./firm-data";
 import { addDays, datePart, daysBetween } from "./format";
 import type { Tone } from "./portal";
+import { today } from "./clock";
+import { seedRecords } from "./seed";
 
 // Prospects before they sign up ("Under discussion"), worked out from the seed and the tab's
 // events, and the duplicate rule: a phone or email held by a prospect or a customer
@@ -248,7 +248,7 @@ export function deriveProspects(events: FirmEvent[]): ProspectView[] {
     projectId?: ProjectId;
     history: ProspectStep[];
   };
-  const list: Working[] = seedProspects.map((s) => {
+  const list: Working[] = seedRecords().prospects.map((s) => {
     const history: ProspectStep[] = [{ kind: "registered", at: s.registeredAt, by: s.assigned?.from ?? s.advisor, level: 0 }];
     if (s.assigned) history.push({ kind: "reassigned", at: s.assigned.at, by: s.assigned.by, from: s.assigned.from, to: s.advisor });
     for (const l of s.levels) history.push({ kind: "level", at: l.at, by: s.advisor, level: l.level, note: l.note });
@@ -327,7 +327,9 @@ export function deriveProspects(events: FirmEvent[]): ProspectView[] {
     } else if (ev.kind === "prospect.converted") {
       if (p.converted || p.dropped) continue;
       p.converted = { ...ev.signUp, at: ev.at, draftId: ev.draftId };
-      p.projectId = ev.draftId === "kulkarni" ? "kulkarni" : undefined;
+      // The project its draft opened into (Kulkarni's waits in the sample as a draft project).
+      const opened = events.find((x) => x.kind === "workspace.opened" && x.draftId === ev.draftId);
+      p.projectId = ev.draftId === "kulkarni" ? "kulkarni" : opened?.kind === "workspace.opened" ? opened.projectId : undefined;
       p.history.push({ kind: "converted", at: ev.at, by: ev.by });
     }
   }
@@ -336,13 +338,13 @@ export function deriveProspects(events: FirmEvent[]): ProspectView[] {
     .map((p): ProspectView => {
       const status: ProspectStatus = p.converted ? "converted" : p.dropped ? "dropped" : "active";
       const meta = PROSPECT_LEVELS[p.level];
-      const idleDays = Math.max(0, daysBetween(datePart(p.lastMoveAt), TODAY));
+      const idleDays = Math.max(0, daysBetween(datePart(p.lastMoveAt), today()));
       const registeredOn = datePart(p.registeredAt);
       const source = leadSourceOf(p.enquiry);
       // New until the first contact logged or the first level move; dropping it or signing up ends it too.
       const isNew = status === "active" && p.level === 0 && !p.moved && !p.contactedAt;
       const quietSince = p.lastContactAt && p.lastContactAt > p.lastMoveAt ? p.lastContactAt : p.lastMoveAt;
-      const quietDays = Math.max(0, daysBetween(datePart(quietSince), TODAY));
+      const quietDays = Math.max(0, daysBetween(datePart(quietSince), today()));
       return {
         ...p.enquiry,
         id: p.id,
@@ -415,7 +417,7 @@ export function findDuplicateIn(
   holders: ContactHolder[],
   phone: string,
   email: string,
-  at: string = TODAY,
+  at: string = today(),
   except?: string,
 ): DuplicateMatch | null {
   const p = phoneKey(phone);

@@ -9,10 +9,11 @@ import { CLIENT_PAGE } from "@/components/client-home/page-frame";
 import { DecisionProof, DecisionStep, useDecision } from "@/components/designs/decision";
 import { DesignSheet } from "@/components/designs/design-sheet";
 import { CheckIcon, ChevronLeftIcon, EyeIcon, LockIcon, PencilIcon, UploadIcon } from "@/components/designs/icons";
-import { initials, proofStamp, useDesignItem, type ItemView } from "@/components/designs/items";
+import { initials, proofStamp, useBeforePortal, useDesignItem, type ItemView } from "@/components/designs/items";
 import { STAGE_ICON } from "@/components/designs/stage-table";
 import { StatusChip } from "@/components/register/status-chip";
-import { useDemo } from "@/lib/demo-store";
+import { BEFORE_PORTAL_WORDS } from "@/lib/clean-start";
+import { useClientHouse, useDemo, useStoreReady } from "@/lib/demo-store";
 import { formatDate } from "@/lib/format";
 
 // One design item, view only: the sheet, a version switch, and her decision beside it.
@@ -36,7 +37,7 @@ function VersionSwitch({ item, shown, onPick }: { item: ItemView; shown: number;
             aria-pressed={on}
             aria-label={`Version ${v.version}${v.version === item.version ? ", latest" : ""}`}
             onClick={() => onPick(v.version)}
-            className={`figure grid min-h-11 min-w-11 cursor-pointer place-items-center rounded-full px-3 text-15 transition-colors ${
+            className={`figure grid min-h-11 min-w-11 cursor-pointer place-items-center rounded-full px-3 text-15 ${
               on ? "bg-rosewood text-lime" : "text-ink hover:bg-white/60"
             }`}
           >
@@ -91,6 +92,7 @@ function DecisionPanel({ item, locked }: { item: ItemView; locked: boolean }) {
 
 function Details({ item }: { item: ItemView }) {
   const earlier = item.versions.slice(0, -1).reverse();
+  const beforePortal = useBeforePortal(item.decidedAt);
   return (
     <section aria-label="Details" className="glass p-4 sm:p-5">
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-15">
@@ -105,9 +107,13 @@ function Details({ item }: { item: ItemView }) {
           <span className="truncate">{item.preparedByName}</span>
         </dd>
         <dt className="text-ink-soft">Uploaded</dt>
-        <dd className="figure text-ink">{item.uploadedAt ? formatDate(item.uploadedAt) : "Not uploaded"}</dd>
+        <dd className="figure text-ink">
+          {beforePortal ? BEFORE_PORTAL_WORDS : item.uploadedAt ? formatDate(item.uploadedAt) : "Not uploaded"}
+        </dd>
         <dt className="text-ink-soft">Viewed</dt>
-        <dd className="figure text-ink">{item.viewedAt ? proofStamp(item.viewedAt) : "Not viewed"}</dd>
+        <dd className="figure text-ink">
+          {beforePortal ? BEFORE_PORTAL_WORDS : item.viewedAt ? proofStamp(item.viewedAt) : "Not viewed"}
+        </dd>
       </dl>
 
       {earlier.length > 0 && (
@@ -133,20 +139,44 @@ function Details({ item }: { item: ItemView }) {
   );
 }
 
+/** An id this house has no design for: one plain card and the way back. */
+function DesignNotFound() {
+  return (
+    <div className={CLIENT_PAGE}>
+      <section className="glass grid justify-items-start gap-3 p-5 sm:p-6" aria-labelledby="design-missing">
+        <h1 id="design-missing" className="display text-22 text-ink">
+          Design not found
+        </h1>
+        <p className="text-17 text-ink">This design is not on your home. Your designs are listed in Designs.</p>
+        <Link href="/client/designs" className="btn btn-glass gap-2">
+          <ChevronLeftIcon className="size-5" />
+          Designs
+        </Link>
+      </section>
+    </div>
+  );
+}
+
 export function DesignViewer({ id }: { id: string }) {
   const demo = useDemo();
+  const ready = useStoreReady();
   const { item, stage } = useDesignItem(id);
   const latest = item?.version ?? null;
   const [picked, setPicked] = useState<number | null>(null);
   const locked = stage?.locked ?? false;
 
-  // Opening the item marks its newest version seen, once. The store skips it if already seen.
-  const recordView = useEffectEvent(() => demo.viewDesignItem(id));
+  // Opening the item marks its newest version seen, once, on the house she is looking at. The
+  // store skips it if already seen.
+  const { projectId } = useClientHouse();
+  const recordView = useEffectEvent(() => {
+    if (projectId) demo.viewDesignItem(projectId, id);
+  });
   useEffect(() => {
     if (latest !== null && !locked) recordView();
   }, [id, latest, locked]);
 
-  if (!item) return null;
+  if (!ready) return null;
+  if (!item) return <DesignNotFound />;
 
   const shown = picked !== null && item.versions.some((v) => v.version === picked) ? picked : latest;
   const shownVersion = item.versions.find((v) => v.version === shown);

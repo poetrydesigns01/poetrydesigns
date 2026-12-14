@@ -3,7 +3,7 @@
  */
 import { MyRequests } from "@/components/site/my-requests";
 
-// Every request this person has raised from site, newest first, with where each has got to.
+// Material requests, open and received, each with its four steps: Requested, Accepted, Dispatched, Received.
 export default function SiteRequestsPage() {
   return <MyRequests />;
 }

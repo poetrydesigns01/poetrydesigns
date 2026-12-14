@@ -21,6 +21,7 @@ const KINDS: [ClientNextKind, string, string][] = [
   ["design", "design", "designs"],
   ["fee", "cost", "costs"],
   ["change", "change", "changes"],
+  ["site-change", "change on site", "changes on site"],
   ["letter", "letter", "letters"],
 ];
 

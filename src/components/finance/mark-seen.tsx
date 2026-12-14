@@ -9,7 +9,7 @@ import type { PersonId } from "@/lib/firm-data";
 import { focusReturn } from "./focus-return";
 
 // "Mark seen": one tap, then the five-second pause, then the request is stamped Seen and
-// the site engineer's ladder moves on. The button is set aside (not disabled) while a pause
+// the project engineer's ladder moves on. The button is set aside (not disabled) while a pause
 // runs, so Cancel can hand focus back to it.
 
 export function MarkSeen({

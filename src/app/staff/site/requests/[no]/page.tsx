@@ -1,16 +1,13 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { requestNumberOf } from "@/app/staff/request-guard";
+import { requestNumberOf, sampleRequestParams } from "@/app/staff/request-guard";
 import { RequestDetail } from "@/components/site/request-detail";
-import { REQUEST_NUMBERS } from "@/lib/firm-data";
 
-// The seed requests, and the numbers the demo will hand out next, so a request raised in
-// this tab can be opened too.
+// Any number opens, so a request raised in this tab can too; the sample's are built ahead.
 export function generateStaticParams() {
-  return REQUEST_NUMBERS.map((no) => ({ no }));
+  return sampleRequestParams();
 }
 
 export default function SiteRequestPage({ params }: PageProps<"/staff/site/requests/[no]">) {
@@ -23,6 +20,5 @@ export default function SiteRequestPage({ params }: PageProps<"/staff/site/reque
 
 async function RequestFromParams({ params }: { params: Promise<{ no: string }> }) {
   const no = requestNumberOf((await params).no);
-  if (!no) notFound();
   return <RequestDetail no={no} />;
 }

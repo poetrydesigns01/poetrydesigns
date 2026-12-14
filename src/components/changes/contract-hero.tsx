@@ -5,7 +5,9 @@
 
 import { withGst } from "@/lib/demo-data";
 import { useFirm, useProjection } from "@/lib/demo-store";
+import type { ProjectId } from "@/lib/firm-data";
 import { addDays, formatDate, inr, inrDelta } from "@/lib/format";
+import { clientMoney } from "@/lib/money";
 import { PRICE_WORDS } from "@/lib/words";
 
 // What the home costs her now, with GST first and largest (the net cost before GST second and
@@ -13,20 +15,31 @@ import { PRICE_WORDS } from "@/lib/words";
 // changes added, each with GST first, and the handover with its extra days.
 // The handover and its days come from the plan, so a change approved before construction
 // (already in the plan) adds none. While a change is previewed the figure and the handover
-// show it.
+// show it. The preview of the architect's recommended changes lives in the older projection,
+// which holds the sample's first house only (`withProjection`). The net cost and what changes
+// added come from the firm for every house, a change she approved on site included.
 
-export function ContractHero() {
+export function ContractHero({ projectId, withProjection }: { projectId: ProjectId; withProjection: boolean }) {
   const projection = useProjection();
-  const timeline = useFirm().timeline("iyer");
-  const { changes, agreedValue, triedValue, triedCost, triedDays, handoverAgreed, handoverTried, tried } = projection;
+  const firm = useFirm();
+  const timeline = firm.timeline(projectId);
+  const { triedCost, triedDays, handoverAgreed, handoverTried } = projection;
+  const tried = withProjection ? projection.tried : [];
 
-  const approved = changes.filter((change) => change.status === "approved");
-  const addedCost = approved.reduce((sum, change) => sum + change.cost, 0);
-  const signed = agreedValue - addedCost;
+  // The same net cost her Home, Record and Payments read (clientMoney): the contract value as
+  // signed, every approved cost change and every approved change on site.
+  const money = clientMoney(firm, projectId);
+  const net = money?.netCost ?? 0;
+  const addedCost = money?.added.amount ?? 0;
+  const signed = net - addedCost;
   const previewing = tried.length > 0;
-  const shown = previewing ? triedValue : agreedValue;
-  const planned = timeline?.handoverExpected ?? handoverAgreed;
-  const handover = timeline ? (previewing ? addDays(planned, triedDays) : planned) : previewing ? handoverTried : handoverAgreed;
+  const shown = previewing ? net + triedCost : net;
+  // With GST: her one total (the rows she pays added up) and what changes added to the signed
+  // total; a preview adds the tried changes to it.
+  const shownTotal = previewing ? withGst(shown).total : (money?.total ?? withGst(shown).total);
+  const addedTotal = money ? money.added.total : withGst(addedCost).total;
+  const planned = timeline?.handoverExpected ?? (withProjection ? handoverAgreed : "");
+  const handover = timeline ? (previewing ? addDays(planned, triedDays) : planned) : previewing ? handoverTried : planned;
   const extraDays = (timeline?.extraDays ?? 0) + (previewing ? triedDays : 0);
 
   return (
@@ -40,7 +53,7 @@ export function ContractHero() {
           {previewing && <span className="glass-chip chip-waiting">Preview</span>}
         </div>
         <p className="mt-1 figure display-lg" aria-live="polite">
-          {inr(withGst(shown).total)}
+          {inr(shownTotal)}
         </p>
         <p className="text-15 text-lime/75">
           {PRICE_WORDS.net} <span className="figure">{inr(shown)}</span> {PRICE_WORDS.beforeGst}
@@ -56,7 +69,7 @@ export function ContractHero() {
         <div className="glass-inner px-3 py-2.5 lg:px-4 lg:py-3">
           <dt className="lettering text-lime/75">{PRICE_WORDS.contract}</dt>
           <dd className="grid">
-            <span className="figure text-17 lg:text-22">{inr(withGst(signed).total)}</span>
+            <span className="figure text-17 lg:text-22">{inr(money ? money.signed.total : withGst(signed).total)}</span>
             <span className="text-13 text-lime/75">
               <span className="figure">{inr(signed)}</span> {PRICE_WORDS.beforeGst}
             </span>
@@ -65,7 +78,7 @@ export function ContractHero() {
         <div className="glass-inner px-3 py-2.5 lg:px-4 lg:py-3">
           <dt className="lettering text-lime/75">{PRICE_WORDS.changes}</dt>
           <dd className="grid">
-            <span className="figure text-17 lg:text-22">{inrDelta(withGst(addedCost).total)}</span>
+            <span className="figure text-17 lg:text-22">{inrDelta(addedTotal)}</span>
             <span className="text-13 text-lime/75">
               <span className="figure">{inrDelta(addedCost)}</span> {PRICE_WORDS.beforeGst}
             </span>
@@ -74,7 +87,7 @@ export function ContractHero() {
         <div className="glass-inner col-span-2 px-3 py-2.5 sm:col-span-1 lg:px-4 lg:py-3">
           <dt className="lettering text-lime/75">Handover</dt>
           <dd className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="figure text-17 lg:text-22">{formatDate(handover)}</span>
+            <span className="figure text-17 lg:text-22">{handover ? formatDate(handover) : "To be set"}</span>
             {extraDays > 0 && <span className="glass-chip chip-late">+{extraDays} days</span>}
           </dd>
         </div>

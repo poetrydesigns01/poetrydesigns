@@ -3,8 +3,6 @@
  */
 import {
   isBusinessHead,
-  projects,
-  seedDrafts,
   type DraftId,
   type FirmEvent,
   type LogEntry,
@@ -15,12 +13,12 @@ import { inr } from "./format";
 import {
   PRICING_KINDS,
   SEED_RACK_RATES,
-  seedPricingEvents,
   type PricingEventKind,
   type RackRateField,
   type RackRateId,
 } from "./pricing-data";
 import { SPEC_SHEETS } from "./spec-sheets";
+import { seedRecords } from "./seed";
 
 // The record log's line for the spec and revised pricing events (pricing-data.ts). Kept
 // apart, like desk-log.ts, so projection.ts only hands over its name helpers. A revised
@@ -28,20 +26,33 @@ import { SPEC_SHEETS } from "./spec-sheets";
 
 type Words = Pick<LogEntry, "action"> & Partial<Pick<LogEntry, "projectId" | "reason" | "detail">>;
 
+/** The Net cost as a revised pricing line says it: ": net cost ₹63,06,000 before GST". */
+const NET_COST_CLAUSE = /: net cost ₹[\d,]+ before GST/g;
+
+/**
+ * A record line without its Net cost, for those who may not see it (everyone but the admin,
+ * business development and finance; lib/visibility.ts canSeeNetCost). "Approved revised
+ * pricing for Sharma Villa and sent it to the client: net cost ₹63,06,000 before GST." reads
+ * "Approved revised pricing for Sharma Villa and sent it to the client."
+ */
+export function withoutNetCost(text: string): string {
+  return text.replace(NET_COST_CLAUSE, "");
+}
+
 function isPricing(event: FirmEvent): event is Extract<FirmEvent, { kind: PricingEventKind }> {
   return PRICING_KINDS.has(event.kind);
 }
 
 /** The addendum a project's revised pricing became: one after the addenda it had before the demo. */
 function addendumOf(projectId: ProjectId): string {
-  const before = projects.find((p) => p.id === projectId)?.revisions.length ?? 0;
+  const before = seedRecords().projects.find((p) => p.id === projectId)?.revisions.length ?? 0;
   return `Addendum ${before + 1}`;
 }
 
 /** A draft as the record names it: its client, or Kulkarni Eco Home. */
 function draftWords(id: DraftId): string {
   if (id === "kulkarni") return "Kulkarni Eco Home";
-  const client = seedDrafts.find((d) => d.id === id)?.step1?.clients[0];
+  const client = seedRecords().drafts.find((d) => d.id === id)?.step1?.clients[0];
   return client ? `${client}’s draft` : "the new draft";
 }
 
@@ -60,7 +71,7 @@ function rackWords(id: RackRateId, field: RackRateField): string {
 export function pricingSentToClient(events: FirmEvent[]): Map<string, PersonId> {
   const state = new Map<string, { at: "draft" | "submitted" | "sent" | "returned" | "approved"; from?: PersonId }>();
   const sent = new Map<string, PersonId>();
-  const all: FirmEvent[] = [...(seedPricingEvents as FirmEvent[]), ...events];
+  const all: FirmEvent[] = [...(seedRecords().pricingEvents as FirmEvent[]), ...events];
   for (const e of all) {
     if (!e.kind.startsWith("revised-pricing.") && e.kind !== "estimate.approved") continue;
     const id = "pricingId" in e && typeof e.pricingId === "string" ? e.pricingId : "rp-iyer-cottage";

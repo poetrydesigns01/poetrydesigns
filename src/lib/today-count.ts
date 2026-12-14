@@ -1,12 +1,13 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { TODAY } from "./demo-data";
 import { sortAttention, tierOf, waitedDaysOf, type AttentionItem } from "./desk";
 import type { DrawingWaitRow } from "./drawings";
 import type { Firm } from "./firm";
 import type { PersonId, ProjectId, StaffRole } from "./firm-data";
 import { urgentWords, waitingHeadline } from "./words";
+import { ARCHITECT_PLACE_HREF, SITE_PLACE_HREF } from "./staff-routes";
+import { today } from "./clock";
 
 // What each staff Today lists, worked out once, so the board and the rail always agree: the
 // board shows `todayItems` as its "Waiting on you" rows and the rail's Today figure is their
@@ -40,7 +41,7 @@ function planRows(firm: Firm): AttentionItem[] {
   return firm.projects
     .filter((p) => p.phase !== "draft" && firm.plan(p.id) === null)
     .map((p): AttentionItem => {
-      const since = p.invitedAt ?? TODAY;
+      const since = p.invitedAt ?? today();
       const waitedDays = waitedDaysOf(since);
       return {
         id: `no-plan:${p.id}`,
@@ -156,9 +157,30 @@ export function projectItems(firm: Firm, role: StaffRole, person: PersonId, proj
 }
 
 /**
+ * The row ids each list place also counts (Poetry, 12 Dec, D19): the site's and the architect's
+ * rows open where the work is (a stage screen, a change page), so a place counts its rows by the
+ * start of their id as well as by where they open. Keyed by the place's address.
+ */
+export const PLACE_ROW_PREFIXES: Record<string, string[]> = {
+  [SITE_PLACE_HREF.tasks]: ["instruction:", "hold:"],
+  [SITE_PLACE_HREF.drawings]: ["drawing-receive:", "drawing-query:", "drawing-answer:"],
+  [SITE_PLACE_HREF.requests]: ["mr:"],
+  [ARCHITECT_PLACE_HREF.drawings]: ["drawing:", "drawing-fix:", "drawing-flag:", "drawing-query:", "drawing-answer:", "design:"],
+  [ARCHITECT_PLACE_HREF.requests]: ["change:", "change-msg:", "req:"],
+  [ARCHITECT_PLACE_HREF.tasks]: ["task:"],
+  // No prefix of its own: listed so a row that opens on Team (a senior architect's review of a
+  // junior's task) counts there only, not under Tasks too.
+  "/staff/architect/team": [],
+};
+
+/** Every place a prefix table names: a row that opens on one of them belongs to it, not to another place by its id. */
+const PREFIX_PLACES = Object.keys(PLACE_ROW_PREFIXES);
+
+/**
  * The rows a list place in the rail counts: the Today rows that open on it (`hrefs`: the
- * place, and any page that belongs to it such as a draft's estimate). Pass the project its
- * page shows, or "all" for a page that lists every project whatever the switch says.
+ * place, and any page that belongs to it such as a draft's estimate), and the rows whose id
+ * starts with one of its prefixes (PLACE_ROW_PREFIXES) unless they open on another place. Pass
+ * the project its page shows, or "all" for a page that lists every project whatever the switch says.
  */
 export function placeItems(
   firm: Firm,
@@ -167,7 +189,13 @@ export function placeItems(
   scope: TodayScope,
   hrefs: string[],
 ): AttentionItem[] {
-  return todayItems(firm, role, person, scope).filter((x) => hrefs.some((h) => opensOn(x.href, h)));
+  const prefixes = hrefs.flatMap((h) => PLACE_ROW_PREFIXES[h] ?? []);
+  const others = PREFIX_PLACES.filter((place) => !hrefs.includes(place));
+  return todayItems(firm, role, person, scope).filter(
+    (x) =>
+      hrefs.some((h) => opensOn(x.href, h)) ||
+      (prefixes.some((p) => x.id.startsWith(p)) && !others.some((place) => opensOn(x.href, place))),
+  );
 }
 
 /**
@@ -189,10 +217,14 @@ export type HeadColumns = {
   watch: { engineer: DrawingWaitRow[]; team: DrawingWaitRow[] };
 };
 
+/** The rows the engineer and Project Manager column holds: flags to answer, revisions to accept, questions, change messages. */
+const ENGINEER_ROW_PREFIXES = ["drawing-flag:", "drawing-receive:", "drawing-query:", "drawing-answer:", "change-msg:"];
+
 export function headColumns(firm: Firm, person: PersonId, scope: TodayScope): HeadColumns {
   const rows = todayItems(firm, "architect", person, scope);
-  const client = rows.filter((x) => x.kind === "request");
-  const engineer = rows.filter((x) => x.kind !== "request" && (x.id.startsWith("drawing-flag:") || x.id.startsWith("drawing-receive:")));
+  // Client requests and client changes; then the site's (Project Manager and engineers); then the rest.
+  const client = rows.filter((x) => x.kind === "request" || x.id.startsWith("change:"));
+  const engineer = rows.filter((x) => !client.includes(x) && ENGINEER_ROW_PREFIXES.some((p) => x.id.startsWith(p)));
   const team = rows.filter((x) => !client.includes(x) && !engineer.includes(x));
   const here = <T extends { projectId: ProjectId }>(list: T[]) => (scope === "all" ? list : list.filter((r) => r.projectId === scope));
   const all = firm.headWaiting(person);
@@ -207,4 +239,35 @@ export function headColumns(firm: Firm, person: PersonId, scope: TodayScope): He
     urgent: { client: urgentCount(client), engineer: urgentCount(engineer), team: urgentCount(team), all: urgentCount(rows) },
     watch: { engineer: watchEngineer, team: here(all.team) },
   };
+}
+
+/** One line of the architect dashboard's task summary. */
+type SummaryLine = { key: "client" | "engineer" | "team" | "drawings" | "changes" | "reviews"; label: string; count: number; urgent: number };
+
+/**
+ * The architect dashboard's task summary (Poetry, 12 Dec, D22): the three sections at the top
+ * (client requests, engineer and Project Manager requests, team tasks) and the same rows by
+ * kind, so the left summary and the sections always add up to Today.
+ */
+export function architectTaskSummary(
+  firm: Firm,
+  person: PersonId,
+  scope: TodayScope,
+): { client: number; engineer: number; team: number; total: number; urgent: number; lines: SummaryLine[]; words: string } {
+  const cols = headColumns(firm, person, scope);
+  const all = [...cols.client, ...cols.engineer, ...cols.team];
+  const count = (test: (x: AttentionItem) => boolean) => {
+    const mine = all.filter(test);
+    return { count: mine.length, urgent: urgentCount(mine) };
+  };
+  const lines: SummaryLine[] = [
+    { key: "client", label: "Client requests", count: cols.client.length, urgent: cols.urgent.client },
+    { key: "engineer", label: "Engineer and PM requests", count: cols.engineer.length, urgent: cols.urgent.engineer },
+    { key: "team", label: "Team tasks", count: cols.team.length, urgent: cols.urgent.team },
+    { key: "drawings", label: "Drawings", ...count((x) => x.kind === "drawing" || x.id.startsWith("design:")) },
+    { key: "changes", label: "Client changes", ...count((x) => x.id.startsWith("change:") || x.id.startsWith("change-msg:")) },
+    { key: "reviews", label: "Reviews", ...count((x) => x.kind === "review") },
+  ];
+  const words = cols.count === 0 ? "Nothing waiting" : lines.slice(0, 3).filter((l) => l.count > 0).map((l) => `${l.count} ${l.label.toLowerCase()}`).join(" · ");
+  return { client: cols.client.length, engineer: cols.engineer.length, team: cols.team.length, total: cols.count, urgent: cols.urgent.all, lines, words };
 }

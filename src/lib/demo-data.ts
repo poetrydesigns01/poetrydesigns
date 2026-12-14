@@ -9,7 +9,7 @@
 
 export const GST_RATE = 0.18;
 
-/** The demo is frozen on this day so screens always tell the same story. */
+/** The base day the sample is written around (lib/dataset.ts SAMPLE_DAY). A tab moves every sample date from it to its own day (lib/seed.ts). */
 export const TODAY = "2026-11-11";
 
 export const client = {
@@ -181,7 +181,7 @@ export const milestones: Milestone[] = [
     percent: 8,
     amount: 696800,
     status: "upcoming",
-    expected: "November 2026",
+    expected: "{{2026-11-15|month-year}}",
   },
   {
     id: 7,
@@ -190,7 +190,7 @@ export const milestones: Milestone[] = [
     percent: 8,
     amount: 696800,
     status: "upcoming",
-    expected: "December 2026",
+    expected: "{{2026-12-15|month-year}}",
   },
   {
     id: 8,
@@ -199,7 +199,7 @@ export const milestones: Milestone[] = [
     percent: 8,
     amount: 696800,
     status: "upcoming",
-    expected: "January 2027",
+    expected: "{{2027-01-15|month-year}}",
   },
   {
     id: 9,
@@ -208,7 +208,7 @@ export const milestones: Milestone[] = [
     percent: 8,
     amount: 696800,
     status: "upcoming",
-    expected: "March 2027",
+    expected: "{{2027-03-15|month-year}}",
   },
   {
     id: 10,
@@ -217,7 +217,7 @@ export const milestones: Milestone[] = [
     percent: 3,
     amount: 261300,
     status: "upcoming",
-    expected: "April 2027",
+    expected: "{{2027-04-15|month-year}}",
   },
 ];
 
@@ -544,7 +544,7 @@ export const tasks: Task[] = [
     assignedBy: "Vikram Desai",
     assignedOn: "2026-11-10",
     due: "2026-11-13",
-    dueLabel: "Fri 13 Nov, 12:00 pm",
+    dueLabel: "{{2026-11-13T12:00|weekday-time}}",
     status: "planned",
     loggedHours: 0,
   },
@@ -556,7 +556,7 @@ export const tasks: Task[] = [
     assignedBy: "Vikram Desai",
     assignedOn: "2026-11-04",
     due: "2026-11-10",
-    dueLabel: "Tue 10 Nov, 6:00 pm",
+    dueLabel: "{{2026-11-10T18:00|weekday-time}}",
     status: "revision",
     loggedHours: 3.5,
     note: "Baluster spacing is over 100 mm near the landing. Please tighten it and resubmit.",
@@ -569,7 +569,7 @@ export const tasks: Task[] = [
     assignedBy: "Vikram Desai",
     assignedOn: "2026-11-05",
     due: "2026-11-10",
-    dueLabel: "Tue 10 Nov, 6:00 pm",
+    dueLabel: "{{2026-11-10T18:00|weekday-time}}",
     status: "submitted",
     loggedHours: 4,
   },
@@ -581,7 +581,7 @@ export const tasks: Task[] = [
     assignedBy: "Vikram Desai",
     assignedOn: "2026-11-02",
     due: "2026-11-09",
-    dueLabel: "Mon 9 Nov, 6:00 pm",
+    dueLabel: "{{2026-11-09T18:00|weekday-time}}",
     status: "accepted",
     loggedHours: 6,
   },

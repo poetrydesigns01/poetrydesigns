@@ -66,6 +66,19 @@ type PauseApi = {
 
 const PauseContext = createContext<PauseApi | null>(null);
 
+/** The control that has the focus: the button just pressed, in a click or submit handler. */
+function activeControl(): HTMLElement | null {
+  const el = typeof document === "undefined" ? null : document.activeElement;
+  return el instanceof HTMLElement && el !== document.body ? el : null;
+}
+
+/** The register row (`data-row-id`) that holds `el`, if any. */
+function rowOf(el: HTMLElement | null): { rowId: string; target: HTMLElement | null } | null {
+  const row = el?.closest<HTMLElement>("[data-row-id]");
+  const rowId = row?.dataset.rowId;
+  return rowId ? { rowId, target: el } : null;
+}
+
 /**
  * Runs `callback` when this component is hidden (its route is kept but not shown) or goes
  * away. Hidden routes stay mounted, so this is where a timer or a half-done thing is settled.
@@ -105,7 +118,10 @@ export function PauseProvider({ children }: { children: ReactNode }) {
       start: (p, owner) => {
         // One pause at a time: the one already running is recorded now.
         commitRunning();
-        const row = lastRow.current;
+        // The row the pause came from: one marked as the click passed through it, else the row
+        // that holds the control that started it (the panel's own button sits inside its row),
+        // so closing that row's panel backs out of this pause.
+        const row = lastRow.current ?? rowOf(p.origin ?? activeControl());
         lastRow.current = null;
         seq.current += 1;
         const next: Running = {

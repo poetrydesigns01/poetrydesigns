@@ -3,7 +3,8 @@
  */
 import { ArchitectDesigns } from "@/components/architect/designs";
 
-// Every sheet with its version shelf, and the inline upload of a new version.
+// Design drawings: every design sheet with its version shelf and the inline upload of a new
+// version, and beside it the house's construction drawings stage by stage.
 export default function ArchitectDesignsPage() {
   return <ArchitectDesigns />;
 }

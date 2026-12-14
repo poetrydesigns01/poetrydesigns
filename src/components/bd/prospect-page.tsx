@@ -9,7 +9,7 @@ import { dated, Panel, rowBtn } from "@/components/architect/glass-ui";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { arrivedWords, DESK_HREF } from "@/lib/desk";
-import { useDemo, useFirm } from "@/lib/demo-store";
+import { useDemo, useFirm, useStoreReady } from "@/lib/demo-store";
 import { formatDate, inr } from "@/lib/format";
 import {
   ASSET_WORDS,
@@ -24,10 +24,12 @@ import {
   type ProspectStep,
   type ProspectView,
 } from "@/lib/prospects";
+import { useTabTitle } from "@/components/shared/tab-title";
+import { MissingRecord } from "./bd-ui";
 import { budgetWords } from "./bd-words";
 import { AssignLead, LogContact } from "./lead-actions";
 import { SourceChip, SourceIcon } from "./lead-source";
-import { IdleChip, ProspectActions, useMe } from "./prospect-bits";
+import { IdleChip, ProspectActions, useActor, useMe } from "./prospect-bits";
 
 // One prospect: the enquiry as taken (and where the lead came from), and where the discussion
 // stands, with contact, the level, the sign-up and dropping at the side. Whoever holds it, or
@@ -104,21 +106,31 @@ function ContactPanel({ p }: { p: ProspectView }) {
   );
 }
 
+/** A lead by its address: any enquiry this tab holds, else a plain "not found" card. */
 export function ProspectPage({ id }: { id: string }) {
+  const firm = useFirm();
+  const ready = useStoreReady();
+  const p = firm.prospect(id);
+  useTabTitle(p?.owner, UNDER_DISCUSSION);
+  // Before the tab's own records are read, an enquiry taken in this tab is not known yet: wait.
+  if (!ready) return null;
+  if (!p)
+    return (
+      <MissingRecord
+        place={UNDER_DISCUSSION}
+        words="No enquiry at this address"
+        back={{ label: `Back to ${UNDER_DISCUSSION}`, href: DESK_HREF.prospects }}
+      />
+    );
+  return <Prospect p={p} />;
+}
+
+function Prospect({ p }: { p: ProspectView }) {
   const firm = useFirm();
   const demo = useDemo();
   const meId = useMe();
+  const actor = useActor();
   const pause = usePause();
-  const p = firm.prospect(id);
-
-  if (!p) {
-    return (
-      <>
-        <StaffBoard place={UNDER_DISCUSSION} headline="Not found" back={{ label: `Back to ${UNDER_DISCUSSION}`, href: DESK_HREF.prospects }} chip={false} />
-        <p className="glass mt-6 px-4 py-3 text-15 text-ink">No such enquiry</p>
-      </>
-    );
-  }
 
   const advisor = firm.person(p.advisor);
   const mine = p.advisor === meId;
@@ -278,7 +290,7 @@ export function ProspectPage({ id }: { id: string }) {
                     pause.start({
                       what: `${p.owner}, reopened`,
                       origin: event.currentTarget,
-                      commit: () => void reopenProspect(p.id, meId),
+                      commit: () => void reopenProspect(p.id, actor),
                     });
                   }}
                 >

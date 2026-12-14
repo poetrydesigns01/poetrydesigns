@@ -8,23 +8,40 @@ import { Icon } from "@/components/admin/glass-kit";
 import { useOnHidden } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { EstimateFigures, EstimateSheet } from "@/components/reports/estimate-sheet";
-import { useFirm, useViewer } from "@/lib/demo-store";
+import { useFirm, useStoreReady } from "@/lib/demo-store";
 import { estimate, estimateInputFor, type EstimateInput } from "@/lib/estimate";
 import type { ProjectId } from "@/lib/firm-data";
 import { formatDate, inr } from "@/lib/format";
 import { postFirst } from "@/lib/posts";
+import { useTabTitle } from "@/components/shared/tab-title";
+import { MissingRecord } from "./bd-ui";
+import { useActor } from "./prospect-bits";
+import { draftName } from "./bd-words";
 
 // One estimate on an A4 sheet that prints alone, with a side column from 1024 px: the
-// figures (Kulkarni Eco Home's draft only) and the grand total. The figures tried here are
-// not saved; leaving the screen lets them go. A rate below the spec sheet is not issued until
-// the Business Head approves that rate (Poetry, 3 Dec): until then the sheet does not print.
+// figures (while the project's onboarding draft is not yet opened) and the grand total. The
+// figures tried here are not saved; leaving the screen lets them go. A rate below the spec
+// sheet is not issued until the Business Head approves that rate (Poetry, 3 Dec): until then
+// the sheet does not print. Any project id opens; one with no estimate shows a "not found" card.
 
 export function EstimatePage({ id }: { id: ProjectId }) {
   const firm = useFirm();
-  const me = useViewer("bd");
+  const ready = useStoreReady();
   const given = estimateInputFor(id, firm);
-  const draft = firm.drafts.find((d) => d.id === "kulkarni");
-  const editable = id === "kulkarni" && !draft?.opened;
+  useTabTitle(given?.name, "Estimate");
+  if (!ready) return null;
+  if (!given)
+    return <MissingRecord place="Estimate" words="No estimate at this address" back={{ label: "Onboarding", href: "/staff/bd/onboard" }} />;
+  return <Estimate id={id} given={given} />;
+}
+
+function Estimate({ id, given }: { id: ProjectId; given: EstimateInput }) {
+  const firm = useFirm();
+  // Whoever signed in (an admin on a BD screen is not the Business Head), else the BD viewer.
+  const me = useActor();
+  // The onboarding draft the project opens from: its figures can be tried until it is opened.
+  const draft = firm.draftOfProject(id);
+  const editable = !!draft && !draft.opened;
   const [tried, setTried] = useState<EstimateInput | null>(null);
   useOnHidden(() => setTried(null));
 
@@ -38,7 +55,7 @@ export function EstimatePage({ id }: { id: ProjectId }) {
   const sheetRate = specId ? firm.spec(specId).rate : null;
   const rate = input?.rate ?? 0;
   const last = draft?.rateApproval?.steps.findLast((s) => s.specId === specId && s.rate === rate);
-  const held = sheetRate !== null && rate > 0 && rate < sheetRate && last?.kind !== "approved" && !firm.isBusinessHead(me.id);
+  const held = sheetRate !== null && rate > 0 && rate < sheetRate && last?.kind !== "approved" && !firm.isBusinessHead(me);
   const head = postFirst(firm, "businessHead");
   const heldLine =
     last?.kind === "requested"
@@ -55,7 +72,7 @@ export function EstimatePage({ id }: { id: ProjectId }) {
         state={result ? (held ? "Held for the rate" : `Valid until ${formatDate(result.validUntil)}`) : "No estimate yet"}
         primary={result && !held ? { label: "Download", onClick: () => window.print() } : undefined}
         chip={false}
-        back={id === "kulkarni" ? { label: "Kulkarni Eco Home", href: "/staff/bd/onboard/kulkarni" } : undefined}
+        back={draft ? { label: draftName(draft), href: `/staff/bd/onboard/${draft.id}` } : undefined}
       />
       {input && result && (
         <div className="mt-6 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_19rem] xl:grid-cols-[minmax(0,1fr)_21rem]">

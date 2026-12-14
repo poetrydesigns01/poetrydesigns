@@ -8,6 +8,7 @@ import { field } from "@/components/register/chips";
 import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
 import { ICON_ACTION, SectionRow } from "@/components/specs/edit-lines";
+import { GFC_TAG, GFC_WORDS, GfcChip, isSettingOut } from "@/components/drawings/drawing-forms";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import {
   DISCIPLINES,
@@ -44,6 +45,7 @@ import { Count, Icon, Panel } from "./glass-kit";
 // type, changes a drawing (name, stage, discipline, when to issue, days per band, site
 // warning days), adds or removes one, or sets the list's site warning days. Each save waits
 // in the pause and is recorded. Projects already opened keep the list they were opened with.
+// The setting-out drawing (S.No 8, or a sheet titled setting out) carries the GFC/GA chip.
 
 type TemplateEvent = Extract<
   FirmEvent,
@@ -62,7 +64,6 @@ function isTemplateEvent(e: FirmEvent): e is TemplateEvent {
   return e.kind.startsWith("drawing-template.");
 }
 
-const ADMIN: PersonId = "shalini";
 
 /** A drawing group named by when it is needed: "Before stage 6 · TF block work" (lib stageLabel). */
 function groupName(no: number): string {
@@ -125,10 +126,10 @@ function leadFrom(text: string): number | null {
   return /^\d{1,3}$/.test(t) ? Number(t) : Number.NaN;
 }
 
-export function DrawingsTab() {
+export function DrawingsTab({ initialCategory }: { initialCategory?: CategoryId }) {
   const demo = useDemo();
   const firm = useFirm();
-  const [category, setCategory] = useState<CategoryId>("city-villa");
+  const [category, setCategory] = useState<CategoryId>(initialCategory ?? "city-villa");
   const list = firm.drawingTemplate(category);
   const events = demo.events.filter(isTemplateEvent).filter((e) => e.category === category);
   const opened = firm.projects.filter((p) => p.category === category && p.phase !== "draft").length;
@@ -188,7 +189,7 @@ function ListHeader({
       what: `${templateOf(category).name} drawings, site warning ${dayWords(days)} ahead`,
       origin: saveRef.current,
       commit: () => {
-        demo.setDrawingLeadDays(category, null, days, ADMIN);
+        demo.setDrawingLeadDays(category, null, days, demo.actor("admin"));
       },
     });
   };
@@ -561,9 +562,9 @@ function DrawingLine({
     pause.start({
       what: `${title}, ${typeName} list`,
       commit: () => {
-        if (daysChanged) demo.setDrawingDays(category, item.id, dayPatch, v.reason, ADMIN);
-        if (Object.keys(patch).length > 0) demo.editTemplateDrawing(category, item.id, patch, v.reason, ADMIN);
-        if (leadChanged) demo.setDrawingLeadDays(category, item.id, lead, ADMIN);
+        if (daysChanged) demo.setDrawingDays(category, item.id, dayPatch, v.reason, demo.actor("admin"));
+        if (Object.keys(patch).length > 0) demo.editTemplateDrawing(category, item.id, patch, v.reason, demo.actor("admin"));
+        if (leadChanged) demo.setDrawingLeadDays(category, item.id, lead, demo.actor("admin"));
         onOpen(false);
       },
     });
@@ -578,7 +579,7 @@ function DrawingLine({
     pause.start({
       what: `Remove ${item.title} from the ${typeName} list`,
       commit: () => {
-        demo.removeTemplateDrawing(category, item.id, why, ADMIN);
+        demo.removeTemplateDrawing(category, item.id, why, demo.actor("admin"));
         onOpen(false);
       },
     });
@@ -599,6 +600,7 @@ function DrawingLine({
         <div className="grid min-w-0 flex-1 gap-0.5">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-15 text-ink">
             {item.title}
+            {isSettingOut(item) && <GfcChip tag={GFC_TAG} words={GFC_WORDS} />}
             {state && <span className="glass-chip chip-progress">{state === "added" ? "Added" : "Changed"}</span>}
           </p>
           <p className="text-13 text-ink-soft">
@@ -699,7 +701,7 @@ function AddDrawing({ list, stage, open, onOpen }: { list: DrawingTemplate; stag
           list.category,
           { title, stage: v.stage, discipline: v.discipline, when: v.when.trim(), before: drawingStage(v.stage).before, leadDays: lead, days },
           v.reason,
-          ADMIN,
+          demo.actor("admin"),
         );
         onOpen(false);
       },

@@ -12,8 +12,7 @@ import { field } from "@/components/register/chips";
 import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
 import { WaitChip } from "@/components/shared/wait-chip";
-import { TODAY } from "@/lib/demo-data";
-import { useDemo, useFirm, useViewer } from "@/lib/demo-store";
+import { useDemo, useFirm } from "@/lib/demo-store";
 import type { AttentionItem, WaitTier } from "@/lib/desk";
 import type { DraftView, Firm } from "@/lib/firm";
 import type { DraftId, PersonId, ProjectId } from "@/lib/firm-data";
@@ -24,20 +23,23 @@ import { projectTitle } from "@/lib/project-label";
 import type { Tone } from "@/lib/portal";
 import type { RateApprovalView } from "@/lib/rate-approval";
 import { approvalsFoldLine } from "@/lib/words";
-import { draftName } from "./bd-words";
-import { STEP_NAMES, type StepNo } from "./draft-steps";
+import { draftNextWords, draftTitle as draftName } from "./draft-steps";
+import { useActor } from "./prospect-bits";
+import { today } from "@/lib/clock";
 
 // Approvals on BD Today (Poetry, 3 Dec). The Business Head sees every rate below its sheet and
 // every revised pricing an executive sent him, and answers each in the row: Approve, or Decline
 // with a note. A business executive sees what she asked him and what came back, and her
-// drafts being set up. Each answer waits in the pause first.
+// drafts being set up. Each answer waits in the pause first. Approve and Decline show only to
+// whoever signed in holding the Business Head post, and are recorded as them; anyone else (the
+// admin too) sees who the row waits for.
 
 type Scope = ProjectId | "all";
 
 /** How many days back an approval stays on the executive's Today. */
 const RECENT_DAYS = 7;
 
-const daysSince = (at: string) => Math.max(0, daysBetween(datePart(at), TODAY));
+const daysSince = (at: string) => Math.max(0, daysBetween(datePart(at), today()));
 
 /** A draft as its board heads it ("Bhandari home"), so a row and the page it opens agree. */
 function draftTitle(firm: Firm, id: DraftId, otherwise: string): string {
@@ -128,8 +130,12 @@ export function headApprovalRows(firm: Firm, items: AttentionItem[], scope: Scop
 }
 
 /** One approval in the Business Head's list: what, who asked, the figures, how long; Approve or Decline with a note. */
-function HeadApprovalRow({ row, me }: { row: HeadRow; me: PersonId }) {
+function HeadApprovalRow({ row }: { row: HeadRow }) {
   const demo = useDemo();
+  const firm = useFirm();
+  // The person signed in: only the Business Head answers, and the answer is recorded as them.
+  const me = useActor();
+  const mayAnswer = firm.isBusinessHead(me);
   const pause = usePause();
   const ids = useId();
   const [declining, setDeclining] = useState(false);
@@ -139,7 +145,7 @@ function HeadApprovalRow({ row, me }: { row: HeadRow; me: PersonId }) {
   const busy = pause.pending !== null;
 
   const approve = (event: MouseEvent<HTMLButtonElement>) => {
-    if (busy) return;
+    if (busy || !mayAnswer) return;
     const { approveRate, headApproveRevisedPricing } = demo;
     const { kind, draftId, projectId } = row;
     pause.start({
@@ -160,7 +166,7 @@ function HeadApprovalRow({ row, me }: { row: HeadRow; me: PersonId }) {
     if (busy) return;
     const words = note.trim();
     setError(words ? "" : "Add a note");
-    if (!words) return;
+    if (!words || !mayAnswer) return;
     const { declineRate, headDeclineRevisedPricing } = demo;
     const { kind, draftId, projectId } = row;
     pause.start({
@@ -197,8 +203,13 @@ function HeadApprovalRow({ row, me }: { row: HeadRow; me: PersonId }) {
         </span>
         {row.note && <span className="truncate text-13 text-ink-soft">“{row.note}”</span>}
       </Link>
+      {!mayAnswer && (
+        <div className="px-1.5 pb-1 sm:px-0 sm:pb-0">
+          <StatusChip tone="waiting">Waiting for {postFirst(firm, "businessHead")}</StatusChip>
+        </div>
+      )}
       {/* While the note is open, its own Decline and Cancel stand in for the row's buttons. */}
-      {!declining && (
+      {mayAnswer && !declining && (
         <div className="grid grid-cols-2 gap-2 px-1.5 pb-1 sm:flex sm:px-0 sm:pb-0">
           <button type="button" className={rowBtn} aria-disabled={busy || undefined} onClick={approve}>
             <Icon name="check" /> Approve
@@ -216,7 +227,7 @@ function HeadApprovalRow({ row, me }: { row: HeadRow; me: PersonId }) {
           </button>
         </div>
       )}
-      {declining && (
+      {mayAnswer && declining && (
         <div role="group" aria-label={`Decline, ${row.title}`} className="grid gap-2 px-1.5 pb-1.5 sm:col-span-2">
           <label htmlFor={`${ids}-why`} className="text-15 font-semibold">
             Note to {row.who}
@@ -266,9 +277,10 @@ function HeadApprovalRow({ row, me }: { row: HeadRow; me: PersonId }) {
 /**
  * The Business Head's Approvals block: everything waiting on his yes or no. Inside "Waiting on
  * you" on Today (`group`) it is a card with its own small heading, since its rows are part of
- * that list's count; with nothing to approve it then shows nothing.
+ * that list's count; with nothing to approve it then shows nothing. Each row answers as whoever
+ * signed in (`me` is kept for older callers and not used).
  */
-export function HeadApprovals({ rows, me, group = false }: { rows: HeadRow[]; me: PersonId; group?: boolean }) {
+export function HeadApprovals({ rows, group = false }: { rows: HeadRow[]; me?: PersonId; group?: boolean }) {
   if (group) {
     if (rows.length === 0) return null;
     return (
@@ -279,7 +291,7 @@ export function HeadApprovals({ rows, me, group = false }: { rows: HeadRow[]; me
         </h3>
         <ul className="grid gap-1">
           {rows.map((row) => (
-            <HeadApprovalRow key={row.id} row={row} me={me} />
+            <HeadApprovalRow key={row.id} row={row} />
           ))}
         </ul>
       </section>
@@ -296,7 +308,7 @@ export function HeadApprovals({ rows, me, group = false }: { rows: HeadRow[]; me
       ) : (
         <ul className="grid gap-1">
           {rows.map((row) => (
-            <HeadApprovalRow key={row.id} row={row} me={me} />
+            <HeadApprovalRow key={row.id} row={row} />
           ))}
         </ul>
       )}
@@ -315,7 +327,9 @@ type AskRow = {
   compare: string;
   /** Words after the figures: where it is now ("With Meera"). */
   tail?: string;
-  state: "waiting" | "approved" | "declined";
+  state: "waiting" | "approved" | "declined" | "returned";
+  /** Its Today row is on her own Today (she holds the house): the row stands for it there. */
+  onToday?: boolean;
   chip: string;
   tone: Tone;
   note?: string;
@@ -329,6 +343,7 @@ type AskRow = {
 export function askRows(firm: Firm, me: PersonId, items: AttentionItem[], scope: Scope): AskRow[] {
   const head = postFirst(firm, "businessHead");
   const tierOf = (id: string): WaitTier => items.find((x) => x.id === id)?.tier ?? "normal";
+  const onToday = (id: string) => items.some((x) => x.id === id);
   const rows: AskRow[] = [];
 
   if (scope === "all")
@@ -348,6 +363,7 @@ export function askRows(firm: Firm, me: PersonId, items: AttentionItem[], scope:
         rows.push({
           ...base,
           attentionId: base.id,
+          onToday: onToday(base.id),
           state: "declined",
           chip: "Declined",
           tone: "late",
@@ -375,6 +391,7 @@ export function askRows(firm: Firm, me: PersonId, items: AttentionItem[], scope:
       rows.push({
         ...base,
         attentionId: base.id,
+        onToday: onToday(base.id),
         state: "declined",
         chip: "Declined",
         tone: "late",
@@ -383,6 +400,26 @@ export function askRows(firm: Firm, me: PersonId, items: AttentionItem[], scope:
         waitedDays: daysSince(r.declined.at),
         tier: tierOf(base.id),
       });
+    // Sent back by the client (a question, or a change she wants): hers to see with the note,
+    // whoever holds the house.
+    else if (r.state === "returned" && r.returned && (r.preparedBy === me || r.sentBy === me))
+      rows.push({
+        ...base,
+        attentionId: base.id,
+        onToday: onToday(base.id),
+        tail: r.stateWords,
+        state: "returned",
+        chip: "Returned",
+        tone: "late",
+        note: r.returned.note,
+        since: r.returned.at,
+        waitedDays: daysSince(r.returned.at),
+        tier: tierOf(base.id),
+      });
+    // Reworked by someone who does not hold the house: theirs to send still, so it stays here
+    // until it is sent (the house's contact has the counted row).
+    else if (r.state === "draft" && r.preparedBy === me && firm.project(r.projectId)?.team.poc !== me)
+      rows.push({ ...base, state: "returned", chip: "Draft to send", tone: "waiting", since: r.savedAt, waitedDays: daysSince(r.savedAt), tier: "normal" });
     else if (r.forClient && r.headApproval && !r.headApproval.own && r.sentBy === me && daysSince(r.headApproval.at) <= RECENT_DAYS)
       rows.push({
         ...base,
@@ -396,8 +433,8 @@ export function askRows(firm: Firm, me: PersonId, items: AttentionItem[], scope:
       });
   }
 
-  // Declined first (hers to rework), then what waits on him, then his approvals, newest first.
-  const rank = { declined: 0, waiting: 1, approved: 2 } as const;
+  // Declined and returned first (hers to rework), then what waits on him, then his approvals, newest first.
+  const rank = { declined: 0, returned: 0, waiting: 1, approved: 2 } as const;
   return rows.sort((a, b) => rank[a.state] - rank[b.state] || b.since.localeCompare(a.since));
 }
 
@@ -421,7 +458,7 @@ function AskList({ rows }: { rows: AskRow[] }) {
                 {row.tail ? ` · ${row.tail}` : ""}
               </span>
               {row.note && (
-                <span className={`col-span-2 text-13 ${row.state === "declined" ? "text-brick" : "text-ink-soft"}`}>“{row.note}”</span>
+                <span className={`col-span-2 text-13 ${row.state === "declined" || row.state === "returned" ? "text-brick" : "text-ink-soft"}`}>“{row.note}”</span>
               )}
             </Link>
           </li>
@@ -432,16 +469,19 @@ function AskList({ rows }: { rows: AskRow[] }) {
 
 /**
  * A business executive's approvals on Today, folded to one line (step 1): "2 with Rohan · 1
- * approved", the Business Head named from data. A declined one is hers to rework, so it is a
- * row in "Waiting on you" and is left out of the line; tapping the line opens the rest.
+ * approved", the Business Head named from data. A declined or returned one that is a row in her
+ * "Waiting on you" (a draft of hers, a house she holds) is left out of the line. One on a house
+ * she does not hold has no row on her Today (it is with the house's contact), so it stays here:
+ * "1 declined", "1 returned", with the note. Tapping the line opens the rest.
  */
 export function AskFold({ rows, headFirst }: { rows: AskRow[]; headFirst: string }) {
-  const folded = rows.filter((r) => r.state !== "declined");
+  const folded = rows.filter((r) => (r.state !== "declined" && r.state !== "returned") || !r.onToday);
   const line = approvalsFoldLine(
     {
       waiting: folded.filter((r) => r.state === "waiting").length,
       approved: folded.filter((r) => r.state === "approved").length,
-      declined: 0,
+      declined: folded.filter((r) => r.state === "declined").length,
+      returned: folded.filter((r) => r.state === "returned").length,
     },
     headFirst,
   );
@@ -462,6 +502,7 @@ export function AskFold({ rows, headFirst }: { rows: AskRow[]; headFirst: string
   );
 }
 
+
 /**
  * Drafts being set up: name, the next step or the rate's state, and the four steps as dots.
  * `owners` adds whose draft it is (the Business Head's view of the executives' drafts); `link`
@@ -479,10 +520,10 @@ export function DraftsPanel({
   link?: boolean;
 }) {
   const firm = useFirm();
-  const me = useViewer("bd");
+  const me = useActor();
   if (drafts.length === 0) return null;
   // The Business Head reads a rate waiting on him as his to answer, not as "With Rohan".
-  const isHead = firm.isBusinessHead(me.id);
+  const isHead = firm.isBusinessHead(me);
   const rateWords = (v: RateApprovalView) =>
     isHead && v.state === "requested" ? "Waiting for you" : isHead && v.state === "declined" ? "You declined" : v.stateWords;
   return (
@@ -510,7 +551,7 @@ export function DraftsPanel({
                   <span className="block truncate text-15 font-semibold text-ink">{draftName(d)}</span>
                   <span className="block text-13 text-ink-soft">
                     {owners ? `${firm.person(d.by)?.first ?? d.by} · ` : ""}
-                    {d.nextStep ? `Next: ${STEP_NAMES[d.nextStep as StepNo]}` : "Ready to open"}
+                    {draftNextWords(d)}
                   </span>
                 </span>
                 {rate && <StatusChip tone={rate.tone}>Rate · {rateWords(rate)}</StatusChip>}

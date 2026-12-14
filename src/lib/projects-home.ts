@@ -8,6 +8,7 @@ import { listWords } from "./format";
 import { LINE_WORDS, lineOfRole, type Line, type LinePerson } from "./hierarchy";
 import type { Tone } from "./portal";
 import { projectTitle } from "./project-label";
+import { PROJECT_HREF } from "./project-routes";
 import { HOME_HREF, TODAY_HREF } from "./staff-routes";
 import { emptyProjects, type EmptyWork } from "./empty-words";
 import { financeSide } from "./posts";
@@ -48,9 +49,9 @@ type CardMarkerKind =
 
 export type CardMarker = { kind: CardMarkerKind; words: string; tone: Tone };
 
-/** The markers each role's cards carry, most pressing first. Everything else is left off that role's cards. */
+/** The markers each role's cards carry, most pressing first. Everything else is left off that role's cards. The site's never name a payment (12 Dec). */
 const CARD_MARKERS: Record<StaffRole, CardMarkerKind[]> = {
-  site: ["photos", "stage", "stage-open", "payment", "unassigned"],
+  site: ["photos", "stage", "stage-open", "unassigned"],
   bd: ["payment", "escalation", "feedback", "invite", "stage"],
   architect: ["drawing", "request", "stage"],
   // The accountant's: money with the client. Procurement's are FINANCE_PROCUREMENT_MARKERS.
@@ -100,7 +101,7 @@ export type ProjectCard = {
   lineWords: string;
   /** The viewer may hand it down (the head of a line or the admin). Show the Assign control only when demo.mayDelegate agrees. */
   canDelegate: boolean;
-  /** Where the card opens: the role's Today, after demo.setScope(role, projectId). */
+  /** Where the card opens, after demo.setScope(role, projectId): the project screen for the site and the architect (12 Dec), the role's Today for everyone else. */
   href: string;
 };
 
@@ -163,14 +164,14 @@ export type HomeApi = {
   projectsHome: (role: StaffRole, person: PersonId) => ProjectsHome;
 };
 
-/** A project's stage in a few words, for a card. */
-function cardStageWords(firm: Firm, p: ProjectView): string {
+/** A project's stage in a few words, for a card. The site's never name a payment: "Stage 5 · Waiting to open". */
+function cardStageWords(firm: Firm, p: ProjectView, role: StaffRole): string {
   if (p.phase === "handed-over") return "Handed over";
   if (p.phase === "draft") return "Onboarding";
   const board = firm.stageBoard(p.id);
   if (p.phase === "building" && board) {
-    if (board.open) return `Stage ${board.open.n} · ${board.open.label}`;
-    if (board.next) return `Stage ${board.next.n} · ${board.next.statusWords}`;
+    if (board.open) return `Stage ${board.open.n} · ${role === "site" && board.open.onHold ? "On hold" : board.open.label}`;
+    if (board.next) return `Stage ${board.next.n} · ${role === "site" ? board.next.siteStatusWords : board.next.statusWords}`;
     return "All stages complete";
   }
   return p.phase === "invited" ? "Invited" : "In design";
@@ -207,13 +208,7 @@ function allMarkers(firm: Firm, p: ProjectView): CardMarker[] {
 /** The markers a role's card carries for a project, most pressing first. */
 function cardMarkers(firm: Firm, role: StaffRole, person: PersonId, p: ProjectView): CardMarker[] {
   const all = allMarkers(firm, p);
-  // The site's payment marker is the board's: only when no stage is open and the next waits for its instalment.
-  if (role === "site") {
-    const blocked = firm.siteMarkers(p.id).find((m) => m.kind === "payment");
-    const i = all.findIndex((m) => m.kind === "payment");
-    if (i >= 0) all.splice(i, 1);
-    if (blocked) all.push({ kind: "payment", words: blocked.words, tone: blocked.tone });
-  }
+  // The site never sees a payment marker (12 Dec): CARD_MARKERS.site leaves it out.
   // The head of a line with nobody of his line on a project being built (he himself counts:
   // the procurement lead buys for a project he has not handed down).
   const line = lineOfRole(firm.person(person)?.role);
@@ -262,10 +257,10 @@ export function deriveHome(firmOf: () => Firm): HomeApi {
         code: p.code,
         picture: firm.thumbnail(p.id),
         phase: p.phase,
-        stageWords: cardStageWords(firm, p),
+        stageWords: cardStageWords(firm, p, role),
         percent: progress.percent,
         completeWords: completeWords(progress.percent),
-        progressWords: progress.words,
+        progressWords: role === "site" ? progress.siteWords : progress.words,
         count: items.length,
         urgent: urgentCount(items),
         items,
@@ -273,7 +268,7 @@ export function deriveHome(firmOf: () => Firm): HomeApi {
         line: on,
         lineWords: lineWordsOf(line, on),
         canDelegate: firm.canDelegate(person, p.id),
-        href: TODAY_HREF[role],
+        href: role === "site" || role === "architect" ? PROJECT_HREF.project(p.id) : TODAY_HREF[role],
       };
     });
     cache.set(key, list);
@@ -306,7 +301,11 @@ export function deriveHome(firmOf: () => Firm): HomeApi {
       urgent,
       loose: rows.length - onCards,
       leads,
-      headline: leads ? leadsHeadline(leads.newLeads.length, leads.followUps.length, first) : waitingHeadline(rows.length, first),
+      headline: leads
+        ? leadsHeadline(leads.newLeads.length, leads.followUps.length, first)
+        : list.length === 0 && rows.length === 0
+          ? `No projects yet${first ? `, ${first}` : ""}`
+          : waitingHeadline(rows.length, first),
       state: leads ? urgentWords(leads.urgent) : urgentWords(urgent),
       leadsLine: leads ? leadsSplitWords(leads.newLeads.length, leads.followUps.length) : "",
       empty: list.length === 0 ? emptyProjects(firm, role, person) : null,

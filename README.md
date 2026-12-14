@@ -25,7 +25,7 @@ Each role's screens open by signing in on the first screen. These accounts are f
 | `vikram.desai` | `Vikram@2026` | Vikram Desai | Senior architect, Project Head | `/staff/architect/projects` |
 | `ananya.rao` | `Ananya@2026` | Ananya Rao | Junior architect | `/staff/architect/projects` |
 | `suresh.gowda` | `Suresh@2026` | Suresh Gowda | Project Manager | `/staff/site/projects` |
-| `manjunath.k` | `Manjunath@2026` | Manjunath K | Site engineer | `/staff/site/projects` |
+| `manjunath.k` | `Manjunath@2026` | Manjunath K | Project engineer | `/staff/site/projects` |
 | `prakash.hegde` | `Prakash@2026` | Prakash Hegde | Procurement lead | `/staff/finance/projects` |
 | `divya.shenoy` | `Divya@2026` | Divya Shenoy | Accountant | `/staff/finance/projects` |
 | `shalini.murthy` | `Shalini@2026` | Shalini Murthy | Operations head and admin | `/staff/admin/projects` |
@@ -39,12 +39,43 @@ Every client and staff screen needs a signed-in session; without one it returns 
 | Person | Screens |
 |---|---|
 | Homeowner | Home (what is agreed, what is next, what a change costs), designs with a view-only viewer and approvals, payment instalments with demand letters, changes with price and delay, consultation hours |
-| Project Manager and site engineers | Payment-locked stages, material orders from each stage's list and weekly progress photos, built for a phone |
+| Project Manager and Project engineers | One simple project screen (progress, stages, photos, notifications, spec sheet) and a stage screen with photos, drawings, comments and material orders; Tasks, a Drawings inbox and My requests; no money shown; built for a phone |
 | Architect | Personal task sheet with hours logged |
 
 The sample data holds six houses: Iyer Residence and Meera's second house (Iyer Farm Cottage), Bhat Residence, Sharma Villa (invited, not yet signed in), Fernandes Villa (handed over) and Kulkarni Eco Home (being onboarded).
 
 Every name, address and amount is sample data. Decisions made in the demo are kept only for the browser tab; closing the tab clears them.
+
+## Starting with no sample data
+
+The portal can also start clean, the way Poetry would begin on its first day: no clients, projects or leads, with the ten staff accounts above, Poetry's settings and today's real date in Bengaluru.
+
+The sample data runs on the real day in Bengaluru too. It is written around 11 November 2026, and a new tab moves every sample date by the days since then, so the story stays the same relative to today: Meera's next payment is five days away, Iyer Residence is 42% complete and stage 4 is at 55%. The weekly site photos move by whole weeks, so they stay on Saturdays. The day moves on at midnight while the tab stays open.
+
+- **For one tab:** sign in as `shalini.murthy`, open Setup and press **Clear sample data**. **Load sample data** brings it back.
+- **For every tab:** set `NEXT_PUBLIC_SAMPLE_DATA=off` before `npm run dev` or `npm run build`.
+
+On a clean start:
+
+1. The admin's Projects page shows a **Get Poetry ready** checklist: people and posts, project types, spec sheets, rack rates, stage materials, vendors, the hourly fee, running projects and the first new client.
+2. **People** sets who holds each post (Business Head, Project Manager and the rest) and adds new staff, each with an invite link.
+3. **Add a running project** (admin, and the Business Head on BD Projects) brings in a house already being built, with its earlier instalments marked "Before the portal".
+4. Business development presses **New client**, or records a lead's sign-up, which starts the draft already filled in from the enquiry and the sign-up ("From the enquiry"). The team step is optional: the workspace opens after the Agreement, with a suggested team (the senior architect and Project engineer with the fewest projects, the procurement lead and the usual hours) that the Head Architect confirms or changes from Today. **Open and invite** gives each owner with an email an invite link to copy or send by WhatsApp or email.
+5. The client opens the link, sets a password and signs in with the ID shown there. A forgotten password is replaced by a new invite link from Poetry's office. A client who has not signed in two days after the invite shows on the point of contact's and the admin's Today, with **Remind on WhatsApp**.
+6. A new client's welcome leads to **Getting started**: check your details, book the first design meeting (the Project Head confirms it or picks another time from Today) and send the documents Poetry needs. Staff see the meeting, the documents and any detail changes on the project's Overview.
+
+On a clean start the day follows the real date in Bengaluru, also while a tab stays open, so reminders come due.
+
+Accounts made from invite links are kept in the browser tab only, like everything else entered there. Clearing or loading the sample data removes them and signs out anyone using one.
+
+## A client change at a stage
+
+1. The client presses **Request change** on a stage. The stage goes on hold for the Project engineers, and the architect and BD are told.
+2. The architect posts a summary and the revised cost, or BD or the architect closes it with no change. The client can withdraw it.
+3. The client approves. Procurement or accounts record the payment link sent, the client marks it paid and procurement confirms the payment. Only then does the hold clear.
+4. The architect uploads the revised drawings and the stage turns green for site. A customer delay counter shows the days the stage was held at the client's request, and the stage's due date moves by those days.
+
+Only admin, BD, architects and the client see the client chat. Site staff see photo and video updates only, and never see money.
 
 ## Notes
 

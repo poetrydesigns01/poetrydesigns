@@ -7,15 +7,18 @@ import Link from "next/link";
 import { useState } from "react";
 import { StatusChip } from "@/components/register/status-chip";
 import { planDate } from "@/components/payments/dates";
+import { beforePortal, BEFORE_PORTAL_WORDS } from "@/lib/clean-start";
+import { useClientHouse } from "@/lib/demo-store";
 import { formatShortDate } from "@/lib/format";
 import type { DesignStageView, Tone } from "@/lib/portal";
 import { DecisionProof, DecisionStep, useDecision } from "./decision";
 import { BoqIcon, CheckIcon, ElevationIcon, EyeIcon, EyeOffIcon, LockIcon, PencilIcon, PlanIcon, UploadIcon } from "./icons";
-import { designGroups, initials, opensByItself, proofStamp, type DesignGroup, type ItemView } from "./items";
+import { designGroups, initials, opensByItself, proofStamp, useBeforePortal, type DesignGroup, type ItemView } from "./items";
 
 // The designs table: groups in Poetry's workflow order, each a single line until opened,
 // one row per item inside. Columns from 1024 px; a card below that, from the same markup.
-// On columns the upload date sits under the item.
+// On columns the upload date sits under the item. On a house brought in while being built, a
+// design decided before it joined the portal says "Before the portal" in place of its dates.
 
 const COLS = "lg:grid-cols-[minmax(0,1fr)_2.5rem_8rem_7rem_9rem_14.5rem]";
 
@@ -52,6 +55,7 @@ function Person({ name }: { name: string }) {
 function Row({ item, locked, onDecided }: { item: ItemView; locked: boolean; onDecided: () => void }) {
   const decision = useDecision(item, onDecided);
   const uploaded = item.status !== "not-uploaded";
+  const earlier = useBeforePortal(item.decidedAt);
   const href = `/client/designs/${item.id}`;
   const canDecide = !locked && item.status === "waiting" && item.viewed;
   const open = decision.mode !== "idle";
@@ -71,12 +75,16 @@ function Row({ item, locked, onDecided }: { item: ItemView; locked: boolean; onD
         )}
         <p className="lettering flex flex-wrap items-center gap-x-2 text-ink-soft">
           <span>{item.sheet}</span>
-          {item.uploadedAt && (
-            <span className="hidden items-center gap-1 lg:inline-flex">
-              <UploadIcon className="size-3.5" />
-              <span className="sr-only">Uploaded </span>
-              {formatShortDate(item.uploadedAt)}
-            </span>
+          {earlier ? (
+            <span className="hidden lg:inline">{BEFORE_PORTAL_WORDS}</span>
+          ) : (
+            item.uploadedAt && (
+              <span className="hidden items-center gap-1 lg:inline-flex">
+                <UploadIcon className="size-3.5" />
+                <span className="sr-only">Uploaded </span>
+                {formatShortDate(item.uploadedAt)}
+              </span>
+            )
           )}
         </p>
       </div>
@@ -92,12 +100,20 @@ function Row({ item, locked, onDecided }: { item: ItemView; locked: boolean; onD
           <Person name={item.preparedByName} />
         </span>
         <span className={`items-center gap-1.5 lg:hidden ${uploaded ? "flex" : "hidden"}`}>
-          <UploadIcon className="size-4" />
-          <span className="sr-only">Uploaded </span>
-          {item.uploadedAt ? formatShortDate(item.uploadedAt) : "Not uploaded"}
+          {earlier ? (
+            BEFORE_PORTAL_WORDS
+          ) : (
+            <>
+              <UploadIcon className="size-4" />
+              <span className="sr-only">Uploaded </span>
+              {item.uploadedAt ? formatShortDate(item.uploadedAt) : "Not uploaded"}
+            </>
+          )}
         </span>
         <span className={`flex items-center gap-1.5 ${uploaded ? "" : "max-lg:hidden"}`}>
-          {!uploaded ? (
+          {earlier ? (
+            <span className="max-lg:hidden">{BEFORE_PORTAL_WORDS}</span>
+          ) : !uploaded ? (
             <span>Not viewed</span>
           ) : item.viewed && item.viewedAt ? (
             <>
@@ -226,6 +242,7 @@ function Group({
   const upcoming = chip.words === "Upcoming";
   const date = group.lastDecidedAt ? group.lastDecidedAt.slice(0, 10) : group.neededBy;
   const prefix = group.lastDecidedAt ? "" : "by ";
+  const earlier = useBeforePortal(group.lastDecidedAt);
 
   return (
     <li id={`stage-${group.key}`} className="scroll-mt-24">
@@ -268,12 +285,14 @@ function Group({
         </span>
         {/* On a phone an upcoming group shows its date in place of the chip. */}
         <span className={`figure text-13 whitespace-nowrap text-ink-soft ${upcoming ? "block" : "hidden sm:block"}`}>
-          {date && (
-            <>
-              <span className="sm:hidden">{prefix + formatShortDate(date)}</span>
-              <span className="max-sm:hidden">{prefix + planDate(date)}</span>
-            </>
-          )}
+          {earlier
+            ? BEFORE_PORTAL_WORDS
+            : date && (
+                <>
+                  <span className="sm:hidden">{prefix + formatShortDate(date)}</span>
+                  <span className="max-sm:hidden">{prefix + planDate(date)}</span>
+                </>
+              )}
         </span>
         <StatusChip tone={chip.tone} className={upcoming ? "max-sm:hidden" : ""}>
           {chip.words}
@@ -379,6 +398,7 @@ export function DesignGroups({ stages }: { stages: DesignStageView[] }) {
 
 /** Every decision she has made, newest first, with its date and time. */
 export function DecisionLog({ stages }: { stages: DesignStageView[] }) {
+  const { project } = useClientHouse();
   const entries = stages
     .flatMap((stage) =>
       stage.items.flatMap((item) =>
@@ -419,7 +439,9 @@ export function DecisionLog({ stages }: { stages: DesignStageView[] }) {
                 <p className="truncate text-15 font-semibold text-ink">
                   {entry.title} <span className="figure font-normal text-ink-soft">v{entry.version}</span>
                 </p>
-                <p className="figure text-13 text-ink-soft">{proofStamp(entry.decidedAt)}</p>
+                <p className="figure text-13 text-ink-soft">
+                  {beforePortal(project, entry.decidedAt) ? BEFORE_PORTAL_WORDS : proofStamp(entry.decidedAt)}
+                </p>
                 {!approved && entry.comment && <p className="mt-1 text-15 text-ink-soft">{entry.comment}</p>}
               </div>
               <StatusChip tone={approved ? "done" : "progress"}>{approved ? "Approved" : "Modify"}</StatusChip>

@@ -8,6 +8,8 @@ import { Panel } from "@/components/architect/glass-ui";
 import { useArchitect } from "@/components/architect/common";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
+import { NotFoundCard } from "@/components/shared/not-found-card";
+import { useTabTitle } from "@/components/shared/tab-title";
 import { useFirm } from "@/lib/demo-store";
 import type { PersonId } from "@/lib/firm-data";
 import { DrawingTimes, ScoreCard, ScoreDrawings, ScoreFlags, scoreHref, TimingCard, useShowsScores } from "./score-kit";
@@ -22,11 +24,12 @@ export function ArchitectScorePage({ person }: { person: PersonId }) {
   const me = useArchitect();
   const sees = useShowsScores(me.id);
   const p = firm.person(person);
+  useTabTitle(p?.role === "architect" ? p.name : null, "Drawings");
   const head = sees && firm.isHeadArchitect(me.id);
   const back = head || me.senior ? { label: "Team", href: "/staff/architect/team" } : { label: "Today", href: "/staff/architect" };
 
   if (!p || p.role !== "architect") {
-    return <StaffBoard place="Team" headline="Not found" chip={false} back={back} />;
+    return <NotFoundCard place="Team" words="This architect is not in the portal" back={back} />;
   }
   if (!head && me.id !== person) {
     return (

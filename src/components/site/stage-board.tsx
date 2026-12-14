@@ -7,15 +7,16 @@ import Link from "next/link";
 import { useId, useState } from "react";
 import { StatusChip } from "@/components/register/status-chip";
 import { formatShortDate } from "@/lib/format";
+import { PROJECT_HREF } from "@/lib/project-routes";
 import { stageStrip, type SiteScore, type StageBoard, type StageView } from "@/lib/site-stages";
 import { stageFigure } from "@/lib/words";
 import { Icon, ProgressBar } from "./site-kit";
 
-// The stage board: the ten construction stages of a site, one tile each, in order. They are
-// the ten payment stages. Grey is locked and cannot be opened; green is the one open stage,
-// the only tile that opens; orange is complete. Every tile also says its state in a word and
-// an icon, so the colour is never the only sign. A stage opens by itself when finance records
-// its instalment and the stage before is complete: nobody has to tell the site.
+// The stage board: the ten construction stages of a site, one tile each, in order. Grey is
+// locked, green is the one open stage, orange is complete. Every tile also says its state in a
+// word and an icon, so the colour is never the only sign. Each tile opens its stage's own
+// screen (Poetry, 12 Dec). A stage opens by itself once the stage before is complete and the
+// office has done its part: nobody has to tell the site. The site's words never name a payment.
 
 /** The id of the open stage section on Today, which the green tile and the stage rows jump to. */
 export const STAGE_ANCHOR = "stage";
@@ -30,30 +31,38 @@ function lowerFirst(text: string): string {
   return text.charAt(0).toLowerCase() + text.slice(1);
 }
 
-/** "Stage 5 opens when instalment 5 is received", for the line under the tiles. */
+/** "Stage 5 opens after stage 4", for the line under the tiles. Never a payment. */
 function nextWords(stage: StageView): string {
-  return stage.lockWords ? `${stage.name} ${lowerFirst(stage.lockWords)}` : stage.name;
+  return stage.siteLockWords ? `${stage.name} ${lowerFirst(stage.siteLockWords)}` : stage.name;
 }
 
 /** Why no stage is open, in a few words, and the line that says what opens the next one. */
-function noStageWords(board: StageBoard): { title: string; line: string; icon: "lock" | "check" | "rupee" } {
+function noStageWords(board: StageBoard): { title: string; line: string; icon: "lock" | "check" } {
   const next = board.next;
   if (!next) return { title: `All ${board.stages.length} stages complete`, line: "", icon: "check" };
-  if (next.lockedBy.payment && !next.lockedBy.stageBefore) return { title: "Waiting for payment", line: nextWords(next), icon: "rupee" };
-  if (next.n === 1) return { title: "Waiting for the design", line: nextWords(next), icon: "lock" };
+  if (next.n === 1 && !next.lockedBy.signUp) return { title: "Waiting for the design", line: nextWords(next), icon: "lock" };
+  if (!next.lockedBy.stageBefore) return { title: "Waiting to open", line: nextWords(next), icon: "lock" };
   return { title: `Waiting for stage ${next.n - 1}`, line: nextWords(next), icon: "lock" };
 }
 
 /** Everything a tile says, in one sentence, for a screen reader. */
 function spoken(stage: StageView): string {
-  const parts = [`${stage.name}, ${stage.work}`, stage.stateWords];
-  if (stage.state === "open") parts.push(stage.clockWords, stageFigure(stage.n, stage.percent));
+  const parts = [`${stage.name}, ${stage.work}`, stage.siteStatusWords];
+  if (stage.state === "open") parts.push(stage.holdWords, stage.clockWords, stageFigure(stage.n, stage.percent));
   if (stage.state === "complete") parts.push(stage.clockWords);
-  if (stage.state === "locked") parts.push(stage.payment.words, stage.lockWords);
+  if (stage.state === "locked") parts.push(stage.siteLockWords);
   return `${parts.filter(Boolean).join(". ")}.`;
 }
 
-function Tile({ stage, href }: { stage: StageView; href: string }) {
+/** A held stage's tile says so in red: "On hold · 3 days". */
+function heldWords(stage: StageView): string {
+  if (!stage.onHold) return stage.paused ? "Paused" : "";
+  // The client's days only while the client holds it; else what holds it ("On hold · stop order").
+  if (stage.holdBy === "customer" && stage.holdDays > 0) return `On hold · ${stage.holdDays} ${stage.holdDays === 1 ? "day" : "days"}`;
+  return stage.holdWords || "On hold";
+}
+
+function Tile({ stage, href }: { stage: StageView; href?: string }) {
   const body = (
     <>
       <span className="flex items-center justify-between gap-2" aria-hidden="true">
@@ -66,7 +75,12 @@ function Tile({ stage, href }: { stage: StageView; href: string }) {
         {stage.label}
       </span>
       <span className="grid gap-1" aria-hidden="true">
-        <span className="lettering">{stage.stateWords}</span>
+        <span className="lettering">{stage.siteStatusWords}</span>
+        {stage.state === "open" && heldWords(stage) && (
+          <StatusChip tone="late" className="justify-self-start">
+            {heldWords(stage)}
+          </StatusChip>
+        )}
         {stage.state === "open" &&
           (stage.late ? (
             <StatusChip tone="late" className="justify-self-start">
@@ -78,14 +92,7 @@ function Tile({ stage, href }: { stage: StageView; href: string }) {
         {stage.state === "complete" && (
           <span className={`lettering ${stage.clock === "finished-late" ? "late-text" : "opacity-75"}`}>{stage.clockWords}</span>
         )}
-        {stage.state === "locked" &&
-          (stage.paymentDue ? (
-            <StatusChip tone="waiting" className="justify-self-start">
-              {stage.statusWords}
-            </StatusChip>
-          ) : (
-            <span className="lettering opacity-85">{stage.payment.words}</span>
-          ))}
+        {stage.state === "locked" && stage.siteLockWords && <span className="lettering opacity-85">{stage.siteLockWords}</span>}
       </span>
       {stage.state === "open" && (
         <span className="stage-tile-meter mt-auto" aria-hidden="true">
@@ -95,22 +102,24 @@ function Tile({ stage, href }: { stage: StageView; href: string }) {
       <span className="sr-only">{spoken(stage)}</span>
     </>
   );
-  // Only the open stage opens: the rest are not links, not buttons, not in the tab order.
-  if (stage.canOpen)
+  // Every tile opens its stage's screen. With an address given (an older page's own section),
+  // only the open stage opens it, and the rest are not links, not buttons, not in the tab order.
+  const to = href === undefined ? PROJECT_HREF.stage(stage.projectId, stage.n) : stage.canOpen ? href : null;
+  if (to)
     return (
-      <Link href={href} className="stage-tile" data-colour={stage.colour}>
+      <Link href={to} className="stage-tile" data-colour={stage.colour} data-link={href === undefined ? "stage" : undefined}>
         {body}
       </Link>
     );
   return (
-    <div className="stage-tile" data-colour={stage.colour} title={stage.lockWords || undefined}>
+    <div className="stage-tile" data-colour={stage.colour} title={stage.siteLockWords || undefined}>
       {body}
     </div>
   );
 }
 
 /** The ten tiles, and one line saying what opens the next stage. */
-function StageTiles({ board, href = `#${STAGE_ANCHOR}`, className = "" }: { board: StageBoard; href?: string; className?: string }) {
+function StageTiles({ board, href, className = "" }: { board: StageBoard; href?: string; className?: string }) {
   const id = useId();
   const next = board.open ? board.next : null;
   return (
@@ -144,7 +153,7 @@ const DOT_COLOUR = { complete: "orange", open: "green", locked: "grey" } as cons
  * Tapping the strip opens the full tile grid in place, and tapping again closes it. Each dot
  * has its own name for a screen reader ("Stage 4, open, day 17 of 28").
  */
-function StageStrip({ board, href = `#${STAGE_ANCHOR}`, className = "" }: { board: StageBoard; href?: string; className?: string }) {
+function StageStrip({ board, href, className = "" }: { board: StageBoard; href?: string; className?: string }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const strip = stageStrip(board);
@@ -199,7 +208,10 @@ function StageStrip({ board, href = `#${STAGE_ANCHOR}`, className = "" }: { boar
   );
 }
 
-/** The stages on Today: the dot strip on a phone (below 768 px), the ten tiles from 768 px. */
+/**
+ * The stages: the dot strip on a phone (below 768 px), the ten tiles from 768 px. Each tile opens
+ * its stage's screen; pass `href` to send only the open stage there instead (an older page's section).
+ */
 export function Stages({ board, href }: { board: StageBoard; href?: string }) {
   return (
     <>
@@ -222,9 +234,9 @@ export function NoStage({ board }: { board: StageBoard }) {
         <p className="text-17 font-semibold text-ink">{why.title}</p>
         {why.line && <p className="text-13 text-ink-soft">{why.line}</p>}
       </div>
-      {next && next.lockedBy.payment && (
-        <StatusChip tone={next.paymentDue ? "waiting" : "locked"}>
-          {next.payment.label} · {next.payment.words}
+      {next && (
+        <StatusChip tone="locked">
+          {next.name} · {next.siteStatusWords}
         </StatusChip>
       )}
     </div>
@@ -268,8 +280,9 @@ export type StageScore = { personId: string; first: string; score: SiteScore };
 
 /**
  * The open stage: its name, then its timeline as two bars (the days used and the work done),
- * when it began and when it is due. The Project Manager sees the delay scores of the site
- * engineers here; a site engineer sees the due date and the days late only.
+ * when it began and when it is due. The Project Manager sees the delay scores of the project
+ * engineers here; a project engineer sees the due date and the days late only. A held stage
+ * says so in red; its clock waits for the client's days.
  */
 export function StageHead({ stage, scores }: { stage: StageView; scores: StageScore[] | null }) {
   const id = useId();
@@ -283,7 +296,7 @@ export function StageHead({ stage, scores }: { stage: StageView; scores: StageSc
           </span>
           <div className="grid min-w-0 gap-0.5">
             <p className="lettering text-ink-soft">
-              {stage.name} · {stage.stateWords}
+              {stage.name} · {stage.siteStatusWords}
             </p>
             <h2 id={id} className="text-22 font-semibold leading-tight text-ink">
               {stage.work}
@@ -292,6 +305,13 @@ export function StageHead({ stage, scores }: { stage: StageView; scores: StageSc
         </div>
         <StatusChip tone={stage.late ? "late" : stage.clock === "due-today" ? "waiting" : "progress"}>{stage.dueWords}</StatusChip>
       </div>
+
+      {stage.holdWords && (
+        <p className="late-text flex items-center gap-2 text-15" role="status">
+          <Icon name="pause" className="size-4.5" />
+          {stage.holdWords}
+        </p>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="glass-inner grid gap-2 p-3">

@@ -3,7 +3,7 @@
  */
 import { ArchitectDesk } from "@/components/architect/desk";
 
-// The studio's Today: what waits on the architect, urgent first, the client requests and the projects.
+// The studio's Today: client requests, engineer and PM requests and team tasks, with a task summary; the Head Architect's master dashboard.
 export default function ArchitectDeskPage() {
   return <ArchitectDesk />;
 }

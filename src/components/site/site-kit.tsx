@@ -6,13 +6,13 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { StatusChip } from "@/components/register/status-chip";
-import { TODAY } from "@/lib/demo-data";
 import { dayWords as daysWord } from "@/lib/drawing-schedule";
 import type { Firm, RequestView } from "@/lib/firm";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { daysBetween, datePart, formatShortDate } from "@/lib/format";
 import type { SiteStageView, SiteTaskView, TaskMaterialView, Tone } from "@/lib/portal";
 import { requestStatusWords } from "@/lib/words";
+import { today } from "@/lib/clock";
 
 // The small pieces every site screen shares: icons that stand in for words, the progress
 // bar, a photo tile, a section head, and the sums a status chip needs.
@@ -46,6 +46,10 @@ const PATHS = {
   close: "M5.5 5.5l9 9 M14.5 5.5l-9 9",
   image: "M3 4.5h14v11H3z M3 12.8l4-3.6 3.4 3 2.6-2.2 4 3.4 M13 7.9v.01",
   arrow: "M4 10h12 M11 5l5 5-5 5",
+  next: "M8 4.5 13.5 10 8 15.5",
+  pause: "M7.2 4.8v10.4 M12.8 4.8v10.4",
+  bell: "M5 14h10l-1.4-2.2V8.6a3.6 3.6 0 0 0-7.2 0v3.2z M8.4 16.2a1.7 1.7 0 0 0 3.2 0",
+  ruler: "M3 13.5 13.5 3 17 6.5 6.5 17z M6.2 10.3l1.6 1.6 M8.6 7.9l1.6 1.6 M11 5.5l1.6 1.6",
 } as const;
 
 export type IconName = keyof typeof PATHS;
@@ -442,7 +446,7 @@ const NOT_SEEN = requestStatusWords("New");
 export function procurementDays(r: RequestView): number {
   const sent = datePart(r.sentAt || r.at);
   const firstPo = r.pos.map((po) => datePart(po.at)).sort()[0];
-  return Math.max(0, daysBetween(sent, firstPo ?? TODAY));
+  return Math.max(0, daysBetween(sent, firstPo ?? today()));
 }
 
 /** The request's main material, said short: "Steel 12 mm". */
@@ -467,7 +471,24 @@ export function siteTasksOf(stage: SiteStageView | null): SiteTaskView[] {
 
 // ---- Gates ----
 
-/** "Waiting for instalment 5", for a lock chip or a disabled button when the view gives no words of its own. */
+/**
+ * "Waiting to open", for a lock chip or a disabled button when the view gives no words of its
+ * own. Never a payment: the site does not see money (Poetry, 12 Dec). The stage number is kept
+ * in the signature for the screens that pass it.
+ */
 export function lockWords(blockedBy: number | null): string {
-  return blockedBy !== null ? `Waiting for instalment ${blockedBy}` : "Waiting for payment";
+  void blockedBy;
+  return "Waiting to open";
+}
+
+/**
+ * A locked task's or stage's words with the money taken out, for the site: "Opens after stage 4"
+ * for "Opens after stage 4 and instalment 5", "Opens when stage 4 is complete" as it is, and
+ * "Waiting to open" for "Instalment 5 not in" or anything else that names a payment.
+ */
+export function siteLock(words: string | null | undefined): string {
+  if (!words) return lockWords(null);
+  if (!/instalment|payment|paid|₹/i.test(words)) return words;
+  const after = /opens after stage (\d+)/i.exec(words);
+  return after ? `Opens after stage ${after[1]}` : lockWords(null);
 }

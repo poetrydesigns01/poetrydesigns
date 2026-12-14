@@ -5,9 +5,9 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { PRIVATE } from "@/app/shared-metadata";
 
-// The chat screen's name, after the project's (see the project layout); the page draws the rest.
+// The updates screen's name, after the project's (see the project layout); the page draws the rest.
 
-export const metadata: Metadata = { title: "Chat", robots: PRIVATE };
+export const metadata: Metadata = { title: "Updates", robots: PRIVATE };
 
 export default function StaffProjectsIdUpdatesLayout({ children }: { children: ReactNode }) {
   return children;

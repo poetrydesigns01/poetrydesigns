@@ -9,32 +9,32 @@ import { useId, useState } from "react";
 import { rowBtn, rowPrimary } from "@/components/architect/glass-ui";
 import { field } from "@/components/register/chips";
 import { usePause } from "@/components/register/recording-pause";
-import { TODAY } from "@/lib/demo-data";
 import { DESK_HREF } from "@/lib/desk";
-import { useDemo, useFirm, useViewer } from "@/lib/demo-store";
-import type { Firm } from "@/lib/firm";
-import { BLANK_DRAFT_IDS, type PersonId } from "@/lib/firm-data";
+import { useDemo, useFirm, useSessionPerson, useViewer } from "@/lib/demo-store";
+import type { PersonId } from "@/lib/firm-data";
 import { FACING_WORDS, PROSPECT_LEVELS, toCall, type ProspectView } from "@/lib/prospects";
 import type { ProspectLevel } from "@/lib/bd-data";
-import { budgetWords, draftName, idleWords } from "./bd-words";
+import { budgetWords, idleWords } from "./bd-words";
 import { Segmented } from "./bd-ui";
 import { SourceChip } from "./lead-source";
+import { capToToday, today } from "@/lib/clock";
 
 // A prospect under discussion: the card on the pipeline and the actions that move it (set
 // the level, sign-up paid, drop with a reason). Each action waits in the pause bar first.
 
-/** The BD person the screens are seen as: Rohan (the Business Head) or Kavya (a business executive). */
+/** The BD person the screens are seen as: the signed-in BD person, else the Business Head (the post). */
 export function useMe(): PersonId {
   return useViewer("bd").id;
 }
 
-/** The onboarding draft a sign-up would fill, or the draft that is in the way. */
-function draftSlot(firm: Firm): { free: true } | { free: false; name: string; href: string } {
-  const blanks = BLANK_DRAFT_IDS.map((id) => firm.drafts.find((x) => x.id === id)).filter((d) => !!d);
-  if (blanks.some((d) => !d.opened && d.stepsDone === 0 && !d.startedAt && !d.fromProspect)) return { free: true };
-  // All in use: the oldest one being set up is in the way.
-  const d = blanks.filter((x) => !x.opened).sort((a, b) => a.startedAt.localeCompare(b.startedAt))[0] ?? blanks[0];
-  return { free: false, name: d ? draftName(d) : "New project", href: DESK_HREF.onboard(d?.id ?? "new") };
+/**
+ * The person a write is recorded as: whoever signed in (the admin too, on a BD screen), else
+ * the BD person the screen is seen as. Never a fixed person.
+ */
+export function useActor(): PersonId {
+  const signedIn = useSessionPerson();
+  const me = useMe();
+  return signedIn ?? me;
 }
 
 /**
@@ -64,21 +64,23 @@ export function IdleChip({ p }: { p: ProspectView }) {
 
 type Mode = "idle" | "signup" | "drop";
 
+/** What the sign-up form says is missing, beside the field it belongs to. */
+type SignUpErrors = { amount?: string; reference?: string };
+
 export function ProspectActions({ p, className = "" }: { p: ProspectView; className?: string }) {
-  const firm = useFirm();
   const demo = useDemo();
-  const meId = useMe();
+  const actor = useActor();
   const pause = usePause();
   const router = useRouter();
   const ids = useId();
   const [mode, setMode] = useState<Mode>("idle");
   const [amount, setAmount] = useState("");
-  const [on, setOn] = useState(TODAY);
+  const [on, setOn] = useState(today());
   const [reference, setReference] = useState("");
   const [reason, setReason] = useState("");
-  const [error, setError] = useState("");
+  const [errors, setErrors] = useState<SignUpErrors>({});
+  const [dropError, setDropError] = useState("");
   const waiting = pause.pending !== null;
-  const slot = draftSlot(firm);
 
   const setLevel = (level: ProspectLevel, origin: HTMLElement) => {
     if (waiting || level === p.level) return;
@@ -86,22 +88,26 @@ export function ProspectActions({ p, className = "" }: { p: ProspectView; classN
     pause.start({
       what: `${p.owner} to ${PROSPECT_LEVELS[level].label}`,
       origin,
-      commit: () => setProspectLevel(p.id, level, meId),
+      commit: () => setProspectLevel(p.id, level, actor),
     });
   };
 
+  // Every sign-up starts its own onboarding draft, filled in from this enquiry: no slots, no waiting.
   const signUp = (origin: HTMLElement) => {
     if (waiting) return;
     const rupees = Number(amount.replace(/[^\d.]/g, ""));
-    if (!(rupees > 0)) return setError("Add the amount");
-    if (!reference.trim()) return setError("Add the UTR or cheque no.");
-    setError("");
+    const next: SignUpErrors = {
+      amount: rupees > 0 ? undefined : "Add the amount received",
+      reference: reference.trim() ? undefined : "Add the UTR or cheque number",
+    };
+    setErrors(next);
+    if (next.amount || next.reference) return;
     const { convertProspect } = demo;
     pause.start({
       what: `Sign-up paid, ${p.owner}`,
       origin,
       commit: () => {
-        const result = convertProspect(p.id, { amount: Math.round(rupees), on, reference: reference.trim() }, meId);
+        const result = convertProspect(p.id, { amount: Math.round(rupees), on: capToToday(on), reference: reference.trim() }, actor);
         if (result.ok) router.push(DESK_HREF.onboard(result.draftId));
       },
     });
@@ -109,17 +115,23 @@ export function ProspectActions({ p, className = "" }: { p: ProspectView; classN
 
   const drop = (origin: HTMLElement) => {
     if (waiting) return;
-    if (!reason.trim()) return setError("Add a reason");
-    setError("");
+    if (!reason.trim()) return setDropError("Add a reason");
+    setDropError("");
     const { dropProspect } = demo;
     pause.start({
       what: `${p.owner}, dropped`,
       origin,
       commit: () => {
-        dropProspect(p.id, reason, meId);
+        dropProspect(p.id, reason, actor);
         setMode("idle");
       },
     });
+  };
+
+  const close = () => {
+    setMode("idle");
+    setErrors({});
+    setDropError("");
   };
 
   return (
@@ -142,76 +154,80 @@ export function ProspectActions({ p, className = "" }: { p: ProspectView; classN
         </div>
       )}
 
-      {mode === "signup" &&
-        (slot.free ? (
-          <form
-            className="grid gap-3"
-            aria-label={`Sign-up paid, ${p.owner}`}
-            noValidate
-            onSubmit={(event) => {
-              event.preventDefault();
-              signUp(event.currentTarget);
-            }}
-          >
-            <div className="grid gap-3 min-[420px]:grid-cols-2">
-              <label className="grid content-start gap-1.5">
+      {mode === "signup" && (
+        <form
+          className="grid gap-3"
+          aria-label={`Sign-up paid, ${p.owner}`}
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            signUp(event.currentTarget);
+          }}
+        >
+          <div className="grid gap-3 min-[420px]:grid-cols-2">
+            <div className="grid content-start gap-1.5">
+              <label htmlFor={`${ids}-amount`} className="flex items-baseline justify-between gap-2">
                 <span className="text-15 font-semibold">₹ received</span>
-                <input
-                  className={field}
-                  inputMode="numeric"
-                  autoComplete="off"
-                  value={amount}
-                  onChange={(e) => {
-                    setAmount(e.target.value);
-                    if (error) setError("");
-                  }}
-                />
+                <span className="text-13 text-ink-soft">Required</span>
               </label>
-              <label className="grid content-start gap-1.5">
-                <span className="text-15 font-semibold">On</span>
-                <input type="date" className={field} value={on} max={TODAY} onChange={(e) => setOn(e.target.value || TODAY)} />
-              </label>
-            </div>
-            <label className="grid content-start gap-1.5" htmlFor={`${ids}-ref`}>
-              <span className="text-15 font-semibold">UTR or cheque</span>
               <input
-                id={`${ids}-ref`}
+                id={`${ids}-amount`}
                 className={field}
+                inputMode="numeric"
                 autoComplete="off"
-                value={reference}
+                value={amount}
+                aria-invalid={errors.amount ? true : undefined}
+                aria-describedby={errors.amount ? `${ids}-amount-error` : undefined}
                 onChange={(e) => {
-                  setReference(e.target.value);
-                  if (error) setError("");
+                  setAmount(e.target.value);
+                  if (errors.amount) setErrors({ ...errors, amount: undefined });
                 }}
               />
+              {errors.amount && (
+                <p id={`${ids}-amount-error`} className="text-15 font-semibold text-brick" role="alert">
+                  {errors.amount}
+                </p>
+              )}
+            </div>
+            <label className="grid content-start gap-1.5">
+              <span className="text-15 font-semibold">On</span>
+              <input type="date" className={field} value={on} max={today()} onChange={(e) => setOn(capToToday(e.target.value || today()))} />
             </label>
-            {error && (
-              <p className="text-15 font-semibold text-brick" role="alert">
-                {error}
+          </div>
+          <div className="grid content-start gap-1.5">
+            <label htmlFor={`${ids}-ref`} className="flex items-baseline justify-between gap-2">
+              <span className="text-15 font-semibold">UTR or cheque</span>
+              <span className="text-13 text-ink-soft">Required</span>
+            </label>
+            <input
+              id={`${ids}-ref`}
+              className={field}
+              autoComplete="off"
+              value={reference}
+              aria-invalid={errors.reference ? true : undefined}
+              aria-describedby={errors.reference ? `${ids}-ref-error` : undefined}
+              onChange={(e) => {
+                setReference(e.target.value);
+                if (errors.reference) setErrors({ ...errors, reference: undefined });
+              }}
+            />
+            {errors.reference && (
+              <p id={`${ids}-ref-error`} className="text-15 font-semibold text-brick" role="alert">
+                {errors.reference}
               </p>
             )}
-            <div className="flex flex-wrap gap-2">
-              <button type="submit" className={rowPrimary} aria-disabled={waiting || undefined}>
-                Start onboarding
-              </button>
-              <button type="button" className={rowBtn} onClick={() => (setMode("idle"), setError(""))}>
-                Cancel
-              </button>
-            </div>
-          </form>
-        ) : (
-          <div className="glass-inner grid gap-2 p-3">
-            <p className="text-15 text-ink">Finish {slot.name} first</p>
-            <div className="flex flex-wrap gap-2">
-              <Link href={slot.href} className={rowBtn}>
-                Open {slot.name}
-              </Link>
-              <button type="button" className={rowBtn} onClick={() => setMode("idle")}>
-                Cancel
-              </button>
-            </div>
           </div>
-        ))}
+          <p className="text-13 text-ink-soft">Starts a new client in Onboarding, filled in from this enquiry.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" className={rowPrimary} aria-disabled={waiting || undefined}>
+              Start onboarding
+            </button>
+            <button type="button" className={rowBtn} onClick={close}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
 
       {mode === "drop" && (
         <form
@@ -223,28 +239,34 @@ export function ProspectActions({ p, className = "" }: { p: ProspectView; classN
             drop(event.currentTarget);
           }}
         >
-          <label className="grid content-start gap-1.5">
-            <span className="text-15 font-semibold">Reason</span>
+          <div className="grid content-start gap-1.5">
+            <label htmlFor={`${ids}-reason`} className="flex items-baseline justify-between gap-2">
+              <span className="text-15 font-semibold">Reason</span>
+              <span className="text-13 text-ink-soft">Required</span>
+            </label>
             <input
+              id={`${ids}-reason`}
               className={field}
               autoComplete="off"
               value={reason}
+              aria-invalid={dropError ? true : undefined}
+              aria-describedby={dropError ? `${ids}-reason-error` : undefined}
               onChange={(e) => {
                 setReason(e.target.value);
-                if (error) setError("");
+                if (dropError) setDropError("");
               }}
             />
-          </label>
-          {error && (
-            <p className="text-15 font-semibold text-brick" role="alert">
-              {error}
-            </p>
-          )}
+            {dropError && (
+              <p id={`${ids}-reason-error`} className="text-15 font-semibold text-brick" role="alert">
+                {dropError}
+              </p>
+            )}
+          </div>
           <div className="flex flex-wrap gap-2">
             <button type="submit" className={rowBtn} aria-disabled={waiting || undefined}>
               Drop lead
             </button>
-            <button type="button" className={rowBtn} onClick={() => (setMode("idle"), setError(""))}>
+            <button type="button" className={rowBtn} onClick={close}>
               Cancel
             </button>
           </div>

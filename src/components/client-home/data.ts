@@ -4,19 +4,18 @@
 "use client";
 
 import { clientNext, clientProgress, type ClientNextItem } from "@/lib/client-next";
-import { useFirm, useProjection } from "@/lib/demo-store";
-import { paidSummary } from "@/lib/money";
+import { clientPhase, hasPaymentSchedule } from "@/lib/clean-start";
+import { useClientHouse, useDemo, useFirm, useProjection } from "@/lib/demo-store";
+import type { CreditAddition, PersonId, ProjectId } from "@/lib/firm-data";
+import { clientMoney, paidSummary } from "@/lib/money";
 import type { SiteStageView, TimelineStage, TimelineView } from "@/lib/portal";
+import { personName, type Projection } from "@/lib/projection";
 
-// Everything the client home and timeline read, worked out once from the firm. The client
-// only ever sees her own house, so the project is fixed. "Next for you" and the tab badges
-// come from one list (clientNext), so they always count the same rows, and another house of
-// hers never shows here. The whole-house figure is the one staff cards show (clientProgress).
-
-export const PROJECT = "iyer" as const;
-
-/** The client these pages are for: what she may see of her own house is asked in her name. */
-export const CLIENT = "meera" as const;
+// Everything the client home and timeline read, worked out once from the firm, for the house
+// the signed-in client is looking at (useClientHouse): never a fixed house. "Next for you" and
+// the tab badges come from one list (clientNext), so they always count the same rows, and
+// another house of hers never shows here. The whole-house figure is the one staff cards show
+// (clientProgress).
 
 /** One row of "Next for you": the next payment first while an instalment is due. */
 export type NextAction = ClientNextItem;
@@ -107,29 +106,46 @@ export function progressOf(
   };
 }
 
+/**
+ * The older projection (changes recommended by the architect, the advisory-hours log and the
+ * approvals log) holds one house's records: the sample's first. Every other house reads the
+ * firm alone. Pass the projection to clientNext only for that house.
+ */
+const PROJECTION_HOUSE: ProjectId = "iyer";
+
+export function projectionFor(projectId: ProjectId | null, projection: Projection): Projection | null {
+  return projectId && projectId === PROJECTION_HOUSE ? projection : null;
+}
+
 export function useClientHome() {
   const firm = useFirm();
   const projection = useProjection();
-  const payments = firm.payments(PROJECT);
-  const designStages = firm.designStages(PROJECT);
-  const timeline = firm.timeline(PROJECT);
-  const site = firm.siteStage(PROJECT);
-  const project = firm.project(PROJECT);
+  const house = useClientHouse();
+  const projectId = house.projectId ?? "";
+  const viewer: PersonId = house.personId ?? "";
+  const payments = projectId ? firm.payments(projectId) : [];
+  const designStages = projectId ? firm.designStages(projectId) : [];
+  const timeline = projectId ? firm.timeline(projectId) : null;
+  const site = projectId ? firm.siteStage(projectId) : null;
+  const project = house.project;
 
-  const whole = clientProgress(firm, PROJECT);
+  const whole = projectId ? clientProgress(firm, projectId) : { percent: 0, completeWords: "", stageFigure: null, stageWords: "" };
   const progress = progressOf(timeline, site, whole);
   // This house only: the next payment first, then designs, costs, changes and letters. The tab
   // badges count the same rows (client-nav.tsx).
-  const next = clientNext(firm, PROJECT, projection);
-  const paid = paidSummary(payments);
+  const next = projectId ? clientNext(firm, projectId, projectionFor(projectId, projection)) : null;
+  // Her total and what she has paid, from the one place her Changes, Record and Payments read too.
+  const money = projectId ? clientMoney(firm, projectId) : null;
+  const paid = money?.paid ?? paidSummary([]);
 
   const frontElevation =
     designStages.flatMap((s) => s.items).find((i) => i.id === "pd-elev-final" && i.version !== null) ?? null;
   // The weeks the site posted for her, newest first: photos, how far, remarks. Her house only.
-  const weeks = firm.clientWeekly(PROJECT, CLIENT);
+  const weeks = projectId && viewer ? firm.clientWeekly(projectId, viewer) : [];
 
   return {
     firm,
+    house,
     project,
     payments,
     designStages,
@@ -137,8 +153,64 @@ export function useClientHome() {
     weeks,
     timeline,
     progress,
-    actions: next.items,
-    count: next.count,
+    actions: next?.items ?? [],
+    count: next?.count ?? 0,
+    money,
     paid,
+    phase: clientPhase(project),
+    scheduled: hasPaymentSchedule(project),
+  };
+}
+
+/** A consultation, as her hours list shows it. */
+export type HoursSession = { id: string; date: string; phase: string; topic: string; with: string; hours: number };
+
+export type HouseCredits = {
+  before: { granted: number; used: number };
+  during: { granted: number; used: number };
+  /** The pool in use: before construction while she is in design, else during. */
+  current: "before" | "during";
+  /** Left in the pool in use. */
+  left: number;
+  added: CreditAddition[];
+  /** Newest first. */
+  sessions: HoursSession[];
+};
+
+/**
+ * Her advisory hours on one house: the sample's first house from the older projection (as it
+ * always was), any other from the firm's register and the consultations logged in this tab.
+ */
+export function useHouseCredits(projectId: ProjectId | null): HouseCredits {
+  const firm = useFirm();
+  const projection = useProjection();
+  const demo = useDemo();
+  if (projectId && projectionFor(projectId, projection)) {
+    const c = projection.credits;
+    return { before: c.before, during: c.during, current: "during", left: c.left, added: c.added, sessions: c.sessions };
+  }
+  const view = projectId ? firm.credits.find((c) => c.projectId === projectId) : undefined;
+  const phase = projectId ? firm.project(projectId)?.phase : undefined;
+  const current = view?.current ?? (phase === "building" || phase === "handed-over" ? "during" : "before");
+  const sessions: HoursSession[] = [];
+  for (const e of demo.events) {
+    if (e.kind !== "time.logged" || !e.entry.consultation || e.entry.projectId !== projectId) continue;
+    sessions.push({
+      id: e.entry.id,
+      date: e.entry.date,
+      phase: current === "during" ? "Construction" : "Design",
+      topic: e.entry.topic ?? "Consultation",
+      with: personName(e.entry.person, demo.events),
+      hours: e.entry.hours,
+    });
+  }
+  sessions.sort((a, b) => b.date.localeCompare(a.date));
+  return {
+    before: view?.before ?? { granted: 0, used: 0 },
+    during: view?.during ?? { granted: 0, used: 0 },
+    current,
+    left: view?.left ?? 0,
+    added: view?.added ?? [],
+    sessions,
   };
 }

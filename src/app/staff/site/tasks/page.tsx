@@ -3,7 +3,7 @@
  */
 import { SiteTasks } from "@/components/site/site-tasks";
 
-// The stage's site tasks with their progress, material, crews and drawings.
+// Instructions, orders and client-change holds sent to the site, with their states; the Project Manager sends his own here.
 export default function SiteTasksPage() {
   return <SiteTasks />;
 }

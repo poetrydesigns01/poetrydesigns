@@ -13,15 +13,17 @@ import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
 import { MaterialReport } from "@/components/reports/material-report";
+import { NotFoundCard } from "@/components/shared/not-found-card";
+import { useTabTitle } from "@/components/shared/tab-title";
 import { FactRow, RequestSteps } from "@/components/site/site-kit";
-import { stampNow } from "@/lib/clock";
-import { TODAY } from "@/lib/demo-data";
-import { useDemo, useFirm, useViewer } from "@/lib/demo-store";
+import { stampNow, today } from "@/lib/clock";
+import { useDemo, useFirm, useSessionPerson, useViewer } from "@/lib/demo-store";
 import type { PoView, RequestView } from "@/lib/firm";
 import type { PersonId, Vendor } from "@/lib/firm-data";
 import { datePart, daysBetween, formatShortDate, formatStampShort, inr } from "@/lib/format";
 import { postHolder } from "@/lib/posts";
 import { MarkSeen } from "./mark-seen";
+import { NewVendorInline } from "./new-vendor";
 import { WaitingChip, requestChip } from "./request-words";
 import { numberFrom, perUnit, procuresFor, rateWords } from "./shared";
 import { WorkOrders } from "./work-orders";
@@ -42,6 +44,9 @@ function rateFor(vendor: Vendor | undefined, material: string, sub: string) {
 
 type LineDraft = { qty?: string; rate?: string; gst?: string };
 
+/** The vendor list's last choice, "+ New vendor": opens the short form under it. */
+const NEW_VENDOR = "__new-vendor";
+
 function LinkPo({ request, person }: { request: RequestView; person: PersonId }) {
   const demo = useDemo();
   const firm = useFirm();
@@ -61,8 +66,12 @@ function LinkPo({ request, person }: { request: RequestView; person: PersonId })
     .filter((v) => request.lines.some((l) => rateFor(v, l.material, l.sub)))
     .sort((a, b) => (rateFor(b, first.material, first.sub)?.on ?? "").localeCompare(rateFor(a, first.material, first.sub)?.on ?? ""));
   const others = live.filter((v) => !selling.includes(v));
+  // "+ New vendor" in the list opens a short form under it; with no vendor yet it is open from the start.
+  const [adding, setAdding] = useState(false);
+  const newVendor = adding || live.length === 0;
   const chosenId = vendorId ?? selling[0]?.id ?? "";
-  const vendor = live.find((v) => v.id === chosenId);
+  // While "+ New vendor" is open no vendor is chosen: no rates from the one above, and no PO for it.
+  const vendor = newVendor ? undefined : live.find((v) => v.id === chosenId);
   const number = poNo ?? firm.nextPoNo;
 
   const valueOf = (lineId: string) => {
@@ -88,6 +97,11 @@ function LinkPo({ request, person }: { request: RequestView; person: PersonId })
   const gstTotal = Math.round(counted.reduce((t, p) => t + (p.qty * p.rate * p.gst) / 100, 0));
 
   const chooseVendor = (id: string) => {
+    if (id === NEW_VENDOR) {
+      setAdding(true);
+      return;
+    }
+    setAdding(false);
     setVendorId(id);
     // A new vendor brings its own last rates.
     setLines((all) => Object.fromEntries(Object.entries(all).map(([k, d]) => [k, { ...d, rate: undefined }])));
@@ -101,7 +115,7 @@ function LinkPo({ request, person }: { request: RequestView; person: PersonId })
     if (!number.trim()) next.poNo = "Write the PO number from Zoho Books.";
     else if (number.trim().length > 30) next.poNo = "Up to 30 characters.";
     else if (firm.pos.some((po) => po.no === number.trim())) next.poNo = `${number.trim()} is already linked.`;
-    if (!vendor) next.vendor = "Choose the vendor.";
+    if (!vendor) next.vendor = live.length === 0 ? "Add the vendor below first." : newVendor ? "Add the new vendor first, or choose one." : "Choose the vendor.";
     const ordering = priced.filter((p) => p.v.qtyText.trim() !== "" && p.v.qtyText.trim() !== "0");
     if (ordering.length === 0) next.lines = "Write a quantity on at least one line.";
     for (const p of ordering) {
@@ -182,17 +196,19 @@ function LinkPo({ request, person }: { request: RequestView; person: PersonId })
           hint={last ? `Last ${rateWords(last.rate)} ${perUnit(last.unit)}, ${formatShortDate(last.on)}` : undefined}
           error={errors.vendor}
         >
-          <select className={field} value={chosenId} onChange={(event) => chooseVendor(event.target.value)}>
+          <select className={field} value={newVendor ? NEW_VENDOR : chosenId} onChange={(event) => chooseVendor(event.target.value)}>
             <option value="">Choose</option>
-            <optgroup label="Sold this before">
-              {selling.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name}
-                </option>
-              ))}
-            </optgroup>
+            {selling.length > 0 && (
+              <optgroup label="Sold this before">
+                {selling.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
             {others.length > 0 && (
-              <optgroup label="Other vendors">
+              <optgroup label={selling.length > 0 ? "Other vendors" : "Vendors"}>
                 {others.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.name}
@@ -200,9 +216,27 @@ function LinkPo({ request, person }: { request: RequestView; person: PersonId })
                 ))}
               </optgroup>
             )}
+            <option value={NEW_VENDOR}>+ New vendor</option>
           </select>
         </Field>
       </div>
+      {newVendor && (
+        // Enter in any of its fields stays in the new vendor form: it never links the PO.
+        <div
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && event.target instanceof HTMLInputElement && !event.defaultPrevented) event.preventDefault();
+          }}
+        >
+          <NewVendorInline
+            onAdded={(id) => {
+              setAdding(false);
+              chooseVendor(id);
+              setErrors((e) => ({ ...e, vendor: undefined }));
+            }}
+            onCancel={live.length > 0 ? () => setAdding(false) : undefined}
+          />
+        </div>
+      )}
 
       <div className="grid gap-3">
         {priced.map(({ line, v }) => {
@@ -309,15 +343,19 @@ function MarkDelivered({ request, person }: { request: RequestView; person: Pers
 export function RequestDetail({ no }: { no: string }) {
   const firm = useFirm();
   const me = useViewer("finance");
+  // A write is recorded as whoever signed in (the admin too); with nobody signed in, as the screen is seen.
+  const actor = useSessionPerson() ?? me.id;
   const request = firm.requests.find((r) => r.no === no);
+  useTabTitle(request?.no, "Requests");
   const back = { label: "Back to requests", href: "/staff/finance/requests" };
 
-  if (!request || request.queued) {
+  if (!request) return <NotFoundCard place="Requests" words="This request is not in the portal" back={back} />;
+  if (request.queued) {
     return (
       <StaffBoard
         place="Requests"
         headline="Not raised yet"
-        state={request?.queued ? "Saved on the site phone; it goes out with the signal." : undefined}
+        state="Saved on the site phone; it goes out with the signal."
         chip={false}
         back={back}
       />
@@ -332,7 +370,7 @@ export function RequestDetail({ no }: { no: string }) {
   const team = project?.team.procurement ?? [];
   const lead = postHolder(firm, "procurementLead")?.personId;
   const buyer = firm.person((lead && team.includes(lead) ? lead : team[0]) ?? lead ?? "");
-  const left = daysBetween(TODAY, request.neededBy);
+  const left = daysBetween(today(), request.neededBy);
   const open = request.status !== "Delivered";
 
   const heading =
@@ -446,14 +484,14 @@ export function RequestDetail({ no }: { no: string }) {
             ) : request.status === "New" ? (
               <div className="grid justify-items-start gap-3 px-1">
                 <StatusChip tone="waiting">New</StatusChip>
-                <MarkSeen no={request.no} person={me.id} primary className="min-h-12 w-full sm:w-auto" />
+                <MarkSeen no={request.no} person={actor} primary className="min-h-12 w-full sm:w-auto" />
               </div>
             ) : request.status === "Seen" || request.status === "PO in part" ? (
-              <LinkPo key={request.no} request={request} person={me.id} />
+              <LinkPo key={request.no} request={request} person={actor} />
             ) : request.status === "PO uploaded" ? (
               <div className="grid justify-items-start gap-3 px-1">
                 <StatusChip tone="done">PO sent</StatusChip>
-                <MarkDelivered request={request} person={me.id} />
+                <MarkDelivered request={request} person={actor} />
               </div>
             ) : (
               <p className="flex flex-wrap items-center gap-2 px-1 text-15">
@@ -517,7 +555,7 @@ export function RequestDetail({ no }: { no: string }) {
           )}
 
           {request.taskId && canBuy && (
-            <WorkOrders scope={request.projectId} person={me.id} taskId={request.taskId} title="Labour for this task" />
+            <WorkOrders scope={request.projectId} person={actor} taskId={request.taskId} title="Labour for this task" />
           )}
         </div>
 

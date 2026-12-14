@@ -3,173 +3,97 @@
  */
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useId } from "react";
-import { useScope } from "@/components/register/project-switch";
+import Link from "next/link";
+import { drawingRowAction, drawingRowId, DrawingItemRow } from "@/components/inbox/drawing-inbox";
+import { InboxIcon, InboxSection, placeRows, WaitingRow } from "@/components/inbox/inbox-kit";
 import { StaffBoard } from "@/components/register/staff-board";
-import { StatusChip } from "@/components/register/status-chip";
-import { useDemo, useFirm, useViewer } from "@/lib/demo-store";
-import type { DrawingStageGroup } from "@/lib/drawings";
-import type { PersonId } from "@/lib/firm-data";
-import { DrawingRow, GateBlock, MyFlags, PHONE_NOTE } from "./drawings";
-import { PanelHead, ProgressBar } from "./site-kit";
-import { sitesFor } from "./site-words";
-import "./site.css";
 import { EmptyCard } from "@/components/shared/empty-card";
-import { emptyPlace, emptyProjects } from "@/lib/empty-words";
+import { useFirm, useViewer } from "@/lib/demo-store";
+import { emptyProjects } from "@/lib/empty-words";
+import { PROJECT_HREF } from "@/lib/project-routes";
+import { SITE_PLACE_HREF } from "@/lib/staff-routes";
+import "./site.css";
 
-// One site's drawings, for the Project Manager and its site engineers: the revisions to receive, the work waiting on
-// drawings, the flags he raised, then every drawing by construction stage. A link may name
-// the site (?project=bhat).
-
-function StageGroup({ group, person }: { group: DrawingStageGroup; person: PersonId }) {
-  const id = useId();
-  const c = group.counts;
-  return (
-    <section className="glass-strong p-1.5 sm:p-2" aria-labelledby={id}>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 pt-2 pb-1.5">
-        <h3 id={id} className="text-17 font-semibold text-ink">
-          {group.label}
-        </h3>
-        {c.overdue > 0 ? (
-          <StatusChip tone="late">{c.overdue} late</StatusChip>
-        ) : group.afterStage !== null && c.done === 0 ? (
-          <StatusChip tone="locked">{`After stage ${group.afterStage}`}</StatusChip>
-        ) : (
-          <StatusChip tone={c.done === c.total ? "done" : "progress"}>
-            {c.done}/{c.total} received
-          </StatusChip>
-        )}
-      </div>
-      <ul className="grid gap-1.5">
-        {group.drawings.map((d) => (
-          <DrawingRow key={d.id} d={d} person={person} receive={false} />
-        ))}
-      </ul>
-    </section>
-  );
-}
+// The site's Drawings (Poetry, 12 Dec, D14, D15): the drawings that need someone across every
+// house this person holds. First what is his to do: a revision to accept (the Project Manager)
+// and an architect's question to answer, the rows the rail's badge counts. Then what he follows
+// and may chase: drawings late or due within five days, flags back with the architect, his own
+// questions. Each opens the stage screen at the drawing; every drawing of a house, stage by
+// stage, is on its Drawings tab.
 
 export function SiteDrawings() {
-  const demo = useDemo();
   const firm = useFirm();
-  const router = useRouter();
-  const pathname = usePathname();
-  const params = useSearchParams();
   const me = useViewer("site");
-  const scope = useScope("site");
-  const receiveId = useId();
-  const waitId = useId();
-  const allId = useId();
+  const held = firm.assignedProjects("site", me.id).filter((p) => p.phase !== "draft");
 
-  // Every project he holds has a drawing list, a house still in design too; with none picked
-  // it is the first site being built.
-  const held = firm.assignedProjects("site", me.id);
-  const sites = sitesFor(firm, me.id);
-  const asked = params.get("project");
-  const askedSite = held.find((p) => p.id === asked);
-
-  // A link may name the site: make it the board's project, then drop it from the address
-  // (keeping any #drawing) so the board's project pill decides from here on.
-  useEffect(() => {
-    if (!askedSite) return;
-    if (scope !== askedSite.id) demo.setScope("site", askedSite.id);
-    router.replace(`${pathname}${window.location.hash}`, { scroll: false });
-  }, [askedSite, scope, demo, router, pathname]);
-
-  const project = askedSite ?? held.find((p) => p.id === scope) ?? sites[0];
-  const register = project ? firm.projectDrawings(project.id) : null;
-
-  if (!project || !register || register.counts.total === 0) {
+  if (held.length === 0) {
     return (
       <div className="site-screen">
-        <StaffBoard place="Drawings" headline={project?.name ?? "Drawings"} chip={Boolean(project)} />
-        <EmptyCard {...(project ? emptyPlace(firm, "/staff/site/drawings") : emptyProjects(firm, "site", me.id))} />
+        <StaffBoard place="Drawings" headline="No drawings yet" chip={false} />
+        <EmptyCard {...emptyProjects(firm, "site", me.id)} />
       </div>
     );
   }
 
-  const mine = firm.siteDrawingsFor(me.id);
-  const toReceive = mine.toReceive.filter((d) => d.projectId === project.id);
-  const gated = mine.gated.filter((g) => g.projectId === project.id);
-  const flags = mine.flags.filter((f) => f.projectId === project.id);
-  const c = register.counts;
+  const inbox = firm.drawingsInbox(me.id);
+  // His to do: exactly what the rail's Drawings badge counts.
+  const rows = placeRows(firm, "site", me.id, [SITE_PLACE_HREF.drawings]);
+  const counted = new Set(rows.map((r) => r.id));
+  // The rest he follows, each once (a row above is not listed again); the ones he may chase now
+  // first, so they stay in sight before "Show all".
+  const watch = inbox.items
+    .filter((x) => {
+      const id = drawingRowId(x);
+      return !id || !counted.has(id);
+    })
+    .sort((a, b) => Number(b.chase) - Number(a.chase));
+  // A drawing he may chase now waits on him too: the rail's badge counts it (staff-shell).
+  const chases = watch.filter((x) => x.chase).length;
+  const mine = rows.length + chases;
+  const headline = mine > 0 ? `${mine} waiting on you` : watch.length > 0 ? `${watch.length} to follow` : "Nothing waiting";
 
   return (
     <div className="site-screen">
-      <StaffBoard
-        place="Drawings"
-        headline={project.name}
-        state={toReceive.length > 0 ? `${toReceive.length} to receive` : undefined}
-        picture={
-          <div className="grid w-full gap-2">
-            <div className="flex items-end justify-between gap-3">
-              <p className="figure text-32 leading-none">
-                {c.done}
-                <span className="text-17">/{c.total}</span>
-              </p>
-              <p className="lettering text-lime/75">Received</p>
-            </div>
-            <ProgressBar value={c.total > 0 ? (c.done / c.total) * 100 : 0} dark label="Drawings received" />
-          </div>
-        }
-      />
+      <StaffBoard place="Drawings" headline={headline} state={inbox.words} chip={false} />
 
-      {toReceive.length > 0 && (
-        <section className="glass p-2 sm:p-3" aria-labelledby={receiveId}>
-          <PanelHead id={receiveId} title="To receive" icon="sheet" count={toReceive.length} />
-          <ul className="grid gap-1.5">
-            {toReceive.map((d) => (
-              <DrawingRow key={d.id} d={d} person={me.id} />
-            ))}
-          </ul>
-          <p className="px-2 pt-2 text-13 text-ink-soft">{PHONE_NOTE}</p>
-        </section>
-      )}
-
-      {gated.length > 0 && (
-        <section className="glass p-2 sm:p-3" aria-labelledby={waitId}>
-          <PanelHead id={waitId} title="Waiting on drawings" icon="lock" count={gated.length} />
-          <ul className="grid gap-3">
-            {gated.map((g) => (
-              <li key={g.taskId} className="grid gap-1.5">
-                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-15 font-semibold text-ink">
-                  {g.title}
-                  <span className="text-13 font-normal text-ink-soft">Stage {g.milestone}</span>
-                  {g.locked && <StatusChip tone="locked">Locked</StatusChip>}
-                </p>
-                <GateBlock gate={g.gate} person={me.id} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <MyFlags id="flags" flags={flags} person={me.id} />
-
-      <section className="grid gap-2" aria-labelledby={allId}>
-        <div className="glass px-2 py-1 sm:px-3">
-          <PanelHead id={allId} title="All drawings" icon="sheet" count={c.total}>
-            {c.overdue > 0 && <StatusChip tone="late">{c.overdue} late</StatusChip>}
-          </PanelHead>
-          {/* Each drawing's days follow the plot band. */}
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 pb-2 text-13 text-ink-soft">
-            {register.bandMissing || register.plotArea === null ? (
-              <span className="late-text">Plot area not entered</span>
-            ) : (
-              <span>
-                Plot <span className="figure text-ink">{register.plotArea.toLocaleString("en-IN")}</span> sq ft
-              </span>
-            )}
-            <span className="glass-chip">{`Days for ${register.bandLabel}`}</span>
-          </p>
-        </div>
-        {register.stages
-          .filter((s) => s.drawings.length > 0)
-          .map((s) => (
-            <StageGroup key={s.no} group={s} person={me.id} />
+      {rows.length > 0 && (
+        <InboxSection
+          title="For you"
+          icon="check"
+          count={rows.length}
+          rows={rows.map((item) => (
+            <WaitingRow key={item.id} item={item} action={drawingRowAction(item, me.id)} />
           ))}
-      </section>
+        />
+      )}
+
+      {watch.length > 0 && (
+        <InboxSection
+          title="Chase the architect"
+          icon="send"
+          count={watch.length}
+          limit={8}
+          rows={watch.map((x) => (
+            <DrawingItemRow key={x.id} x={x} person={me.id} waiting={x.chase} />
+          ))}
+        />
+      )}
+
+      {rows.length === 0 && watch.length === 0 && <EmptyCard words="No drawing is late or due in the next 5 days" icon="file" />}
+
+      <nav aria-label="Every drawing of a house" className="glass grid gap-1 p-2 sm:p-3">
+        <p className="px-1 pt-1 text-15 font-semibold text-ink">All drawings, stage by stage</p>
+        <ul className="flex flex-wrap gap-2">
+          {held.map((p) => (
+            <li key={p.id}>
+              <Link href={PROJECT_HREF.drawings(p.id)} className="btn btn-glass min-h-12 gap-1.5 px-4 text-15">
+                <InboxIcon name="sheet" className="size-4.5" />
+                {p.name}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
     </div>
   );
 }

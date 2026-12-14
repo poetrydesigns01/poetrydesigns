@@ -1,11 +1,11 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { EstimatePage } from "@/components/bd/estimate-page";
-import { ESTIMATES, estimateFor } from "../estimates";
+import { ESTIMATES } from "../estimates";
 
+/** A few estimates are built ahead; any other project opens too, and one with no estimate shows a "not found" card. */
 export function generateStaticParams() {
   return ESTIMATES.map((id) => ({ id }));
 }
@@ -21,7 +21,5 @@ export default function BdEstimatePage({ params }: PageProps<"/staff/bd/estimate
 
 async function EstimateFromParams({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const project = estimateFor(id);
-  if (!project) notFound();
-  return <EstimatePage id={project} />;
+  return <EstimatePage id={id} />;
 }

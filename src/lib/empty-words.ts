@@ -75,7 +75,8 @@ export function emptyProjects(firm: FirmLike, role: StaffRole, person: PersonId)
       return {
         words: "Projects appear here once the first client signs up",
         from: null,
-        action: { label: "Finish setup", href: "/staff/admin/setup" },
+        // The "Get Poetry ready" checklist above the cards carries the setup buttons.
+        action: null,
         icon: "check",
       };
   }
@@ -95,7 +96,11 @@ export function emptyPlace(firm: FirmLike, href: string): EmptyWork {
     case "/staff/bd/hours":
       return none("Requests a Project Head sends you appear here", "alert");
     case "/staff/architect/designs":
-      return none("Designs appear here once a project opens", "pencil");
+      return none("Design drawings appear here once a project opens", "pencil");
+    case "/staff/architect/drawings":
+      return none("Drawings to upload and the site's flags appear here", "file");
+    case "/staff/architect/requests":
+      return none("Client changes and the site's questions appear here", "alert");
     case "/staff/architect/tasks":
       return none(`Your first drawings come from ${firstOf(firm, "headArchitect")}`, "file", null, fromOf(postHolder(firm, "headArchitect")));
     case "/staff/architect/team":

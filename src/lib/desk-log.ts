@@ -1,11 +1,12 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { NPS_DESIGN, NPS_HANDOVER, seedDeskEvents, seedProspects, type DeskEventKind } from "./bd-data";
+import { NPS_DESIGN, NPS_HANDOVER, type DeskEventKind } from "./bd-data";
 import type { FirmEvent, LogEntry, PersonId, ProjectId } from "./firm-data";
 import { hours, inr } from "./format";
 import { delegationWords } from "./hierarchy";
 import { stageWords } from "./stage-requests";
+import { seedRecords } from "./seed";
 
 // The record log's line for the BD and architect refinement events (bd-data.ts). Kept apart
 // so projection.ts only hands over its name helpers.
@@ -52,12 +53,12 @@ export function deskLogWords(
 ): Words | null {
   if (!isDeskEvent(event)) return null;
   const requestTitle = (id: string) => {
-    for (const e of [...seedDeskEvents, ...events])
+    for (const e of [...seedRecords().deskEvents, ...events])
       if (e.kind === "client-request.raised" && e.request.id === id) return e.request.title.toLowerCase();
     return "a request";
   };
   const prospectName = (id: string) => {
-    const seeded = seedProspects.find((p) => p.id === id);
+    const seeded = seedRecords().prospects.find((p) => p.id === id);
     if (seeded) return seeded.enquiry.owner;
     for (const e of events) if (e.kind === "prospect.registered" && e.prospect.id === id) return e.prospect.enquiry.owner;
     return `prospect ${id}`;

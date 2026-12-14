@@ -9,7 +9,6 @@ import { field } from "@/components/register/chips";
 import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
 import { WaitChip } from "@/components/shared/wait-chip";
-import { TODAY } from "@/lib/demo-data";
 import { tierOf, waitedDaysOf } from "@/lib/desk";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import type { ClientRequestView } from "@/lib/fees";
@@ -17,6 +16,7 @@ import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { formatShortDate, inr } from "@/lib/format";
 import { PRICE_WORDS } from "@/lib/words";
 import { ProjectLink } from "./rows";
+import { today } from "@/lib/clock";
 
 // Architect fees the client has approved: finance raises the invoice, then records the money
 // (hours bought join the project's pool). The Project Head set the fee; finance only bills.
@@ -50,7 +50,7 @@ function Receive({ request, person, onDone }: { request: ClientRequestView; pers
           what: `${inr(request.fee?.total ?? 0)} for ${request.title.toLowerCase()}`,
           origin: ref.current,
           commit: () => {
-            flushSync(() => demo.receiveFee(request.id, utr, TODAY, person));
+            flushSync(() => demo.receiveFee(request.id, utr, today(), person));
             onDone();
           },
         });

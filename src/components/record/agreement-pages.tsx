@@ -4,20 +4,25 @@
 "use client";
 
 import { useId, useRef, useState, type KeyboardEvent } from "react";
-import { client, TODAY, withGst } from "@/lib/demo-data";
-import { useFirm } from "@/lib/demo-store";
+import { withGst } from "@/lib/demo-data";
+import { useClientHouse, useFirm } from "@/lib/demo-store";
 import { GST_PERCENT } from "@/lib/estimate";
-import type { ProjectView } from "@/lib/firm";
-import { formatDate, inr } from "@/lib/format";
+import type { Firm, ProjectView } from "@/lib/firm";
+import type { ProjectId } from "@/lib/firm-data";
+import { formatDate, hours, inr, isIsoDay } from "@/lib/format";
 import type { SpecSheetView } from "@/lib/pricing";
+import { tierLabel } from "@/lib/spec-sheets";
 import { Watermark } from "./watermark";
+import { today } from "@/lib/clock";
 
 // The signed agreement, view only: a short summary first, then the clauses behind tabs with
-// her name and today's date written across them. Nothing can be copied out. The area, the
-// rate, the price (before and with GST) and the spec are read from the project as signed;
-// the parties and the plot are as the deed names them.
-
-type House = "iyer" | "iyer-cottage";
+// her name and today's date written across them. Nothing can be copied out. Everything is read
+// from the project as signed: the parties (its clients), the plot and address, the date, the
+// area, the rate, the price (before and with GST), the spec, the point of contact, the Project
+// Head named at signing (a later change of head does not rewrite it), the advisory hours it
+// grants and the payment terms from its own instalments. An area, rate, spec or hours the record
+// does not hold is left out, never written as 0. A farmhouse is priced again once its design is
+// settled (revised pricing), so its payment clauses say so.
 
 type Page = { title: string; tab: string; clauses: string[] };
 type Fact = { label: string; value: string; sub?: string };
@@ -25,121 +30,234 @@ type Fact = { label: string; value: string; sub?: string };
 /** The agreement as signed: built-up area, rate and price before GST, and the spec it names. */
 type Signed = { area: number; rate: number; price: number; signedOn?: string; spec: SpecSheetView | null };
 
-const CHANGES_PAGE: Page = {
-  title: "Changes and approvals",
-  tab: "Changes",
-  clauses: [
-    "Any work outside this agreement is recommended and priced by the architect, with its effect on the handover date, before it is done.",
-    "A change the owners approve becomes a dated addendum to this agreement and changes the price by the amount approved.",
-    "Drawings, specifications, finished stages, payments and changes to the payment schedule are approved in the Poetry Designs portal.",
-    "Each approval is recorded with the name, the date and the time. No record can be edited or deleted, by the owners or by Poetry Designs.",
-    "The owners have 12 hours of advisory time with the architects and engineers before construction and 8 hours during it. More hours can be bought.",
-  ],
+const CHANGES_CLAUSES = [
+  "Any work outside this agreement is recommended and priced by the architect, with its effect on the handover date, before it is done.",
+  "A change the owners approve becomes a dated addendum to this agreement and changes the price by the amount approved.",
+  "Drawings, specifications, finished stages, payments and changes to the payment schedule are approved in the Poetry Designs portal.",
+  "Each approval is recorded with the name, the date and the time. No record can be edited or deleted, by the owners or by Poetry Designs.",
+];
+
+/** The advisory hours the agreement grants: before construction and during it. */
+type Hours = { before: number; during: number };
+
+/** "The owners have 12 hours of advisory time ... before construction and 8 hours during it.", or nothing with no hours. */
+function hoursClause(h: Hours | null): string | null {
+  if (!h || (!(h.before > 0) && !(h.during > 0))) return null;
+  const when =
+    h.before > 0 && h.during > 0
+      ? `${hours(h.before)} of advisory time with the architects and engineers before construction and ${hours(h.during)} during it`
+      : h.before > 0
+        ? `${hours(h.before)} of advisory time with the architects and engineers before construction`
+        : `${hours(h.during)} of advisory time with the architects and engineers during construction`;
+  return `The owners have ${when}. More hours can be bought.`;
+}
+
+function changesPage(h: Hours | null): Page {
+  const extra = hoursClause(h);
+  return { title: "Changes and approvals", tab: "Changes", clauses: [...CHANGES_CLAUSES, ...(extra ? [extra] : [])] };
+}
+
+/**
+ * The hours as signed: what onboarding set for the house, else its hours less any bought since
+ * (the sample's houses). Null when the house has none.
+ */
+function hoursOf(firm: Firm, p: ProjectView): Hours | null {
+  if (p.credits) return { before: p.credits.before, during: p.credits.during };
+  const view = firm.credits.find((c) => c.projectId === p.id);
+  if (!view) return null;
+  const bought = (pool: "before" | "during") => view.added.filter((a) => a.pool === pool).reduce((t, a) => t + a.hours, 0);
+  return { before: view.before.granted - bought("before"), during: view.during.granted - bought("during") };
+}
+
+const LONG_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** "2 October 2026": a deed writes the month in full. */
+function longDate(iso: string): string {
+  if (!isIsoDay(iso)) return "";
+  const [year, month, day] = iso.slice(0, 10).split("-").map(Number);
+  return `${day} ${LONG_MONTHS[month - 1]} ${year}`;
+}
+
+/** The deed's own words for a project: who, where, what kind of house, and who looks after it. */
+type Deed = {
+  /** "Meera & Arjun Iyer". */
+  parties: string;
+  /** "Meera Iyer and Arjun Iyer". */
+  partiesInFull: string;
+  /** "Plot 504, CFS Layout". */
+  plot: string;
+  address: string;
+  /** "a city villa". */
+  kind: string;
+  contact: string;
+  /** The Project Head named at signing; "" when the deed names none (it says one is named for the building work). */
+  head: string;
+  farmhouse: boolean;
+  /** The sign-up's percent and the ten instalments' percents, as the project's schedule has them. */
+  signUpPercent: number;
+  percents: number[];
 };
 
-/** As the deed names them, with the figures it was signed on should the project not be found. */
-const DEED: Record<House, { parties: string; plot: string; signed: string; area: number; rate: number }> = {
-  iyer: { parties: "Meera & Arjun Iyer", plot: "Plot 504, CFS Layout", signed: "2026-05-25", area: 3200, rate: 2600 },
-  "iyer-cottage": { parties: "Meera & Arjun Iyer", plot: "Plot 112, NHF Layout", signed: "2026-10-02", area: 1800, rate: 2400 },
-};
+/** "Meera & Arjun Iyer" when the owners share a surname, else each name in full. */
+function partiesOf(names: string[]): string {
+  if (names.length < 2) return names[0] ?? "";
+  const last = (n: string) => n.trim().split(/\s+/).pop() ?? "";
+  const surname = last(names[0]);
+  const shared = names.every((n) => last(n) === surname && n.trim().split(/\s+/).length > 1);
+  if (!shared) return names.join(" & ");
+  const firsts = names.map((n) => n.trim().split(/\s+/).slice(0, -1).join(" "));
+  return `${firsts.join(" & ")} ${surname}`;
+}
 
-function signedOf(house: House, p: ProjectView | undefined, spec: SpecSheetView | null): Signed {
-  const deed = DEED[house];
-  if (!p || !(p.ratePerSqFt > 0)) return { area: deed.area, rate: deed.rate, price: deed.area * deed.rate, signedOn: deed.signed, spec };
+/** "a city villa", "an eco-friendly home". */
+function kindOf(name: string): string {
+  const words = name.toLowerCase();
+  return `${/^[aeiou]/.test(words) ? "an" : "a"} ${words}`;
+}
+
+function signedOf(p: ProjectView, spec: SpecSheetView | null): Signed {
+  const rate = p.ratePerSqFt;
   return {
-    area: Math.round(p.originalValue / p.ratePerSqFt),
-    rate: p.ratePerSqFt,
+    area: rate > 0 ? Math.round(p.originalValue / rate) : p.builtUpArea,
+    rate,
     price: p.originalValue,
-    signedOn: p.signedOn ?? deed.signed,
+    signedOn: p.signedOn,
     spec,
   };
 }
 
-const sqft = (n: number) => `${n.toLocaleString("en-IN")} sq ft`;
-
-/** ", to the ₹2,600 spec (8-inch cement block, CB8H12_2026)". */
-const toSpec = (spec: SpecSheetView | null) => (spec ? `, to the ${spec.tierLabel} (${spec.name}, ${spec.code})` : "");
-
-function priceClause(s: Signed): string {
-  return `The price is ${inr(s.price)} before GST, ${inr(withGst(s.price).total)} with GST: ${sqft(s.area)} at ${inr(s.rate)} per sq ft. GST is charged at ${GST_PERCENT}% on each payment.`;
+/** "15, 15, 10 and 3%". */
+function percentWords(percents: number[]): string {
+  if (percents.length === 0) return "";
+  if (percents.length === 1) return `${percents[0]}%`;
+  return `${percents.slice(0, -1).join(", ")} and ${percents[percents.length - 1]}%`;
 }
 
-function summaryOf(house: House, s: Signed): Fact[] {
-  const deed = DEED[house];
+const COUNT_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const countWords = (n: number) => COUNT_WORDS[n] ?? String(n);
+
+const sqft = (n: number) => `${n.toLocaleString("en-IN")} sq ft`;
+
+/** "₹2,600 spec": the client's rate, else the sheet's own; null when neither is set. */
+function tierOf(spec: SpecSheetView): string | null {
+  if (spec.rate > 0) return spec.tierLabel;
+  return spec.sheetRate > 0 ? tierLabel(spec.sheetRate) : null;
+}
+
+/** ", to the ₹2,600 spec (8-inch cement block, CB8H12_2026)", or with no rate ", to the 8-inch cement block spec (CB8H12_2026)". */
+function toSpec(spec: SpecSheetView | null): string {
+  if (!spec) return "";
+  const tier = tierOf(spec);
+  return tier ? `, to the ${tier} (${spec.name}, ${spec.code})` : `, to the ${spec.name} spec (${spec.code})`;
+}
+
+function priceClause(s: Signed): string {
+  const per = s.area > 0 && s.rate > 0 ? `: ${sqft(s.area)} at ${inr(s.rate)} per sq ft` : "";
+  return `The price is ${inr(s.price)} before GST, ${inr(withGst(s.price).total)} with GST${per}. GST is charged at ${GST_PERCENT}% on each payment.`;
+}
+
+function summaryOf(deed: Deed, s: Signed): Fact[] {
   return [
     { label: "Parties", value: deed.parties },
     { label: "Plot", value: deed.plot },
-    { label: "Area", value: sqft(s.area) },
-    { label: "Signed", value: formatDate(s.signedOn ?? deed.signed) },
-    ...(s.spec ? [{ label: "Spec", value: s.spec.tierLabel, sub: s.spec.name }] : []),
+    ...(s.area > 0 ? [{ label: "Area", value: sqft(s.area) }] : []),
+    ...(s.signedOn ? [{ label: "Signed", value: formatDate(s.signedOn) }] : []),
+    ...(s.spec ? [{ label: "Spec", value: tierOf(s.spec) ?? s.spec.name, sub: tierOf(s.spec) ? s.spec.name : undefined }] : []),
     { label: "Price", value: `${inr(withGst(s.price).total)} with GST`, sub: `${inr(s.price)} before GST` },
   ];
 }
 
-function pagesOf(house: House, s: Signed): Page[] {
-  if (house === "iyer") {
+function pagesOf(deed: Deed, s: Signed, h: Hours | null): Page[] {
+  const made = s.signedOn && longDate(s.signedOn) ? `This agreement is made on ${longDate(s.signedOn)}` : "This agreement is made";
+  const people = [
+    deed.contact && `${deed.contact}, client relations, is the owners' point of contact.`,
+    deed.head ? `${deed.head} is the Project Head.` : "A Project Head is named for the building work.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const changes = changesPage(h);
+  const parties: Page = {
+    title: "Parties and property",
+    tab: "Parties",
+    clauses: [
+      `${made} between Poetry Designs, Bengaluru, the builder, and ${deed.partiesInFull}, the owners.`,
+      `The property is ${[deed.plot, deed.address].filter(Boolean).join(", ")}.`,
+      `Poetry Designs will design and build ${deed.kind}${s.area > 0 ? ` of ${sqft(s.area)} built-up area` : ""} on it${toSpec(s.spec)}, as shown in the drawings the owners approve.`,
+      people,
+    ],
+  };
+  const stages = countWords(deed.percents.length);
+  if (!deed.farmhouse) {
     return [
-      {
-        title: "Parties and property",
-        tab: "Parties",
-        clauses: [
-          "This agreement is made on 25 May 2026 between Poetry Designs, Bengaluru, the builder, and Meera Iyer and Arjun Iyer, the owners.",
-          "The property is Plot 504, CFS Layout, Kanakapura Road, Bengaluru 560062.",
-          `Poetry Designs will design and build a city villa of ${sqft(s.area)} built-up area on it${toSpec(s.spec)}, as shown in the drawings the owners approve.`,
-          "Rohan Menon, client relations, is the owners' point of contact. A Project Head is named for the building work.",
-        ],
-      },
+      parties,
       {
         title: "Price and payments",
         tab: "Price",
         clauses: [
           priceClause(s),
-          "A sign-up advance of 5% is paid on signing. The rest is paid in ten instalments of 15, 15, 10, 10, 10, 8, 8, 8, 8 and 3%, as in the payment schedule the owners approve.",
+          `A sign-up advance of ${deed.signUpPercent}% is paid on signing. The rest is paid in ${stages} instalments of ${percentWords(deed.percents)}, as in the payment schedule the owners approve.`,
           "Each instalment falls due in its week of the project schedule. A stage of the building work starts only once its instalment is received.",
           "For each instalment Poetry Designs writes a demand letter the owners' bank can pay against.",
         ],
       },
-      CHANGES_PAGE,
+      changes,
     ];
   }
   return [
-    {
-      title: "Parties and property",
-      tab: "Parties",
-      clauses: [
-        "This agreement is made on 2 October 2026 between Poetry Designs, Bengaluru, the builder, and Meera Iyer and Arjun Iyer, the owners.",
-        "The property is Plot 112, NHF Layout, Nandi Hills Road, Chikkaballapur 562101.",
-        `Poetry Designs will design and build a farmhouse of ${sqft(s.area)} built-up area on it${toSpec(s.spec)}, as shown in the drawings the owners approve.`,
-        "Rohan Menon, client relations, is the owners' point of contact. Lakshmi Narayan is the Project Head.",
-      ],
-    },
+    parties,
     {
       title: "Price and payments",
       tab: "Price",
       clauses: [
         priceClause(s),
-        "A sign-up advance of 5% is paid on signing, so design work can begin.",
+        `A sign-up advance of ${deed.signUpPercent}% is paid on signing, so design work can begin.`,
         "Once the design is settled, Poetry Designs sends revised pricing: the same rate per sq ft on the final area, with any add-ons. When the owners approve it, it becomes an addendum and replaces this price.",
-        "The rest is paid in ten stages, each due once its work is finished and accepted, against a demand letter for the owners' bank.",
+        `The rest is paid in ${stages} stages, each due once its work is finished and accepted, against a demand letter for the owners' bank.`,
       ],
     },
-    CHANGES_PAGE,
+    changes,
   ];
 }
 
-export function AgreementPages({ house }: { house: House }) {
+/** The deed of a project, from its record. */
+function deedOf(p: ProjectView, kindName: string, contact: string, head: string): Deed {
+  const rows = [...p.milestones].sort((a, b) => a.n - b.n);
+  return {
+    parties: partiesOf(p.clients),
+    partiesInFull: p.clients.length > 1 ? `${p.clients.slice(0, -1).join(", ")} and ${p.clients[p.clients.length - 1]}` : (p.clients[0] ?? "the owners"),
+    plot: [p.plotNo && `Plot ${p.plotNo}`, p.layout && `${p.layout} Layout`].filter(Boolean).join(", "),
+    address: p.address,
+    kind: kindOf(kindName),
+    contact,
+    head,
+    farmhouse: p.category === "farmhouse",
+    signUpPercent: rows.find((m) => m.n === 0)?.percent ?? 5,
+    percents: rows.filter((m) => m.n > 0).map((m) => m.percent),
+  };
+}
+
+/** The agreement of one house (a project id: the house the client is looking at). */
+export function AgreementPages({ house }: { house: ProjectId }) {
   const firm = useFirm();
-  const signed = signedOf(house, firm.project(house), firm.projectSpec(house));
-  const pages = pagesOf(house, signed);
-  const facts = summaryOf(house, signed);
-  // Tab 0 is the summary; tabs 1 to n are the clause pages.
-  const tabCount = pages.length + 1;
+  const p = firm.project(house);
   const id = useId();
   const [index, setIndex] = useState(0);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
+  const viewer = useClientHouse().person?.name ?? "";
+  if (!p || p.phase === "draft") return <p className="glass-inner px-4 py-3 text-15 text-ink-soft">The agreement shows here once it is signed.</p>;
+
+  const kindName = firm.templates.find((t) => t.id === p.category)?.name ?? "home";
+  // The head as named at signing, never the team as it stands now.
+  const headAtSigning = p.headAtSigning ? (firm.person(p.headAtSigning)?.name ?? "") : "";
+  const deed = deedOf(p, kindName, firm.person(firm.advisorOf(p.id))?.name ?? "", headAtSigning);
+  const signed = signedOf(p, firm.projectSpec(p.id));
+  const pages = pagesOf(deed, signed, hoursOf(firm, p));
+  const facts = summaryOf(deed, signed);
+  // Tab 0 is the summary; tabs 1 to n are the clause pages.
+  const tabCount = pages.length + 1;
   const at = Math.min(index, tabCount - 1);
   const page = at > 0 ? pages[at - 1] : null;
-  const watermark = `${client.name}, ${formatDate(TODAY)}, view only`;
+  const watermark = `${viewer}, ${formatDate(today())}, view only`;
   const labels = ["Summary", ...pages.map((p) => p.tab)];
   const names = ["Summary", ...pages.map((p) => p.title)];
 

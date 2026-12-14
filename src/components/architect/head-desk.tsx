@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { StatusChip } from "@/components/register/status-chip";
 import { scoreHref, useShowsScores } from "@/components/score/score-kit";
+import type { AttentionAction } from "@/components/shared/attention-list";
 import { WaitChip } from "@/components/shared/wait-chip";
 import type { AttentionItem } from "@/lib/desk";
 import { DRAWING_HREF, dayWords } from "@/lib/drawing-schedule";
@@ -17,11 +18,13 @@ import type { HeadColumns } from "@/lib/today-count";
 import { LIST_WORDS, urgentWords } from "@/lib/words";
 import { day, Empty, IconArrow, Panel } from "./glass-ui";
 
-// The Head Architect's Today, in three parts (2 Dec board): what waits on him in three columns
-// (client requests, engineer requests, team tasks), a split of his own Today rows so the
-// columns add up to the headline; the drawings each live project is missing or late with; and
-// the team, each architect green or flagged with the reason, with the team's late drawings and
-// the engineers' unreceived revisions under it, watched but not counted as his.
+// The Head Architect's Today, the master dashboard, in three parts (2 Dec board): what waits on
+// him in three columns (client requests, engineer and Project Manager requests, team tasks), a
+// split of his own Today rows so the columns add up to the headline; the drawings each live
+// project is missing or late with; and the team, each architect green or flagged with the
+// reason, with the team's late drawings and the revisions the Project Manager has not accepted
+// under it, watched but not counted as his. Every other architect's Today has the same three
+// sections, stacked beside a task summary (components/architect/desk.tsx).
 
 function first(name: string): string {
   return name.split(" ")[0] ?? name;
@@ -42,16 +45,26 @@ function WaitRow({ href, what, sub, chip }: { href: string; what: string; sub: s
   );
 }
 
-/** A row of the person's own Today, named by project (codes are for business development). */
-function attentionRow(item: AttentionItem) {
+/**
+ * A row of the person's own Today, named by project (codes are for business development). A row
+ * with an action (a new client's design meeting to confirm) carries its buttons under the words.
+ */
+function attentionRow(item: AttentionItem, action?: AttentionAction) {
+  const sub = [item.projectName, item.detail].filter(Boolean).join(" · ");
+  const chip = <WaitChip waitedDays={item.waitedDays} tier={item.tier} />;
+  const extra = action?.(item) ?? null;
+  if (extra === null || extra === false) return <WaitRow key={item.id} href={item.href} what={item.what} sub={sub} chip={chip} />;
   return (
-    <WaitRow
-      key={item.id}
-      href={item.href}
-      what={item.what}
-      sub={[item.projectName, item.detail].filter(Boolean).join(" · ")}
-      chip={<WaitChip waitedDays={item.waitedDays} tier={item.tier} />}
-    />
+    <li key={item.id} className="glass-row grid grid-cols-[minmax(0,1fr)_auto]">
+      <Link href={item.href} className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-xl px-3 py-2">
+        <span className="min-w-0">
+          <span className="block truncate text-15 font-semibold text-ink">{item.what}</span>
+          {sub && <span className="block truncate text-13 text-ink-soft">{sub}</span>}
+        </span>
+        {chip}
+      </Link>
+      {extra}
+    </li>
   );
 }
 
@@ -96,11 +109,15 @@ function Capped({ rows, limit = COLUMN_ROWS }: { rows: ReactNode[]; limit?: numb
   );
 }
 
-/** A column's chip: how many rows it lists, and how many of them are urgent. */
-function Column({ title, rows, urgent }: { title: string; rows: AttentionItem[]; urgent: number }) {
+/** The three sections' names, the same on the Head Architect's columns and every architect's Today. */
+export const SECTION_TITLES = { client: "Client requests", engineer: "Engineer and PM requests", team: "Team tasks" } as const;
+
+/** A column's chip: how many rows it lists, and how many of them are urgent. `id` lets a summary link to it. */
+export function Column({ id, title, rows, urgent, action }: { id?: string; title: string; rows: AttentionItem[]; urgent: number; action?: AttentionAction }) {
   const count = rows.length;
   return (
     <Panel
+      id={id}
       title={title}
       className="h-full"
       aside={
@@ -109,7 +126,7 @@ function Column({ title, rows, urgent }: { title: string; rows: AttentionItem[];
         ) : undefined
       }
     >
-      {count === 0 ? <Empty>Nothing waiting</Empty> : <Capped rows={rows.map(attentionRow)} />}
+      {count === 0 ? <Empty>Nothing waiting</Empty> : <Capped rows={rows.map((item) => attentionRow(item, action))} />}
     </Panel>
   );
 }
@@ -120,16 +137,16 @@ function Column({ title, rows, urgent }: { title: string; rows: AttentionItem[];
  * the urgent chips to its urgent count. With one project chosen every column lists that
  * project's rows only, as its card counted.
  */
-export function HeadWaiting({ columns }: { columns: HeadColumns }) {
+export function HeadWaiting({ columns, action }: { columns: HeadColumns; action?: AttentionAction }) {
   return (
     <section aria-labelledby="head-waiting" className="grid gap-2">
       <h2 id="head-waiting" className="px-1 text-17 font-semibold text-ink">
         {LIST_WORDS.staff}
       </h2>
       <div className="grid items-stretch gap-4 lg:grid-cols-3">
-        <Column title="Client requests" rows={columns.client} urgent={columns.urgent.client} />
-        <Column title="Engineer requests" rows={columns.engineer} urgent={columns.urgent.engineer} />
-        <Column title="Team tasks" rows={columns.team} urgent={columns.urgent.team} />
+        <Column title={SECTION_TITLES.client} rows={columns.client} urgent={columns.urgent.client} action={action} />
+        <Column title={SECTION_TITLES.engineer} rows={columns.engineer} urgent={columns.urgent.engineer} action={action} />
+        <Column title={SECTION_TITLES.team} rows={columns.team} urgent={columns.urgent.team} action={action} />
       </div>
     </section>
   );
@@ -164,7 +181,7 @@ export function DrawingsByProject({ scope = "all", only }: { scope?: ProjectId |
                     {s.gatedTasks > 0 && <StatusChip tone="waiting">{`${s.gatedTasks} on hold`}</StatusChip>}
                     {s.dueSoon.length > 0 && <StatusChip tone="waiting">{`${s.dueSoon.length} due this week`}</StatusChip>}
                     {s.toReceive.length > 0 && (
-                      <StatusChip tone="progress">{`${s.toReceive.length} with engineer`}</StatusChip>
+                      <StatusChip tone="progress">{`${s.toReceive.length} with the PM`}</StatusChip>
                     )}
                     {s.missing.length > 0 && <span className="glass-chip">{`${s.missing.length} to upload`}</span>}
                   </span>
@@ -187,7 +204,7 @@ export function DrawingsByProject({ scope = "all", only }: { scope?: ProjectId |
 /**
  * The team, one tile each: a green status or a flag with its reason, and the score (only for
  * whoever sees scores). Under the tiles, what the Head Architect watches without it being his
- * to do: the team's drawings late or due, and engineers' revisions not yet received.
+ * to do: the team's drawings late or due, and revisions the Project Manager has not accepted yet.
  */
 export function TeamStatus({ viewer, watch = [] }: { viewer: PersonId; watch?: DrawingWaitRow[] }) {
   const firm = useFirm();
@@ -234,7 +251,7 @@ export function TeamStatus({ viewer, watch = [] }: { viewer: PersonId; watch?: D
                 {sees && (
                   <span className="grid justify-items-end">
                     <span className="lettering text-ink-soft">Score</span>
-                    <span className={`figure text-22 ${a.score.band === "low" ? "text-brick" : "text-ink"}`}>{a.score.score}</span>
+                    <span className={`figure text-22 ${a.score.band === "low" ? "text-brick" : "text-ink"}`}>{a.score.scoreWords}</span>
                   </span>
                 )}
               </Link>

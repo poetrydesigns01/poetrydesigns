@@ -44,6 +44,9 @@ const nextConfig: NextConfig = {
       { source: "/staff/projects/:id/programme", destination: "/staff/projects/:id/stages", permanent: false },
       { source: "/staff/projects/:id/hours", destination: "/staff/projects/:id/stages", permanent: false },
       { source: "/staff/projects/:id/pricing", destination: "/staff/projects/:id/estimate", permanent: false },
+      // Poetry's 12 Dec changes: the client's design sheets joined the construction drawings on
+      // one Drawings tab, organised by stage, so the old Designs tab lands there.
+      { source: "/staff/projects/:id/designs", destination: "/staff/projects/:id/drawings", permanent: false },
     ];
   },
 };

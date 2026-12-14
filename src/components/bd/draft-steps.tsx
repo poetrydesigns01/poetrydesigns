@@ -13,8 +13,10 @@ import { Icon, ROW_ACTION } from "@/components/admin/glass-kit";
 import { ClientSheet, type ClientLineChange } from "@/components/specs/edit-client-sheet";
 import { SpecCard } from "@/components/specs/spec-card";
 import { Chevron } from "@/components/specs/edit-lines";
-import { TODAY } from "@/lib/demo-data";
-import { useDemo, useFirm, useViewer } from "@/lib/demo-store";
+import { defaultTeam } from "@/lib/clean-start";
+import { isSeedDraft, suggestTeam } from "@/lib/onboard-suggest";
+import { useDemo, useFirm } from "@/lib/demo-store";
+import { postHolder } from "@/lib/posts";
 import {
   draftSigned,
   GST_PERCENT,
@@ -25,8 +27,8 @@ import {
   wallAmount,
   type EstimateResult,
 } from "@/lib/estimate";
-import { estimate, type DraftView } from "@/lib/firm";
-import type { CategoryId, PersonId, Template } from "@/lib/firm-data";
+import { estimate, type DraftView, type Firm, type PrefillHint } from "@/lib/firm";
+import type { CategoryId, PersonId, ProjectId, Template } from "@/lib/firm-data";
 import { formatDate, formatStampShort, inr } from "@/lib/format";
 import type { DraftSpecChange } from "@/lib/pricing-data";
 import { specSheetView } from "@/lib/pricing";
@@ -34,12 +36,16 @@ import { findLine, SPEC_FOR_CATEGORY, type SpecId, type SpecSheet } from "@/lib/
 import { instalmentName } from "@/lib/words";
 import { customerInitials, layoutCode, plotNumber, projectCode } from "@/lib/workflow-plan";
 import { StatusChip } from "@/components/register/status-chip";
-import { budgetWords, coordinateWords, draftName, parseMaps } from "./bd-words";
+import { budgetWords, coordinateWords, draftName, openedName, parseMaps } from "./bd-words";
 import { RateGate, RateHeld } from "./rate-gate";
+import { useActor } from "./prospect-bits";
+import { capToToday, today } from "@/lib/clock";
 
-// The four steps of opening a client's workspace, each a glass form saved after the pause.
-// A step counts as done once it holds what the workspace needs: the client and site, the
-// estimate, the signed agreement, and the Project Head.
+// The four steps of opening a client's workspace, each a glass form with one "Save and
+// continue" (the pause, then the next step). A step counts as done once it holds what the
+// workspace needs: the layout and plot number (the rest of step 1 is filled in from the enquiry
+// or can follow; the Maps pin and perimeter wait for the Project Manager's first site visit),
+// the estimate, the signed agreement, and the Project Head (the team starts from the posts).
 
 export type StepNo = 1 | 2 | 3 | 4;
 
@@ -82,6 +88,45 @@ export function stepsDone(draft: DraftView): Record<StepNo, boolean> {
   };
 }
 
+/**
+ * The name a draft goes by (draftName), reading the owner from the lead's enquiry while step 1 is
+ * not saved yet, so a converted lead's draft is "Nair home" from the start, not "New project".
+ */
+export function draftTitle(d: Pick<DraftView, "id" | "step1" | "prefill">): string {
+  return draftName({ id: d.id, step1: d.step1 ?? d.prefill?.step1 });
+}
+
+/** What a draft is called once opened (openedName), with the same fallback to the enquiry. */
+export function openedTitle(d: Pick<DraftView, "id" | "step1" | "prefill" | "projectId">, projectName: string | undefined): string {
+  return openedName({ id: d.id, step1: d.step1 ?? d.prefill?.step1, projectId: d.projectId }, projectName);
+}
+
+/**
+ * Where a draft stands, in a few words, for the onboarding lists: "Ready to open" once steps 1 to 3
+ * are saved with an owner and the rate clear (the team is optional), else the next step to do.
+ */
+export function draftNextWords(d: DraftView): string {
+  if (d.opened) return "Opened";
+  if (d.canOpen) return "Ready to open";
+  if (d.nextStep && d.nextStep < 4) return `Next: ${STEP_NAMES[d.nextStep as StepNo]}`;
+  if (!d.ownerNamed) return "Add the owner's name in step 1";
+  if (d.rateApproval?.blocked) return "Rate held";
+  return d.nextStep ? `Next: ${STEP_NAMES[d.nextStep as StepNo]}` : "Ready to open";
+}
+
+/** A pre-filled field's hint ("From the enquiry"), shown only while the field still holds that value. */
+function fromLead(hint: PrefillHint | undefined, same: boolean): string | undefined {
+  return hint && same ? hint : undefined;
+}
+
+/**
+ * The project a draft opens into: once opened, its own; before that, one the firm already holds
+ * waiting for it (a sample draft's), else none yet.
+ */
+export function draftProjectId(firm: Firm, draft: DraftView): ProjectId | undefined {
+  return draft.projectId ?? firm.projects.find((p) => firm.draftOfProject(p.id)?.id === draft.id)?.id;
+}
+
 /** The plot perimeter for the compound wall: step 1's, or worked out from step 2's plot area. */
 function perimeterOfDraft(draft: DraftView, plotArea = draft.step2?.plotArea ?? 0): number {
   return draft.step1?.plotPerimeter || perimeterFromArea(plotArea);
@@ -100,23 +145,26 @@ function estimateOf(
 ) {
   return estimate({
     wall,
-    projectId: "kulkarni",
-    name: draftName(draft),
-    clients: draft.step1?.clients ?? [],
+    projectId: draft.projectId ?? draft.id,
+    name: draftTitle(draft),
+    clients: draft.step1?.clients ?? draft.prefill?.step1.clients ?? [],
     category: step2.category,
     area: step2.area,
     rate: step2.rate,
     addOns: step2.addOns,
     plotPerimeter: perimeter ?? perimeterOfDraft(draft, step2.plotArea),
     partB: step2.partB,
-    issuedOn: TODAY,
+    issuedOn: today(),
     milestones: templateIn(templates, step2.category).milestones,
   });
 }
 
 // ---- Saving ----
 
-/** "Save as draft", the pause, and the receipt of the last save of this step. */
+/**
+ * The step's one button, "Save and continue": the pause, then the next step to do opens (or the
+ * workspace, with every step done). The receipt of the step's last save stands beside it.
+ */
 function SaveStep({
   draft,
   step,
@@ -136,7 +184,7 @@ function SaveStep({
   onSaved: (step: StepNo) => void;
 }) {
   const demo = useDemo();
-  const meId = useViewer("bd").id;
+  const actor = useActor();
   const pause = usePause();
   const [error, setError] = useState("");
   const last = demo.events.findLast((e) => e.kind === "draft.saved" && e.draftId === draft.id && e.step === step);
@@ -169,15 +217,15 @@ function SaveStep({
             const payload = data();
             const { saveDraftStep } = demo;
             pause.start({
-              what: `${STEP_NAMES[step]} for ${draftName(draft)}`,
+              what: `${STEP_NAMES[step]} for ${draftTitle(draft)}`,
               origin: event.currentTarget,
               commit: () => {
-                if (saveDraftStep(draft.id, step, payload, meId)) onSaved(step);
+                if (saveDraftStep(draft.id, step, payload, actor)) onSaved(step);
               },
             });
           }}
         >
-          Save step
+          Save and continue
         </button>
         {receipt && <StatusChip tone="done">Saved {formatStampShort(receipt)}</StatusChip>}
       </div>
@@ -336,85 +384,138 @@ function NumberInput({
 
 // ---- Step 1, client and site ----
 
+/** One owner on the agreement. Each one with an email gets a sign-in and an invite link when the workspace opens. */
+type OwnerRow = { name: string; phone: string; email: string };
+
+/** Up to four owners on one agreement. */
+const MAX_OWNERS = 4;
+
+/** The owners step 1 holds: its owner rows, else each client name with the first one's phone and email. */
+function ownersOfStep(saved: Step1Saved | undefined): OwnerRow[] {
+  if (saved?.owners?.length) return saved.owners.map((o) => ({ name: o.name, phone: o.phone, email: o.email }));
+  const clients = (saved?.clients ?? []).filter((c) => c.trim());
+  if (clients.length === 0) return [{ name: "", phone: saved?.phone ?? "", email: saved?.email ?? "" }];
+  return clients.map((name, i) => ({ name, phone: i === 0 ? (saved?.phone ?? "") : "", email: i === 0 ? (saved?.email ?? "") : "" }));
+}
+
+/** A field that must be filled: "Required" in words beside its label, and its error in words under it. */
+function NeedField({
+  label,
+  error,
+  hint,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  error?: string;
+  /** A quiet line under the field when it has no error ("From the enquiry"). */
+  hint?: string;
+  htmlFor: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex h-full flex-col">
+      <label htmlFor={htmlFor} className="flex items-baseline justify-between gap-2">
+        <span className="text-15 font-semibold">{label}</span>
+        <span className="text-13 text-ink-soft">Required</span>
+      </label>
+      <div className="mt-auto pt-1.5">{children}</div>
+      {hint && !error && <p className="mt-1 text-13 text-ink-soft">{hint}</p>}
+      {error && (
+        <p id={`${htmlFor}-error`} className="mt-1.5 text-15 font-semibold text-brick" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** What is wrong with one owner row, field by field, in words. */
+function ownerProblems(o: OwnerRow): { name?: string; phone?: string; email?: string } {
+  const digits = o.phone.replace(/\D/g, "");
+  return {
+    name: !o.name.trim() && (o.phone.trim() || o.email.trim()) ? "Add the owner's name" : undefined,
+    phone: o.phone.trim() && digits.length < 10 ? "Phone needs 10 digits" : undefined,
+    email: o.email.trim() && !/^\S+@\S+\.\S+$/.test(o.email.trim()) ? "This email looks wrong" : undefined,
+  };
+}
+
 export function StepClient({ draft, locked, onSaved, primary }: StepProps) {
   const saved = draft.step1 as Step1Saved | undefined;
+  // Not saved yet, a converted lead's step starts from the enquiry, each such field with a quiet hint.
+  const lead = saved ? undefined : draft.prefill;
+  const start: Step1Saved | undefined = saved ?? lead?.step1;
+  const hints = lead?.hints ?? {};
   const ids = useId();
-  // A prospect's sign-up starts with the name the header shows ("Kumar home").
+  const demo = useDemo();
+  // Filled in from the enquiry on a lead's sign-up; the header's name ("Kumar home") to start.
+  // Once step 1 is saved, the name as saved: none when it was left empty.
+  const suggested = draftTitle(draft);
+  const savedHere = demo.events.some((e) => e.kind === "draft.saved" && e.draftId === draft.id && e.step === 1);
   const [name, setName] = useState(
-    draft.step1?.name ?? (draft.id === "kulkarni" ? "Kulkarni Eco Home" : draft.fromProspect ? draftName(draft) : ""),
+    savedHere ? (saved?.name ?? "") : (start?.name ?? (start?.clients[0] || draft.fromProspect || draft.projectId ? suggested : "")),
   );
-  const [owners, setOwners] = useState<[string, string]>([saved?.clients[0] ?? "", saved?.clients[1] ?? ""]);
-  const [email, setEmail] = useState(saved?.email ?? "");
-  const [phone, setPhone] = useState(saved?.phone ?? "");
-  const [address, setAddress] = useState(saved?.address ?? "");
-  const [layout, setLayout] = useState(saved?.layout ?? "");
-  const [plotNo, setPlotNo] = useState(saved?.plotNo ?? "");
+  const [owners, setOwners] = useState<OwnerRow[]>(() => ownersOfStep(start));
+  const [address, setAddress] = useState(start?.address ?? "");
+  const [layout, setLayout] = useState(start?.layout ?? "");
+  const [plotNo, setPlotNo] = useState(start?.plotNo ?? "");
+  const [loanBank, setLoanBank] = useState(saved?.loanBank ?? "");
   const [maps, setMaps] = useState(saved?.maps ?? "");
-  const [perimeter, setPerimeter] = useState(saved?.plotPerimeter ?? 0);
+  const [perimeter, setPerimeter] = useState(start?.plotPerimeter ?? 0);
   const [underWay, setUnderWay] = useState(saved?.underWay ?? false);
   const [paidUpTo, setPaidUpTo] = useState(saved?.paidUpTo ?? 0);
   const [usedBefore, setUsedBefore] = useState(saved?.usedBefore ?? 12);
   const [usedDuring, setUsedDuring] = useState(saved?.usedDuring ?? 0);
+  // Errors show beside their fields once a save has been tried.
+  const [tried, setTried] = useState(false);
   const pin = parseMaps(maps);
   const firm = useFirm();
   const milestones = templateIn(firm.templates, draft.step2?.category ?? "city-villa").milestones;
 
+  const first = owners[0]?.name ?? "";
   const mapsError = maps.trim() && !pin ? "No pin in this link" : "";
-  const layoutError = layout && layout.length < 2 ? "Layout: 2 to 6 letters or digits" : "";
-  const plotError = plotNo && !/\d/.test(plotNo) ? "Plot no. needs a number" : "";
-  // The project code as it will be: layout, plot number, the owner's initials.
-  const initials = customerInitials(owners[0]);
-  const code = layoutError || plotError ? "" : projectCode(layout, plotNo, owners[0]);
+  const layoutFormat = layout && layout.length < 2 ? "Layout: 2 to 6 letters or digits" : "";
+  const plotFormat = plotNo && !/\d/.test(plotNo) ? "Plot no. needs a number" : "";
+  const layoutError = layoutFormat || (tried && !layout ? "Add the layout code" : "");
+  const plotError = plotFormat || (tried && !plotNo ? "Add the plot no." : "");
+  const problems = owners.map(ownerProblems);
+  // The project code as it will be: layout, plot number, the first owner's initials.
+  const initials = customerInitials(first);
+  const code = layoutFormat || plotFormat ? "" : projectCode(layout, plotNo, first);
+  const setOwner = (i: number, patch: Partial<OwnerRow>) => setOwners(owners.map((o, j) => (j === i ? { ...o, ...patch } : o)));
+  // The enquiry's owner, while the first row still holds what the enquiry gave.
+  const leadOwner = lead?.step1.owners[0];
+  const ownerHint = fromLead(
+    hints.owners,
+    !!leadOwner && owners[0]?.name === leadOwner.name && owners[0]?.phone === leadOwner.phone && owners[0]?.email === leadOwner.email,
+  );
 
+  // Only the layout and plot number are needed to save (they make the code); the rest can follow.
   const check = () => {
-    if (!name.trim()) return "Name the project";
-    if (!owners[0].trim()) return "Add the owner";
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return "Add the email";
-    if (phone.replace(/\D/g, "").length < 10) return "Phone needs 10 digits";
-    if (!address.trim()) return "Add the address";
-    if (!layout) return "Add the layout";
-    if (layoutError) return layoutError;
+    setTried(true);
+    if (!layout) return "Add the layout code";
+    if (layoutFormat) return layoutFormat;
     if (!plotNo) return "Add the plot no.";
-    if (plotError) return plotError;
-    if (!pin) return "Paste a Maps pin link";
-    if (!(perimeter > 0)) return "Add the plot perimeter";
+    if (plotFormat) return plotFormat;
+    const wrong = problems.flatMap((p) => [p.name, p.phone, p.email]).find(Boolean);
+    if (wrong) return wrong;
+    if (mapsError) return mapsError;
     return "";
   };
 
+  const kept = owners.map((o) => ({ name: o.name.trim(), phone: o.phone.trim(), email: o.email.trim() })).filter((o) => o.name);
+
   return (
     <StepSheet step={1} locked={locked}>
-      <Field label="Project name">
-        <input type="text" className={field} value={name} onChange={(e) => setName(e.target.value)} />
-      </Field>
-      <div className="grid gap-5 sm:grid-cols-2">
-        <Field label="Owner">
-          <input
-            type="text"
-            className={field}
-            autoComplete="off"
-            value={owners[0]}
-            onChange={(e) => setOwners([e.target.value, owners[1]])}
-          />
-        </Field>
-        <Field label="Second owner">
-          <input
-            type="text"
-            className={field}
-            autoComplete="off"
-            value={owners[1]}
-            onChange={(e) => setOwners([owners[0], e.target.value])}
-          />
-        </Field>
-        <Field label="Email">
-          <input type="email" className={field} autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
-        </Field>
-        <Field label="Phone">
-          <input type="tel" className={field} autoComplete="off" value={phone} onChange={(e) => setPhone(e.target.value)} />
-        </Field>
-      </div>
       <div className="grid grid-cols-2 gap-5 sm:grid-cols-[9rem_9rem_minmax(0,1fr)]">
-        <Field label="Layout">
+        <NeedField
+          label="Layout"
+          htmlFor={`${ids}-layout`}
+          error={layoutError || undefined}
+          hint={fromLead(hints.layout, layout === lead?.step1.layout)}
+        >
           <input
+            id={`${ids}-layout`}
             type="text"
             className={`${field} figure uppercase`}
             autoComplete="off"
@@ -423,11 +524,19 @@ export function StepClient({ draft, locked, onSaved, primary }: StepProps) {
             maxLength={6}
             placeholder="CFS"
             value={layout}
+            aria-invalid={layoutError ? true : undefined}
+            aria-describedby={layoutError ? `${ids}-layout-error` : undefined}
             onChange={(e) => setLayout(layoutCode(e.target.value))}
           />
-        </Field>
-        <Field label="Plot no.">
+        </NeedField>
+        <NeedField
+          label="Plot no."
+          htmlFor={`${ids}-plot`}
+          error={plotError || undefined}
+          hint={fromLead(hints.plotNo, plotNo === lead?.step1.plotNo)}
+        >
           <input
+            id={`${ids}-plot`}
             type="text"
             className={`${field} figure uppercase`}
             autoComplete="off"
@@ -436,51 +545,139 @@ export function StepClient({ draft, locked, onSaved, primary }: StepProps) {
             maxLength={8}
             placeholder="501"
             value={plotNo}
+            aria-invalid={plotError ? true : undefined}
+            aria-describedby={plotError ? `${ids}-plot-error` : undefined}
             onChange={(e) => setPlotNo(plotNumber(e.target.value))}
           />
-        </Field>
+        </NeedField>
         <div className="col-span-2 flex flex-col sm:col-span-1" aria-live="polite">
           <span className="block text-15 font-semibold">Project code</span>
           <span className="mt-auto flex min-h-12 items-center pt-1.5">
-            {layoutError || plotError ? (
-              <span className="text-15 font-semibold text-brick">{layoutError || plotError}</span>
+            {layoutFormat || plotFormat ? (
+              <span className="text-15 text-ink-soft">Fix the layout or plot no.</span>
             ) : initials ? (
               <span className={`glass-chip figure text-15 ${code ? "chip-done" : ""}`}>
                 {code || `${layout || "···"}_${plotNo || "···"}_${initials}`}
               </span>
             ) : (
-              <span className="text-15 text-ink-soft">From the owner&rsquo;s name</span>
+              <span className="text-15 text-ink-soft">From the layout, plot no. and owner&rsquo;s name</span>
             )}
           </span>
         </div>
       </div>
-      <Field label="Site address">
-        <textarea
-          rows={2}
-          className={`${field} py-2`}
-          placeholder="Road, area, PIN"
-          value={address}
-          onChange={(e) => setAddress(e.target.value)}
-        />
-      </Field>
-      <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_auto]">
-        <Field label="Maps pin link" error={mapsError || undefined}>
+
+      <fieldset className="grid min-w-0 gap-4">
+        <legend className="mb-1 text-15 font-semibold">Owners</legend>
+        <p className="-mt-2 text-15 text-ink-soft">Each owner with an email gets a sign-in and an invite link when the workspace opens.</p>
+        {owners.map((o, i) => {
+          const p = tried ? problems[i] : {};
+          return (
+            <div key={i} role="group" aria-label={`Owner ${i + 1}`} className="glass-inner grid gap-4 p-3 sm:p-4">
+              <div className="flex min-h-11 items-center justify-between gap-2">
+                <p className="text-15 font-semibold text-ink">{i === 0 ? "Owner" : `Owner ${i + 1}`}</p>
+                {i === 0 && ownerHint && <span className="text-13 text-ink-soft">{ownerHint}</span>}
+                {i > 0 && (
+                  <button type="button" className={ROW_ACTION} onClick={() => setOwners(owners.filter((_, j) => j !== i))}>
+                    Remove
+                  </button>
+                )}
+              </div>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Field label="Name" error={p.name}>
+                  <input
+                    type="text"
+                    className={field}
+                    autoComplete="off"
+                    value={o.name}
+                    aria-invalid={p.name ? true : undefined}
+                    onChange={(e) => setOwner(i, { name: e.target.value })}
+                  />
+                </Field>
+                <Field label="Phone" error={p.phone}>
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    className={field}
+                    autoComplete="off"
+                    value={o.phone}
+                    aria-invalid={p.phone ? true : undefined}
+                    onChange={(e) => setOwner(i, { phone: e.target.value })}
+                  />
+                </Field>
+                <Field label="Email" error={p.email}>
+                  <input
+                    type="email"
+                    inputMode="email"
+                    className={field}
+                    autoComplete="off"
+                    value={o.email}
+                    aria-invalid={p.email ? true : undefined}
+                    onChange={(e) => setOwner(i, { email: e.target.value })}
+                  />
+                </Field>
+              </div>
+            </div>
+          );
+        })}
+        {owners.length < MAX_OWNERS && (
+          <div>
+            <button type="button" className={ROW_ACTION} onClick={() => setOwners([...owners, { name: "", phone: "", email: "" }])}>
+              <Icon name="plus" />
+              Add another owner
+            </button>
+          </div>
+        )}
+      </fieldset>
+
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field label="Project name" hint={first.trim() ? undefined : "Optional"}>
           <input
-            type="url"
-            inputMode="url"
+            type="text"
             className={field}
-            value={maps}
-            aria-describedby={`${ids}-pin`}
-            onChange={(e) => setMaps(e.target.value)}
+            value={name}
+            placeholder={first.trim() ? `${first.trim().split(/\s+/).pop()} Residence` : ""}
+            onChange={(e) => setName(e.target.value)}
           />
         </Field>
-        <Field label="Plot perimeter">
-          <NumberInput value={perimeter} onChange={setPerimeter} unit="ft" />
+        <Field label="Loan from" hint="Optional: the bank lending the client the money">
+          <input type="text" className={field} autoComplete="off" value={loanBank} onChange={(e) => setLoanBank(e.target.value)} />
         </Field>
       </div>
-      <p id={`${ids}-pin`} className="-mt-3 text-15 text-ink-soft" aria-live="polite">
-        {pin ? coordinateWords(pin.lat, pin.lng) : ""}
-      </p>
+      <Field label="Site address" hint={fromLead(hints.address, address === lead?.step1.address) ?? "Optional"}>
+        <textarea rows={2} className={`${field} py-2`} placeholder="Road, area, PIN" value={address} onChange={(e) => setAddress(e.target.value)} />
+      </Field>
+
+      <details className="glass-inner group min-w-0" open={Boolean(start?.maps || start?.plotPerimeter) || undefined}>
+        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-laterite [&::-webkit-details-marker]:hidden">
+          <span className="grid min-w-0 gap-0.5">
+            <span className="text-15 font-semibold text-ink">Maps pin and plot perimeter</span>
+            <span className="text-13 text-ink-soft">Optional. The Project Manager adds them on the first site visit.</span>
+          </span>
+          <svg viewBox="0 0 16 16" className="size-4 shrink-0 text-ink-soft group-open:rotate-180" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.6}>
+            <path d="M4 6l4 4 4-4" />
+          </svg>
+        </summary>
+        <div className="grid gap-3 px-3 pb-3">
+          <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <Field label="Maps pin link" error={mapsError || undefined}>
+              <input
+                type="url"
+                inputMode="url"
+                className={field}
+                value={maps}
+                aria-describedby={`${ids}-pin`}
+                onChange={(e) => setMaps(e.target.value)}
+              />
+            </Field>
+            <Field label="Plot perimeter" hint={fromLead(hints.plotPerimeter, perimeter === lead?.step1.plotPerimeter)}>
+              <NumberInput value={perimeter} onChange={setPerimeter} unit="ft" />
+            </Field>
+          </div>
+          <p id={`${ids}-pin`} className="text-15 text-ink-soft" aria-live="polite">
+            {pin ? coordinateWords(pin.lat, pin.lng) : ""}
+          </p>
+        </div>
+      </details>
 
       <div className="grid gap-4">
         <div>
@@ -509,6 +706,9 @@ export function StepClient({ draft, locked, onSaved, primary }: StepProps) {
             <Field label="Hours used, during">
               <NumberInput value={usedDuring} onChange={setUsedDuring} step={0.5} />
             </Field>
+            <p className="text-13 text-ink-soft sm:col-span-3">
+              Opening the workspace marks the stages before it done and the instalments up to it paid, before the portal.
+            </p>
           </div>
         )}
       </div>
@@ -521,13 +721,16 @@ export function StepClient({ draft, locked, onSaved, primary }: StepProps) {
         check={check}
         onSaved={onSaved}
         data={() => ({
-          name: name.trim(),
-          clients: owners.map((o) => o.trim()).filter(Boolean),
-          email: email.trim(),
-          phone: phone.trim(),
+          // Left empty, no name is saved, so every screen falls back to the owner's ("Nair home").
+          name: name.trim() || undefined,
+          clients: kept.map((o) => o.name),
+          email: kept[0]?.email ?? "",
+          phone: kept[0]?.phone ?? "",
+          owners: kept,
           address: address.trim(),
           layout,
           plotNo,
+          loanBank: loanBank.trim() || undefined,
           maps: maps.trim(),
           lat: pin?.lat ?? 0,
           lng: pin?.lng ?? 0,
@@ -580,7 +783,18 @@ function partBRows(
  * The five specs to choose from: the four main ones (cement and eco block, 6 and 8 inch) and,
  * on its own row, the farmhouse. Each reads by its rate, then its name and code.
  */
-function SpecPicker({ specs, value, onChoose }: { specs: SpecSheet[]; value: SpecId | null; onChoose: (id: SpecId) => void }) {
+function SpecPicker({
+  specs,
+  value,
+  onChoose,
+  hint,
+}: {
+  specs: SpecSheet[];
+  value: SpecId | null;
+  onChoose: (id: SpecId) => void;
+  /** A quiet line beside the label ("From the enquiry"). */
+  hint?: string;
+}) {
   const id = useId();
   const chip = (s: SpecSheet) => (
     <Chip key={s.id} pressed={value === s.id} onClick={() => onChoose(s.id)} detail={s.code}>
@@ -590,8 +804,11 @@ function SpecPicker({ specs, value, onChoose }: { specs: SpecSheet[]; value: Spe
   );
   return (
     <div role="group" aria-labelledby={id}>
-      <p id={id} className="text-15 font-semibold">
-        Spec
+      <p className="flex flex-wrap items-baseline justify-between gap-x-2">
+        <span id={id} className="text-15 font-semibold">
+          Spec
+        </span>
+        {hint && <span className="text-13 text-ink-soft">{hint}</span>}
       </p>
       <div className="mt-2 grid grid-cols-2 gap-2 lg:grid-cols-4">{specs.filter((s) => s.id !== "farmhouse").map(chip)}</div>
       <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">{specs.filter((s) => s.id === "farmhouse").map(chip)}</div>
@@ -605,14 +822,20 @@ export function StepEstimate({ draft, locked, onSaved, primary, focus }: StepPro
   const firm = useFirm();
   const { templates } = firm;
   const templateOf = (id: CategoryId) => templateIn(templates, id);
+  // Not saved yet, a converted lead's step starts from the enquiry (spec and plot area), the rate
+  // from the spec sheet and the built-up area only from an estimate shared with the lead.
+  const lead = saved ? undefined : draft.prefill;
+  const hints = lead?.hints ?? {};
   // A saved step keeps its spec; a converted prospect's enquiry suggests one; otherwise BD picks.
-  const startSpec: SpecId | null = saved?.specId ?? (saved ? SPEC_FOR_CATEGORY[saved.category] : (draft.fromProspect?.specId ?? null));
+  const startSpec: SpecId | null =
+    saved?.specId ?? (saved ? SPEC_FOR_CATEGORY[saved.category] : (lead?.step2.specId ?? draft.fromProspect?.specId ?? null));
   const startCategory: CategoryId =
-    saved?.category ?? (startSpec ? firm.spec(startSpec).category : (draft.fromProspect?.category ?? "city-villa"));
+    saved?.category ?? (startSpec ? firm.spec(startSpec).category : (lead?.step2.category ?? draft.fromProspect?.category ?? "city-villa"));
+  const startRate = saved?.rate ?? (startSpec ? (lead?.step2.rate ?? firm.specDefaults(startSpec).rate) : 0);
   const [specId, setSpecId] = useState<SpecId | null>(startSpec);
-  const [plotArea, setPlotArea] = useState(saved?.plotArea ?? draft.fromProspect?.plotArea ?? 0);
-  const [area, setArea] = useState(saved?.area ?? 0);
-  const [rate, setRate] = useState(saved?.rate ?? (startSpec ? firm.specDefaults(startSpec).rate : 0));
+  const [plotArea, setPlotArea] = useState(saved?.plotArea ?? lead?.step2.plotArea ?? draft.fromProspect?.plotArea ?? 0);
+  const [area, setArea] = useState(saved?.area ?? lead?.step2.area ?? 0);
+  const [rate, setRate] = useState(startRate);
   const [overrides, setOverrides] = useState<DraftSpecChange[]>(() => (saved?.lineOverrides ?? []).map((c) => ({ ...c })));
   const [addOns, setAddOns] = useState(saved?.addOns ?? []);
   // Not signed yet, the compound wall and a new sump are at Poetry's rack rates as they stand.
@@ -665,13 +888,16 @@ export function StepEstimate({ draft, locked, onSaved, primary, focus }: StepPro
     ),
   };
   const result = estimateOf(draft, step2, templates, perimeter, rack?.wall);
+  // The printable sheet reads the project the draft opens into, so it opens once there is one.
+  const estimateProject = saved ? draftProjectId(firm, draft) : undefined;
   const wall = result.partB.items.find((item) => item.name === partB.find((p) => p.computed)?.name);
   // A rate below the sheet that is not approved keeps step 2 open after the save, where it is asked.
-  const me = useViewer("bd");
+  // The person signed in: only the Business Head's own save approves the rate (never the admin's).
+  const actor = useActor();
   // The Business Head's save approves it as his own when the draft is his or the save sets the rate.
   const atRate = draft.rateApproval?.steps.findLast((s) => s.specId === specId && s.rate === rate);
   const ownApproval =
-    firm.isBusinessHead(me.id) && (draft.by === firm.businessHead || saved?.specId !== specId || saved?.rate !== rate);
+    firm.isBusinessHead(actor) && (draft.by === firm.businessHead || saved?.specId !== specId || saved?.rate !== rate);
   const rateWaits = !!sheet && rate > 0 && rate < sheet.rate && atRate?.kind !== "approved" && !ownApproval;
 
   const check = () => {
@@ -719,15 +945,26 @@ export function StepEstimate({ draft, locked, onSaved, primary, focus }: StepPro
 
   return (
     <StepSheet step={2} locked={locked}>
-      <SpecPicker specs={firm.specs} value={specId} onChoose={choose} />
+      <SpecPicker specs={firm.specs} value={specId} onChoose={choose} hint={fromLead(hints.specId, !!lead && specId === lead.step2.specId)} />
       <div className="grid gap-5 sm:grid-cols-3">
-        <Field label="Plot area" hint={draft.fromProspect ? "From the enquiry" : undefined}>
+        <Field
+          label="Plot area"
+          hint={
+            lead
+              ? fromLead(hints.plotArea, plotArea === lead.step2.plotArea)
+              : draft.fromProspect && plotArea === draft.fromProspect.plotArea
+                ? "From the enquiry"
+                : undefined
+          }
+        >
           <NumberInput value={plotArea} onChange={setPlotArea} unit="sq ft" step={100} wide />
         </Field>
         <Field
           label="Built-up area"
           hint={
-            draft.fromProspect
+            lead?.step2.area && area === lead.step2.area
+              ? hints.area
+              : draft.fromProspect
               ? [
                   draft.fromProspect.bedrooms > 0 ? `${draft.fromProspect.bedrooms} BHK` : "",
                   draft.fromProspect.budget > 0 ? budgetWords(draft.fromProspect.budget) : "",
@@ -739,7 +976,13 @@ export function StepEstimate({ draft, locked, onSaved, primary, focus }: StepPro
         >
           <NumberInput value={area} onChange={setArea} unit="sq ft" step={50} wide />
         </Field>
-        <Field label="Rate per sq ft" hint={sheet ? `Sheet ${inr(sheet.rate)}` : undefined}>
+        <Field
+          label="Rate per sq ft"
+          hint={
+            fromLead(hints.rate, !!lead && specId === lead.step2.specId && rate === lead.step2.rate && rate === sheet?.rate) ??
+            (sheet ? `Sheet ${inr(sheet.rate)}` : undefined)
+          }
+        >
           <NumberInput value={rate} onChange={setRate} step={50} wide rupees />
         </Field>
       </div>
@@ -889,8 +1132,8 @@ export function StepEstimate({ draft, locked, onSaved, primary, focus }: StepPro
         </table>
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <StatusChip tone="waiting">Valid until {formatDate(result.validUntil)}</StatusChip>
-          {draft.id === "kulkarni" && (
-            <Link href="/staff/bd/estimate/kulkarni" className="btn btn-glass min-h-11 px-4 text-15">
+          {estimateProject && (
+            <Link href={`/staff/bd/estimate/${estimateProject}`} className="btn btn-glass min-h-11 px-4 text-15">
               Estimate sheet
             </Link>
           )}
@@ -958,16 +1201,24 @@ function AgreementSpec({ draft, locked, onOpen }: { draft: DraftView; locked: bo
 
 export function StepAgreement({ draft, locked, onSaved, primary, onOpen }: StepProps) {
   const saved = draft.step3 as Step3Saved | undefined;
-  const surname = (draft.step1?.clients[0] ?? "Client").split(" ").slice(-1)[0];
+  const surname = (draft.step1?.clients[0] ?? draft.prefill?.step1.clients[0] ?? "Client").split(" ").slice(-1)[0];
   const [files, setFiles] = useState<string[]>(saved?.agreementFile ? [saved.agreementFile] : []);
-  const [signedOn, setSignedOn] = useState(saved?.signedOn ?? TODAY);
+  const [signedOn, setSignedOn] = useState(saved?.signedOn ?? today());
   const { templates } = useFirm();
   const step2 = draft.step2;
   const result = step2 ? estimateOf(draft, step2, templates) : null;
   const value = result?.partA.amount ?? 0;
   const [signUpAmount, setSignUpAmount] = useState(saved?.signUp?.amount ?? result?.schedule[0]?.total ?? 0);
-  const [signUpOn, setSignUpOn] = useState(saved?.signUp?.on ?? TODAY);
+  const [signUpOn, setSignUpOn] = useState(saved?.signUp?.on ?? today());
   const [reference, setReference] = useState(saved?.signUp?.reference ?? "");
+  const [showSchedule, setShowSchedule] = useState(false);
+  const ids = useId();
+  // Until the agreement is saved, the sign-up money reads as the lead's conversion recorded it.
+  const leadSignUp = !stepsDone(draft)[3] ? draft.prefill?.step3.signUp : undefined;
+  const signUpHint = fromLead(
+    draft.prefill?.hints.signUp,
+    !!leadSignUp && signUpAmount === leadSignUp.amount && signUpOn === leadSignUp.on && reference === leadSignUp.reference,
+  );
 
   const check = () => {
     if (!result) return "Save step 2 first";
@@ -991,7 +1242,7 @@ export function StepAgreement({ draft, locked, onSaved, primary, onOpen }: StepP
       {/* The same three columns as the sign-up row below, so the fields share their edges. */}
       <div className="grid gap-5 sm:grid-cols-3">
         <Field label="Signed on">
-          <input type="date" className={field} value={signedOn} max={TODAY} onChange={(e) => setSignedOn(e.target.value)} />
+          <input type="date" className={field} value={signedOn} max={today()} onChange={(e) => setSignedOn(capToToday(e.target.value))} />
         </Field>
         {result ? (
           <div role="group" aria-label="Contract value" className="grid grid-cols-2 gap-5 sm:col-span-2">
@@ -1017,22 +1268,44 @@ export function StepAgreement({ draft, locked, onSaved, primary, onOpen }: StepP
       </div>
 
       <fieldset className="grid min-w-0 gap-5 sm:grid-cols-3">
-        <legend className="mb-3 text-15 font-semibold">Sign-up received</legend>
+        <legend className="mb-3 text-15 font-semibold">
+          Sign-up received
+          {signUpHint && <span className="ml-2 text-13 font-normal text-ink-soft">{signUpHint}</span>}
+        </legend>
         <Field label="Amount with GST">
           <NumberInput value={signUpAmount} onChange={setSignUpAmount} step={1000} wide rupees />
         </Field>
         <Field label="Received on">
-          <input type="date" className={field} value={signUpOn} max={TODAY} onChange={(e) => setSignUpOn(e.target.value)} />
+          <input type="date" className={field} value={signUpOn} max={today()} onChange={(e) => setSignUpOn(capToToday(e.target.value))} />
         </Field>
         <Field label="UTR or cheque">
           <input type="text" className={field} autoComplete="off" value={reference} onChange={(e) => setReference(e.target.value)} />
         </Field>
       </fieldset>
 
+      {/* The agreement's schedule (the sign-up and ten instalments) folds to one line that opens. */}
       {result && (
-        <section aria-label="Payment schedule" className="glass-inner grid gap-2 p-3">
-          <p className="text-15 font-semibold">Payment schedule</p>
-          <ScheduleTable rows={result.schedule} />
+        <section aria-labelledby={`${ids}-schedule`} className="glass-inner grid gap-2 px-3 py-1.5">
+          <h3 id={`${ids}-schedule`}>
+            <button
+              type="button"
+              aria-expanded={showSchedule}
+              aria-controls={showSchedule ? `${ids}-schedule-rows` : undefined}
+              onClick={() => setShowSchedule(!showSchedule)}
+              className="flex min-h-11 w-full cursor-pointer items-center gap-3 text-left"
+            >
+              <span className="flex-1 text-15 font-semibold">Payment schedule</span>
+              <span className="text-15 text-ink-soft">
+                Sign-up and {result.schedule.length - 1} instalments
+              </span>
+              <Chevron open={showSchedule} />
+            </button>
+          </h3>
+          {showSchedule && (
+            <div id={`${ids}-schedule-rows`} className="pb-2">
+              <ScheduleTable rows={result.schedule} />
+            </div>
+          )}
         </section>
       )}
 
@@ -1059,22 +1332,41 @@ export function StepAgreement({ draft, locked, onSaved, primary, onOpen }: StepP
 export function StepTeam({ draft, locked, onSaved, primary }: StepProps) {
   const firm = useFirm();
   const saved = draft.step4 as Step4Saved | undefined;
-  const seedTeam = draft.id === "kulkarni" ? firm.projects.find((p) => p.id === "kulkarni")?.team : undefined;
+  // A project already waiting for this draft (a sample one) keeps its team; otherwise the posts.
+  const waiting = draftProjectId(firm, draft);
+  const seedTeam = waiting && !draft.opened ? firm.project(waiting)?.team : undefined;
+  // One BD person per client: whoever holds the enquiry or started the draft, else the Business Head.
+  // A waiting project's team is filled out from the posts, as before; any other draft starts from
+  // the suggested team (fewest projects), the same one the workspace opens with when step 4 is skipped.
+  // The sample's own drafts keep the posts and their wording. A workspace opened without step 4
+  // shows the team it has now (suggested, or as the Head Architect confirmed it), not a fresh pick.
+  const posts = defaultTeam(firm, firm.person(draft.by)?.role === "bd" ? draft.by : null);
+  const opened = !saved && draft.opened && draft.projectId ? firm.project(draft.projectId) : undefined;
+  const live = opened ? { ...opened.team, credits: opened.credits } : undefined;
+  const openedWith = opened && draft.projectId ? firm.teamSuggestion(draft.projectId) : null;
+  const suggestion = saved || seedTeam || live || isSeedDraft(draft.id) ? null : suggestTeam(firm, draft);
+  const fill = live ?? suggestion?.step4 ?? posts;
   const staff = (role: string, seniorOnly = false) =>
     firm.people.filter((p) => p.role === role && p.active && (!seniorOnly || p.senior));
   // Who buys for a site: the procurement team, less anyone given the accounts (the
   // accountant sits in the team but records money; she does not raise POs).
   const buyers = staff("finance").filter((p) => p.teams.includes("Procurement") && !p.access.includes("finance"));
 
-  // One BD person per client: a prospect's sign-up keeps the advisor who held the enquiry.
-  const [poc, setPoc] = useState<PersonId | "">(saved?.poc ?? seedTeam?.poc ?? (draft.fromProspect ? draft.by : ""));
-  const [head, setHead] = useState<PersonId | "">(saved?.head ?? seedTeam?.head ?? "");
-  const [architects, setArchitects] = useState<PersonId[]>(saved?.architects ?? seedTeam?.architects ?? []);
-  const [engineer, setEngineer] = useState<PersonId | "">(saved?.engineers?.[0] ?? seedTeam?.engineers[0] ?? "");
-  const [procurement, setProcurement] = useState<PersonId | "">(saved?.procurement?.[0] ?? seedTeam?.procurement[0] ?? "");
-  const [before, setBefore] = useState(saved?.credits?.before ?? 12);
-  const [during, setDuring] = useState(saved?.credits?.during ?? 8);
+  const [poc, setPoc] = useState<PersonId | "">(saved?.poc ?? (seedTeam?.poc || fill.poc));
+  const [head, setHead] = useState<PersonId | "">(saved?.head ?? (seedTeam?.head || fill.head));
+  const [architects, setArchitects] = useState<PersonId[]>(saved?.architects ?? seedTeam?.architects ?? (suggestion?.step4.architects ?? []));
+  const [engineer, setEngineer] = useState<PersonId | "">(saved?.engineers?.[0] ?? seedTeam?.engineers[0] ?? fill.engineers[0] ?? "");
+  const [procurement, setProcurement] = useState<PersonId | "">(
+    saved?.procurement?.[0] ?? (seedTeam?.procurement[0] || fill.procurement[0]) ?? "",
+  );
+  const [before, setBefore] = useState(saved?.credits?.before ?? live?.credits?.before ?? suggestion?.hours.before ?? 12);
+  const [during, setDuring] = useState(saved?.credits?.during ?? live?.credits?.during ?? suggestion?.hours.during ?? 8);
   const [handoff, setHandoff] = useState(saved?.handoff ?? "");
+  // Why each suggested person is there ("Fewest projects: 2"), while the field still holds them.
+  const why = (value: string, picked: { personId: PersonId; reason: string } | null | undefined) =>
+    picked && value === picked.personId ? picked.reason : undefined;
+  const hoursWhy =
+    suggestion && before === suggestion.hours.before && during === suggestion.hours.during ? suggestion.hours.reason : undefined;
 
   const check = () => {
     if (!poc) return "Choose the point of contact";
@@ -1096,19 +1388,49 @@ export function StepTeam({ draft, locked, onSaved, primary }: StepProps) {
   // The chosen person's title, under the label, so the select itself only has to hold a name.
   const titleOf = (id: string, otherwise?: string) => (id ? firm.person(id as PersonId)?.title : undefined) ?? otherwise;
 
+  const manager = postHolder(firm, "projectManager");
+  const confirmer = postHolder(firm, "headArchitect");
+  const confirmedBy = openedWith?.confirmedBy ? firm.person(openedWith.confirmedBy)?.first : undefined;
   return (
     <StepSheet step={4} locked={locked}>
+      {openedWith && (
+        <p className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-15 text-ink">
+          {openedWith.state === "confirmed" ? (
+            <>
+              <StatusChip tone="done">Team confirmed</StatusChip>
+              {confirmedBy ? `By ${confirmedBy}.` : null}
+            </>
+          ) : (
+            <>
+              <StatusChip tone="waiting">Team suggested</StatusChip>
+              {confirmer ? `${confirmer.first} confirms it.` : "The Head Architect confirms it."}
+            </>
+          )}
+        </p>
+      )}
+      {!saved && !locked && draft.teamOptional && (
+        <p className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-15 text-ink">
+          <StatusChip tone="waiting">Optional</StatusChip>
+          The Head Architect can confirm the team later.
+        </p>
+      )}
+      {!saved && !locked && (
+        <p className="-mt-1 text-15 text-ink-soft">
+          {suggestion ? "A suggested team." : "Filled in from the firm's posts."} Change anyone for this client.
+          {manager ? ` ${manager.name} is the Project Manager.` : ""}
+        </p>
+      )}
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field label="Point of contact" hint={titleOf(poc)}>
+        <Field label="Point of contact" hint={why(poc, suggestion?.poc) ?? titleOf(poc)}>
           {select(poc, setPoc, staff("bd"), "Choose a person")}
         </Field>
-        <Field label="Project Head" hint={titleOf(head, "Senior architects only")}>
+        <Field label="Project Head" hint={why(head, suggestion?.head) ?? titleOf(head, "Senior architects only")}>
           {select(head, setHead, staff("architect", true), "Choose a person")}
         </Field>
-        <Field label="Site engineer" hint={titleOf(engineer)}>
+        <Field label="Project engineer" hint={why(engineer, suggestion?.engineer) ?? titleOf(engineer)}>
           {select(engineer, setEngineer, staff("site"), "Not chosen yet")}
         </Field>
-        <Field label="Procurement" hint={titleOf(procurement)}>
+        <Field label="Procurement" hint={why(procurement, suggestion?.procurement) ?? titleOf(procurement)}>
           {select(procurement, setProcurement, buyers, "Choose a person")}
         </Field>
       </div>
@@ -1124,7 +1446,10 @@ export function StepTeam({ draft, locked, onSaved, primary }: StepProps) {
         ))}
       </ChipGroup>
       <fieldset className="grid min-w-0 gap-3">
-        <legend className="mb-1 text-15 font-semibold">Advisory hours</legend>
+        <legend className="mb-1 text-15 font-semibold">
+          Advisory hours
+          {hoursWhy && <span className="ml-2 text-13 font-normal text-ink-soft">{hoursWhy}</span>}
+        </legend>
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="Before construction">
             <NumberInput value={before} onChange={setBefore} unit="hours" step={0.5} />

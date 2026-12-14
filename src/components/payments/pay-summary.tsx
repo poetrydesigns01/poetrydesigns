@@ -3,13 +3,18 @@
  */
 import { StatusChip } from "@/components/register/status-chip";
 import { formatShortDate, inr } from "@/lib/format";
-import { beforeGstWords, instalmentsPaid, paidSummary } from "@/lib/money";
+import { beforeGstWords, instalmentsPaid, paidSummary, type PaidSummary } from "@/lib/money";
 import type { PaymentStageView } from "@/lib/portal";
+import type { ChangePaymentView } from "@/lib/site-changes";
 import { PRICE_WORDS } from "@/lib/words";
 
 // The one rosewood hero on Payments: what is due next, with GST, and the stage it opens (the
 // before-GST figure second and smaller), then how much of the with-GST total is paid, worked
-// out with GST on both sides, and how many instalments that is. Each figure shows once.
+// out with GST on both sides, and how many instalments that is. Each figure shows once. The paid
+// line reads against her one total (`summary`, from clientMoney: the instalments and every
+// approved change on site). An instalment received in part says what came in and what is left.
+// A change on site still to pay is the hero when no instalment is due or marked paid: "All paid"
+// only when nothing at all is owed.
 
 /** What paying opens: the stage the site cannot start until this is received. */
 function Unlocks({ n, name }: { n: number; name: string }) {
@@ -21,13 +26,25 @@ function Unlocks({ n, name }: { n: number; name: string }) {
   );
 }
 
-/** The before-GST figure of an amount due, when it is the whole instalment. */
+/**
+ * Under an amount due: the before-GST figure when it is the whole instalment; when part of it is
+ * already in, what was received and what is left ("₹2,50,000 received, ₹1,48,840 left").
+ */
 function BeforeGst({ stage, amount }: { stage: PaymentStageView; amount: number }) {
+  if (stage.partWords) return <p className="figure text-15 text-lime/75">{stage.partWords}</p>;
   if (amount !== stage.total) return null;
   return <p className="figure text-15 text-lime/75">{beforeGstWords(stage.amount)}</p>;
 }
 
-export function PaySummary({ stages }: { stages: PaymentStageView[] }) {
+export function PaySummary({
+  stages,
+  summary: given,
+  changes = [],
+}: {
+  stages: PaymentStageView[];
+  summary?: PaidSummary;
+  changes?: ChangePaymentView[];
+}) {
   if (stages.length === 0) {
     return (
       <section aria-label="Summary" className="glass-dark grid gap-1.5 p-5 sm:p-6">
@@ -37,18 +54,24 @@ export function PaySummary({ stages }: { stages: PaymentStageView[] }) {
     );
   }
 
-  const summary = paidSummary(stages);
+  const summary = given ?? paidSummary(stages);
   const count = instalmentsPaid(stages);
   const share = Math.min(1, summary.percent / 100);
 
   const due = stages.find((s) => s.state === "due");
   const made = stages.find((s) => s.state === "client-paid");
   const upcoming = stages.find((s) => s.state !== "paid");
+  const change = changes.find((c) => c.state === "to-pay") ?? changes.find((c) => c.state === "to-confirm");
+  // With nothing paid in full, the count would only repeat the part received that the line above
+  // it already says ("₹2,50,000 received, ₹1,48,840 left"): the percent stands alone then.
+  const countWords = count.part && count.words === count.part && !!(due ?? made)?.partWords ? "" : count.words;
 
   return (
     <section id="due" aria-label="Summary" className="glass-dark grid scroll-mt-24 gap-5 p-5 sm:p-6 lg:gap-6">
       <div className="grid content-start gap-1.5">
-        <p className="lettering text-lime/75">{due ? "Next payment" : made ? "Awaiting receipt" : upcoming ? "Next instalment" : "Payments"}</p>
+        <p className="lettering text-lime/75">
+          {due ? "Next payment" : made ? "Awaiting receipt" : change ? (change.state === "to-pay" ? "Next payment" : "Awaiting confirmation") : upcoming ? "Next instalment" : "Payments"}
+        </p>
         {due ? (
           <>
             <p className="flex flex-wrap items-baseline gap-x-2">
@@ -70,11 +93,26 @@ export function PaySummary({ stages }: { stages: PaymentStageView[] }) {
               <span className="figure text-32">{inr(made.outstanding)}</span>
               <span className="text-15 text-lime/75">{PRICE_WORDS.withGst}</span>
             </p>
+            {made.partWords && <p className="figure text-15 text-lime/75">{made.partWords}</p>}
             <p className="flex flex-wrap items-center gap-2 text-15 text-lime/80">
               <span>{made.instalmentLabel}</span>
               <StatusChip tone="waiting">Payment made</StatusChip>
             </p>
             {made.unlocks && <Unlocks n={made.unlocks} name={made.name} />}
+          </>
+        ) : change ? (
+          <>
+            <p className="flex flex-wrap items-baseline gap-x-2">
+              <span className="figure text-32">{inr(change.outstanding)}</span>
+              <span className="text-15 text-lime/75">{PRICE_WORDS.withGst}</span>
+            </p>
+            <p className="figure text-15 text-lime/75">{beforeGstWords(change.amount)}</p>
+            <p className="flex flex-wrap items-center gap-2 text-15 text-lime/80">
+              <span className="min-w-0">
+                {change.what} · Change at stage {change.n}
+              </span>
+              {change.state === "to-confirm" && <StatusChip tone="waiting">Payment made</StatusChip>}
+            </p>
           </>
         ) : upcoming ? (
           <>
@@ -87,6 +125,11 @@ export function PaySummary({ stages }: { stages: PaymentStageView[] }) {
               {upcoming.instalmentLabel} · {upcoming.dueWeekLabel}
             </p>
           </>
+        ) : summary.owed > 0 ? (
+          <p className="flex flex-wrap items-baseline gap-x-2">
+            <span className="figure text-32">{inr(summary.owed)}</span>
+            <span className="text-15 text-lime/75">{PRICE_WORDS.withGst} to pay</span>
+          </p>
         ) : (
           <p className="figure text-32">All paid</p>
         )}
@@ -96,7 +139,7 @@ export function PaySummary({ stages }: { stages: PaymentStageView[] }) {
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-15">
           <span>
             <span className="figure">{summary.percentWords}</span>
-            <span className="text-lime/75"> · {count.words}</span>
+            {countWords && <span className="text-lime/75"> · {countWords}</span>}
           </span>
           <span className="text-lime/75">
             <span className="figure text-lime">{inr(summary.paid)}</span> of <span className="figure">{inr(summary.total)}</span>{" "}

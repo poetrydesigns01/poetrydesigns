@@ -6,14 +6,14 @@
 import Link from "next/link";
 import { CLIENT_PAGE, PageHead } from "@/components/client-home/page-frame";
 import { StatusChip } from "@/components/register/status-chip";
-import { useFirm } from "@/lib/demo-store";
+import { useClientHouse, useFirm } from "@/lib/demo-store";
 import type { ProjectId } from "@/lib/firm-data";
 import { datePart, formatDate, formatStampShort, inr, inrDelta } from "@/lib/format";
 import type { RevisedPricingView } from "@/lib/pricing";
 import type { Tone } from "@/lib/portal";
 import { PRICE_WORDS } from "@/lib/words";
 import { PricingDecision, ScheduleDecision } from "./client-decisions";
-import { clientPricingOf, ScheduleTable, WhatChanged } from "./pricing-kit";
+import { ScheduleTable, WhatChanged } from "./pricing-kit";
 
 // Revised pricing for the client: after design, the signed rate stays and the final area and
 // the add-ons are priced on top. Their sum is the Net cost; her contract value stays as signed.
@@ -29,10 +29,30 @@ function clientState(view: RevisedPricingView): { tone: Tone; words: string } {
   return { tone: "done", words: "Approved" };
 }
 
-export function ClientPricingPage({ projectId }: { projectId?: ProjectId }) {
+/**
+ * The revised pricing she may see, across her own houses only (useClientHouse), the one waiting
+ * on her first; drafts stay with staff.
+ */
+function useClientPricing(): { list: RevisedPricingView[]; current: ProjectId | null } {
   const firm = useFirm();
-  const list = clientPricingOf(firm.revisedPricing);
-  const view = projectId ? (list.find((v) => v.projectId === projectId) ?? null) : (list[0] ?? null);
+  const { houses, projectId } = useClientHouse();
+  const rank = (v: RevisedPricingView) => (v.waitingOn === "client" ? 0 : v.state === "returned" ? 1 : 2);
+  const list = firm.revisedPricing
+    .filter((v) => v.forClient && houses.some((h) => h.id === v.projectId))
+    .sort((a, b) => rank(a) - rank(b) || (b.sentAt ?? "").localeCompare(a.sentAt ?? ""));
+  return { list, current: projectId };
+}
+
+export function ClientPricingPage({ projectId }: { projectId?: ProjectId }) {
+  const { list, current } = useClientPricing();
+  // The house she is looking at, while it waits on her; else whichever of hers waits; else hers.
+  const view = projectId
+    ? (list.find((v) => v.projectId === projectId) ?? null)
+    : (list.find((v) => v.projectId === current && v.waitingOn === "client") ??
+      list.find((v) => v.waitingOn === "client") ??
+      list.find((v) => v.projectId === current) ??
+      list[0] ??
+      null);
 
   return (
     <div className={CLIENT_PAGE}>
@@ -55,7 +75,7 @@ function PricingBody({ view }: { view: RevisedPricingView }) {
   const firm = useFirm();
   const project = firm.project(view.projectId);
   const state = clientState(view);
-  const head = firm.person(project?.team.head ?? "lakshmi");
+  const head = project ? firm.person(project.team.head) : undefined;
   const approved = view.state === "approved";
   // What the net cost moved from: the contract value as signed, or the net cost an earlier
   // addendum left (then "Was", since the contract value is only ever the signed figure).

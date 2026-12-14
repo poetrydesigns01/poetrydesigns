@@ -77,11 +77,11 @@ function totalWords(total: number): string {
   return `Adds to ${total}%. ${total - 100}% too much.`;
 }
 
-export function TemplatesTab() {
+export function TemplatesTab({ initialCategory }: { initialCategory?: CategoryId }) {
   const demo = useDemo();
   const firm = useFirm();
   const views = useMemo(() => templatesOf(firm.templates, demo.events), [firm.templates, demo.events]);
-  const [chosen, setChosen] = useState<CategoryId>("city-villa");
+  const [chosen, setChosen] = useState<CategoryId>(initialCategory ?? "city-villa");
   const view = views.find((t) => t.id === chosen) ?? views[0];
 
   // The category is chosen in the editor's own header, so the page keeps one row of tabs.
@@ -157,7 +157,7 @@ function TemplateEditor({ view, chooser }: { view: TemplateView; chooser: ReactN
         // The whole template after the change, Part B included, so the firm takes it as it is.
         const saved: TemplateView = { ...draft, milestones: draft.milestones.map((m) => ({ ...m })) };
         delete saved.changed;
-        demo.record({ kind: "template.changed", templateId: draft.id, change, template: saved, by: "shalini" });
+        demo.record({ kind: "template.changed", templateId: draft.id, change, template: saved, by: demo.actor("admin") });
       },
     });
   };

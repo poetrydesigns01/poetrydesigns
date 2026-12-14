@@ -3,6 +3,7 @@
  */
 "use client";
 
+import Link from "next/link";
 import { useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Chip, ChipGroup, field } from "@/components/register/chips";
 import { Field } from "@/components/register/field";
@@ -12,11 +13,11 @@ import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
 import { EmptyCard } from "@/components/shared/empty-card";
 import { CountPill } from "@/components/site/site-kit";
-import { TODAY } from "@/lib/demo-data";
 import { getDemoSnapshot, useDemo, useFirm, useViewer } from "@/lib/demo-store";
+import { moneyRowAnchor } from "@/lib/staff-routes";
 import { emptyPlace } from "@/lib/empty-words";
 import type { PersonId } from "@/lib/firm-data";
-import { addDays, formatShortDate, formatStampShort, inr } from "@/lib/format";
+import { formatShortDate, formatStampShort, inr } from "@/lib/format";
 import { inrShort, moneyAhead } from "@/lib/money";
 import type { PaymentStageView } from "@/lib/portal";
 import { postHolder } from "@/lib/posts";
@@ -27,13 +28,18 @@ import { isOverdue, unpaid } from "./instalment-weeks";
 import { ProjectLink, usePanel, type Panel } from "./rows";
 import { hasFinance, inScope, rupeesFrom } from "./shared";
 import { stageUnlock } from "./stage-unlock";
+import { today as clockToday } from "@/lib/clock";
 
 // Money in, the accounts side of each project's plan. The queues come first: payments a
 // client says she has made, to confirm against the bank, and letters to raise for instalments
 // whose work is done. Then one line for the weeks ahead, and the rest: letters out, architect
 // fees, what came in this month and hours bought. Each instalment says which site stage it
 // opens: recording it in full unlocks the stage by itself, so nobody has to tell the site.
-// Each project's eleven-dot instalment track is on its own Money tab.
+// Each project's eleven-dot instalment track is on its own Money tab. An instalment with part of
+// its money in says what was received and what is left, and a letter is said to be raised only
+// when there is one: the rest of a sign-up that came in part at booking is a letter to raise.
+// "Change payments" lists what clients owe and have paid for changes on site (paid apart from
+// the instalments, by their own link), each named as a change payment with its house.
 
 type Source = "bank" | "client";
 
@@ -68,13 +74,14 @@ export function MoneyIn() {
     .sort((a, b) => (a.clientPaidAt ?? "").localeCompare(b.clientPaidAt ?? ""));
   // Its work is done: the letter goes out. Ones the client asked for first.
   const toRaise = stages
-    .filter((s) => s.state === "work-done")
+    .filter((s) => s.canRaiseLetter)
     .sort(
       (a, b) =>
         Number(!a.letterRequestedAt) - Number(!b.letterRequestedAt) || a.expectedDueDate.localeCompare(b.expectedDueDate),
     );
-  const awaiting = stages.filter((s) => s.state === "due").sort((a, b) => b.overdueDays - a.overdueDays);
-  const month = TODAY.slice(0, 7);
+  // A letter is out: never a sign-up that only has a part in and no letter yet (that is one to raise).
+  const awaiting = stages.filter((s) => s.state === "due" && s.hasLetter).sort((a, b) => b.overdueDays - a.overdueDays);
+  const month = clockToday().slice(0, 7);
   const received = stages
     .filter((s) => s.receivedAt?.startsWith(month))
     .sort((a, b) => (b.receivedAt ?? "").localeCompare(a.receivedAt ?? ""));
@@ -90,10 +97,13 @@ export function MoneyIn() {
     .filter((r) => scope === "all" || r.projectId === scope)
     .sort((a, b) => (b.fee?.receivedAt ?? "").localeCompare(a.fee?.receivedAt ?? ""));
 
+  // Payments for client changes on site: still to come, and received this month.
+  const changePays = inScope(firm.changePayments(), scope).filter((c) => c.state !== "paid" || (c.receivedOn ?? "").startsWith(month));
+
   const nameOf = (s: PaymentStageView) => firm.project(s.projectId)?.name ?? s.projectId;
 
   // No payment schedule yet (no project signed up in this view): one card, no empty queues.
-  if (stages.length === 0 && fees.length === 0 && additions.length === 0) {
+  if (stages.length === 0 && fees.length === 0 && additions.length === 0 && changePays.length === 0) {
     return (
       <>
         <StaffBoard place="Money in" headline="Nothing due yet" />
@@ -135,6 +145,7 @@ export function MoneyIn() {
                     <span className="text-13 text-ink-soft">
                       {s.clientRef ? `Ref ${s.clientRef}` : "No ref"}
                       {s.clientPaidAt ? ` · ${formatStampShort(s.clientPaidAt)}` : ""}
+                      {s.partWords ? ` · ${s.partWords}` : ""}
                     </span>
                   </>
                 }
@@ -157,10 +168,22 @@ export function MoneyIn() {
                     <StatusChip tone={isOverdue(s) ? "late" : "waiting"}>{s.status}</StatusChip>
                     <span className="text-13 text-ink-soft">
                       {s.letterRequestedAt ? formatStampShort(s.letterRequestedAt) : s.dueWeekLabel}
+                      {s.partWords ? ` · ${s.partWords}` : ""}
                     </span>
                   </>
                 }
-                action={finance ? <RaiseLetter stage={s} name={nameOf(s)} person={me.id} /> : undefined}
+                action={
+                  finance ? (
+                    <span className="flex flex-wrap gap-2 sm:justify-end">
+                      <RaiseLetter stage={s} name={nameOf(s)} person={me.id} />
+                      {/* The rest of a part-received sign-up may come in before its letter goes out. */}
+                      {s.canConfirm && <ConfirmToggle stage={s} name={nameOf(s)} panel={panel} label="Record receipt" />}
+                    </span>
+                  ) : undefined
+                }
+                panel={
+                  finance && s.canConfirm && panel.isOpen(rowId(s)) ? <ConfirmReceipt stage={s} name={nameOf(s)} person={me.id} onDone={panel.close} /> : null
+                }
               />
             ))}
           </Block>
@@ -181,7 +204,7 @@ export function MoneyIn() {
                     <span className="text-13 text-ink-soft">
                       {s.letterNo?.split("/").pop()}
                       {s.dueDate ? ` · due ${formatShortDate(s.dueDate)}` : ""}
-                      {s.received > 0 ? ` · ${inr(s.received)} in` : ""}
+                      {s.partWords ? ` · ${s.partWords}` : ""}
                     </span>
                   </>
                 }
@@ -196,6 +219,36 @@ export function MoneyIn() {
           <Block id="fees" title="Architect fees" count={fees.length} empty="None to bill">
             <FeeRows rows={fees} finance={finance} person={me.id} />
           </Block>
+
+          {changePays.length > 0 && (
+            <Block id="change-payments" title="Change payments" count={changePays.length}>
+              {changePays.map((c) => (
+                <li key={c.id} data-row-id={`change-pay:${c.id}`} className={`glass-row ${ROW}`}>
+                  <span className="grid min-w-0">
+                    <ProjectLink id={c.projectId} name={c.projectName} className="flex items-center justify-self-start text-15 font-semibold max-md:min-h-11" />
+                    <span className="truncate text-13 text-ink-soft">
+                      Change payment · {c.what} · stage {c.n}
+                    </span>
+                  </span>
+                  <span className="grid min-w-24 justify-items-end text-right">
+                    <span className="figure text-15 text-ink">{inr(c.total)}</span>
+                    <span className="text-13 text-ink-soft">{PRICE_WORDS.withGst}</span>
+                  </span>
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 max-sm:col-span-2">
+                    <StatusChip tone={c.tone}>{c.state === "paid" ? "Received" : c.staffWords}</StatusChip>
+                    <span className="text-13 text-ink-soft">
+                      {[c.receivedOn ? formatShortDate(c.receivedOn) : "", c.reference ? `Ref ${c.reference}` : ""].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                  <span className="reg-action flex max-sm:col-span-2 sm:justify-end">
+                    <Link href={c.href} className="btn btn-glass min-h-11 w-full whitespace-nowrap text-15 sm:w-auto" aria-label={`Open the change, ${c.projectName}, ${c.what}`}>
+                      Open the change
+                    </Link>
+                  </span>
+                </li>
+              ))}
+            </Block>
+          )}
 
           <Block id="received" title="Received this month" count={received.length + feesIn.length} empty="Nothing in yet">
             {feesIn.map((r) => (
@@ -332,7 +385,7 @@ function StageRow({
   const firm = useFirm();
   const unlock = stageUnlock(firm, stage.projectId, stage.n);
   return (
-    <li data-row-id={rowId(stage)} className={`glass-row ${ROW}`}>
+    <li id={moneyRowAnchor(stage.projectId, stage.n)} data-row-id={rowId(stage)} className={`glass-row scroll-mt-24 ${ROW}`}>
       <span className="grid min-w-0">
         <ProjectLink id={stage.projectId} name={name} className="flex items-center justify-self-start text-15 font-semibold max-md:min-h-11" />
         <span className="truncate text-13 text-ink-soft">
@@ -420,7 +473,7 @@ function ConfirmReceipt({
   const pause = usePause();
   const submitRef = useRef<HTMLButtonElement>(null);
   const [amount, setAmount] = useState(String(stage.outstanding));
-  const [on, setOn] = useState(TODAY);
+  const [on, setOn] = useState(clockToday());
   const [source, setSource] = useState<Source>(stage.state === "client-paid" ? "client" : "bank");
   const [reference, setReference] = useState(stage.clientRef ?? "");
   const [errors, setErrors] = useState<{ amount?: string; reference?: string; on?: string }>({});
@@ -436,7 +489,7 @@ function ConfirmReceipt({
     if (!Number.isFinite(value) || value <= 0) next.amount = "Enter the amount.";
     else if (value > stage.outstanding) next.amount = `Max ${inr(stage.outstanding)}.`;
     if (!reference.trim()) next.reference = "Enter the UTR.";
-    if (!on || on > TODAY) next.on = "Not after today.";
+    if (!on || on > clockToday()) next.on = "Not after today.";
     setErrors(next);
     if (Object.keys(next).length > 0) return;
 
@@ -495,8 +548,7 @@ function ConfirmReceipt({
               className={field}
               type="date"
               value={on}
-              min={addDays(TODAY, -60)}
-              max={TODAY}
+              max={clockToday()}
               onChange={(event) => setOn(event.target.value)}
             />
           </Field>

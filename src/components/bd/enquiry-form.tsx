@@ -11,7 +11,6 @@ import { Field } from "@/components/register/field";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import type { AssetClass, EnquiryCapture, Facing, LeadSource, ProductPreference, ServiceKind } from "@/lib/bd-data";
-import { TODAY } from "@/lib/demo-data";
 import { DESK_HREF } from "@/lib/desk";
 import { useDemo, useFirm, type EnquiryInput } from "@/lib/demo-store";
 import { formatDate } from "@/lib/format";
@@ -19,7 +18,8 @@ import { ASSET_WORDS, CAPTURE_WORDS, FACING_WORDS, PRODUCT_WORDS, phoneKey, SERV
 import { budgetWords } from "./bd-words";
 import { Segmented } from "./bd-ui";
 import { SourcePicker } from "./lead-source";
-import { useMe } from "./prospect-bits";
+import { useActor, useMe } from "./prospect-bits";
+import { capToToday, today } from "@/lib/clock";
 
 // A new enquiry, short (step 1, D9): a walk-in or a phone call needs only four answers, each
 // marked required: the phone (checked as it is typed: one held by anyone in the last twelve
@@ -82,6 +82,7 @@ export function EnquiryForm() {
   const firm = useFirm();
   const demo = useDemo();
   const meId = useMe();
+  const actor = useActor();
   const pause = usePause();
   const router = useRouter();
   const submitRef = useRef<HTMLButtonElement>(null);
@@ -109,7 +110,7 @@ export function EnquiryForm() {
   const [capture, setCapture] = useState<EnquiryCapture>("office");
   // Where the lead came from: one of the four answers asked for, so nothing is assumed.
   const [source, setSource] = useState<LeadSource | null>(null);
-  const [enquiredOn, setEnquiredOn] = useState(TODAY);
+  const [enquiredOn, setEnquiredOn] = useState(today());
   const [tried, setTried] = useState(false);
   // Once registered, the enquiry holds its own phone: say so, not "blocked", while the page moves on.
   const [saved, setSaved] = useState(false);
@@ -167,7 +168,8 @@ export function EnquiryForm() {
       what: `Enquiry, ${enquiry.owner}`,
       origin: submitRef.current,
       commit: () => {
-        const result = registerProspect(enquiry, meId, meId);
+        // Recorded as whoever signed in; the lead goes to the BD person the screen is seen as.
+        const result = registerProspect(enquiry, actor, meId);
         if (!result.ok) return;
         setSaved(true);
         router.push(DESK_HREF.prospect(result.id));
@@ -311,14 +313,14 @@ export function EnquiryForm() {
                   {text(budgetLakh, setBudgetLakh, { inputMode: "decimal" })}
                 </Field>
                 <Field label="Start building">
-                  <input type="month" className={field} value={startBy} min={TODAY.slice(0, 7)} onChange={(e) => setStartBy(e.target.value)} />
+                  <input type="month" className={field} value={startBy} min={today().slice(0, 7)} onChange={(e) => setStartBy(e.target.value)} />
                 </Field>
               </Section>
 
               <Section title="How it came in">
                 <Field label="Referred by">{text(referredBy, setReferredBy)}</Field>
                 <Field label="Date of enquiry">
-                  <input type="date" className={field} value={enquiredOn} max={TODAY} onChange={(e) => setEnquiredOn(e.target.value || TODAY)} />
+                  <input type="date" className={field} value={enquiredOn} max={today()} onChange={(e) => setEnquiredOn(capToToday(e.target.value || today()))} />
                 </Field>
                 <Segmented
                   className="sm:col-span-2"

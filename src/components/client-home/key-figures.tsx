@@ -30,6 +30,7 @@ export function KeyFigures({
   paid,
   handover,
   extraDays,
+  scheduled: hasSchedule = true,
 }: {
   /** The net cost before GST (signed plus every addendum); 0 before the agreement. */
   netCost: number;
@@ -37,9 +38,11 @@ export function KeyFigures({
   paid: PaidSummary;
   handover: string | null;
   extraDays: number;
+  /** The house has a payment schedule (hasPaymentSchedule): else "Payment schedule coming". */
+  scheduled?: boolean;
 }) {
   const price = gstPair(netCost);
-  const scheduled = paid.total > 0;
+  const scheduled = hasSchedule && paid.total > 0;
 
   return (
     <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3" aria-label="Key figures">
@@ -52,7 +55,14 @@ export function KeyFigures({
         </Stat>
       )}
       <Stat icon={<PaidIcon className="size-4" />} label="Paid">
-        {scheduled ? (
+        {scheduled && paid.paid === 0 ? (
+          <>
+            <p className="text-17 text-ink min-[360px]:text-22">Nothing paid yet</p>
+            <span className="mt-auto text-13 text-ink-soft">
+              Of <span className="figure">{inr(paid.total)}</span> {PRICE_WORDS.withGst}
+            </span>
+          </>
+        ) : scheduled ? (
           <>
             <p className="figure text-17 text-ink min-[360px]:text-22">{inr(paid.paid)}</p>
             <div className="mt-auto grid gap-1">

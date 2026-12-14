@@ -9,7 +9,8 @@ import { Empty, Icon, Panel } from "@/components/admin/glass-kit";
 import { useProjectViewer } from "@/components/project/viewer";
 import { useOnHidden, usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
-import { useDemo, useFirm } from "@/lib/demo-store";
+import { useDemo, useFirm, useSeesNetCost, useSessionPerson } from "@/lib/demo-store";
+import { canSeeNetCost } from "@/lib/visibility";
 import {
   addOnAmount,
   addOnFormula,
@@ -251,16 +252,19 @@ function liveFigures(draft: Draft, view: RevisedPricingView | null, project: Pro
 export function StaffRevisedPricing({ projectId }: { projectId: ProjectId }) {
   const firm = useFirm();
   const viewer = useProjectViewer();
+  // Who acts here: whoever signed in, else the person the screen is seen as. An admin on a BD
+  // screen is not the Business Head: he sees who it waits on, not Approve and Decline.
+  const me = useSessionPerson() ?? viewer.id;
   const p = firm.project(projectId);
   if (!p || p.phase === "draft") return null;
   const view = firm.revisedPricingFor(projectId);
-  const actions = firm.pricingActions(projectId, viewer.id);
+  const actions = firm.pricingActions(projectId, me);
   // How the pause line names the project: its code for business development.
   const title = projectTitle(p, viewer.role);
   // The Project Head, finance and the admin read it; the business team prepares it.
   const outside = viewer.role !== "bd";
   // Where pressing Send takes it: a first one has no actions yet, so ask who is pricing.
-  const forward = actions.forward ?? (actions.save ? (firm.isBusinessHead(viewer.id) ? "client" : "head") : null);
+  const forward = actions.forward ?? (actions.save ? (firm.isBusinessHead(me) ? "client" : "head") : null);
 
   if (!view && !actions.save) {
     const before = p.phase === "invited" || p.phase === "in-design";
@@ -281,9 +285,9 @@ export function StaffRevisedPricing({ projectId }: { projectId: ProjectId }) {
       {view?.declined && <Declined view={view} />}
       {view?.state === "returned" && view.returned && <Returned view={view} project={p} />}
       {actions.save ? (
-        <Editor key={view ? `${view.savedAt}|${view.state}` : "new"} project={p} title={title} view={view} by={viewer.id} forward={forward} />
+        <Editor key={view ? `${view.savedAt}|${view.state}` : "new"} project={p} title={title} view={view} by={me} forward={forward} />
       ) : view ? (
-        <ReadOnly project={p} title={title} view={view} by={viewer.id} actions={actions} />
+        <ReadOnly project={p} title={title} view={view} by={me} actions={actions} />
       ) : null}
     </div>
   );
@@ -351,14 +355,24 @@ function Returned({ view, project }: { view: RevisedPricingView; project: Projec
 }
 
 /**
+ * Whether this screen names the Net cost: the admin, business development and finance only
+ * (Poetry, 12 Dec). An architect reads the same figures as the proposed total.
+ */
+function useSeesNet(): boolean {
+  const viewer = useProjectViewer();
+  return useSeesNetCost() && canSeeNetCost(viewer.role);
+}
+
+/**
  * Two columns once the section is 896 px wide: the work on the left, the net cost and the
  * buttons on the right, held in view. Narrower (a phone, or beside the chat panel) they stack.
  */
 function Layout({ main, aside, schedule }: { main: ReactNode; aside: ReactNode; schedule: ReactNode }) {
+  const net = useSeesNet();
   return (
     <div className="grid items-start gap-5 @4xl:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="grid min-w-0 gap-5 @4xl:col-start-1">{main}</div>
-      <aside aria-label="Proposed net cost" className="grid min-w-0 gap-4 @4xl:sticky @4xl:top-6 @4xl:col-start-2 @4xl:row-span-2 @4xl:row-start-1">
+      <aside aria-label={net ? "Proposed net cost" : "Proposed total"} className="grid min-w-0 gap-4 @4xl:sticky @4xl:top-6 @4xl:col-start-2 @4xl:row-span-2 @4xl:row-start-1">
         {aside}
       </aside>
       <div className="min-w-0 @4xl:col-start-1">{schedule}</div>
@@ -372,10 +386,11 @@ function Layout({ main, aside, schedule }: { main: ReactNode; aside: ReactNode; 
  * here. Every figure says its basis.
  */
 function Totals({ figures }: { figures: Figures }) {
+  const net = useSeesNet();
   return (
     <section aria-labelledby="rp-total" className="glass-dark grid gap-1 p-5">
       <h3 id="rp-total" className="lettering text-lime/75">
-        Proposed net cost
+        {net ? "Proposed net cost" : "Proposed total"}
       </h3>
       <p className="flex flex-wrap items-baseline gap-x-2">
         <span className="figure text-32">{inr(figures.next.amount)}</span>

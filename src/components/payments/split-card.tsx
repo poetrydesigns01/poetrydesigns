@@ -5,21 +5,32 @@
 
 import { useId, useState } from "react";
 import { StatusChip } from "@/components/register/status-chip";
-import { useDemo, useProjection } from "@/lib/demo-store";
+import { projectionFor } from "@/components/client-home/data";
+import { useDemo, useFirm, useProjection } from "@/lib/demo-store";
+import type { ProjectId } from "@/lib/firm-data";
 import { formatStampShort, inr } from "@/lib/format";
+import { scheduleChangeOf } from "@/lib/projection";
 
-// A proposal from the Project Head to pay one stage in two parts. It shows only while it
-// waits for the client, or once she has answered, with her answer and its time.
+// A proposal from the Project Head to pay one stage of the house she is looking at in two
+// parts. It shows only while it waits for the client, or once she has answered, with her
+// answer and its time. The sample's first house reads it from the older projection (with the
+// changes it holds); any other house from the events and its own instalments.
 
-export function SplitCard() {
+export function SplitCard({ projectId }: { projectId: ProjectId }) {
   const demo = useDemo();
-  const change = useProjection().scheduleChange;
+  const firm = useFirm();
+  const projection = useProjection();
+  const own = projectionFor(projectId, projection);
+  const milestones = firm.project(projectId)?.milestones ?? [];
+  const change = own
+    ? own.scheduleChange
+    : scheduleChangeOf(projectId, demo.events, (n) => milestones.find((m) => m.n === n)?.amount ?? 0);
   const [asking, setAsking] = useState(false);
   const [comment, setComment] = useState("");
   const commentId = useId();
   if (!change) return null;
 
-  const decided = [...demo.events].reverse().find((e) => e.kind === "schedule.decided" && e.projectId === "iyer" && e.n === change.n);
+  const decided = [...demo.events].reverse().find((e) => e.kind === "schedule.decided" && e.projectId === projectId && e.n === change.n);
 
   return (
     <section id="schedule-change" className="glass grid scroll-mt-24 gap-3 p-4 sm:p-5" aria-labelledby="split-heading">
@@ -49,7 +60,7 @@ export function SplitCard() {
             onSubmit={(event) => {
               event.preventDefault();
               if (!comment.trim()) return;
-              demo.record({ kind: "schedule.decided", projectId: "iyer", n: change.n, status: "changes-asked", comment: comment.trim(), by: "meera" });
+              demo.record({ kind: "schedule.decided", projectId, n: change.n, status: "changes-asked", comment: comment.trim(), by: demo.actor() });
               setAsking(false);
             }}
           >
@@ -77,7 +88,7 @@ export function SplitCard() {
             <button
               type="button"
               className="btn btn-glass min-h-11"
-              onClick={() => demo.record({ kind: "schedule.decided", projectId: "iyer", n: change.n, status: "approved", by: "meera" })}
+              onClick={() => demo.record({ kind: "schedule.decided", projectId, n: change.n, status: "approved", by: demo.actor() })}
             >
               Approve split
             </button>

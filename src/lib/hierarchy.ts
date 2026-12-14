@@ -2,12 +2,11 @@
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
 import type { DelegationLine } from "./bd-data";
-import { HEAD_ARCHITECT } from "./drawing-schedule";
 import {
-  BUSINESS_HEAD,
-  PROCUREMENT_LEAD,
-  PROJECT_MANAGER,
   isAccounts,
+  postHolderId,
+  postHolders,
+  type PostId,
   isProcurementStaff,
   isSiteEngineer,
   type Person,
@@ -16,6 +15,7 @@ import {
   type ProjectSeed,
   type StaffRole,
 } from "./firm-data";
+import { isClientOfHouse } from "./client-match";
 import { listWords } from "./format";
 
 // Who sees which projects, and who may hand a project down (Poetry, 7 Dec). The firm works in
@@ -35,19 +35,34 @@ export type Line = DelegationLine;
 
 const LINES: Line[] = ["bd", "architect", "site", "finance"];
 
-/** The head of each line. One person each, named in one place (firm-data.ts, drawing-schedule.ts). */
-const LINE_HEADS: Record<Line, PersonId> = {
-  bd: BUSINESS_HEAD,
-  architect: HEAD_ARCHITECT,
-  site: PROJECT_MANAGER,
-  finance: PROCUREMENT_LEAD,
+/** The post that heads each line; who holds it is in the tab's state (firm-data.ts postHolders). */
+const LINE_POSTS: Record<Line, PostId> = {
+  bd: "businessHead",
+  architect: "headArchitect",
+  site: "projectManager",
+  finance: "procurementLead",
 };
+
+/** The first holder of each line's post, "" when nobody holds it. */
+function lineHeadsNow(): Record<Line, PersonId> {
+  return {
+    bd: postHolderId("businessHead") ?? "",
+    architect: postHolderId("headArchitect") ?? "",
+    site: postHolderId("projectManager") ?? "",
+    finance: postHolderId("procurementLead") ?? "",
+  };
+}
+
+/** Whether a person heads a line (a line may have more than one head: the Project Managers). */
+function headsLine(line: Line, id: PersonId): boolean {
+  return postHolders(LINE_POSTS[line]).includes(id);
+}
 
 /** A line in words: its name, its head's title, what its members are called, and what "nobody yet" reads as. */
 export const LINE_WORDS: Record<Line, { line: string; head: string; member: string; members: string; none: string }> = {
   bd: { line: "Business development", head: "Business Head", member: "Client contact", members: "Business executives", none: "No contact" },
   architect: { line: "Architects", head: "Head Architect", member: "Architect", members: "Architects", none: "No architect yet" },
-  site: { line: "Site", head: "Project Manager", member: "Site engineer", members: "Site engineers", none: "No site engineer yet" },
+  site: { line: "Site", head: "Project Manager", member: "Project engineer", members: "Project engineers", none: "No project engineer yet" },
   finance: { line: "Procurement", head: "Procurement lead", member: "Procurement", members: "Procurement", none: "No procurement yet" },
 };
 
@@ -57,7 +72,7 @@ export const LINE_WORDS: Record<Line, { line: string; head: string; member: stri
  */
 type LineSlot = "contact" | "head" | "member";
 
-/** A slot in words, for a label beside a name: "Client contact", "Project Head", "Site engineer". */
+/** A slot in words, for a label beside a name: "Client contact", "Project Head", "Project engineer". */
 function slotWords(line: Line, slot: LineSlot): string {
   if (slot === "contact") return "Client contact";
   if (slot === "head") return "Project Head";
@@ -65,7 +80,7 @@ function slotWords(line: Line, slot: LineSlot): string {
 }
 
 /** The fields of a project the hierarchy reads. A ProjectView has them all. */
-type HierProject = Pick<ProjectSeed, "id" | "name" | "code" | "phase" | "team" | "clients" | "clientEmail">;
+type HierProject = Pick<ProjectSeed, "id" | "name" | "code" | "phase" | "team" | "clients" | "clientEmail" | "owners">;
 
 type Who = Pick<Person, "id" | "role" | "senior" | "access" | "active" | "name" | "first" | "title" | "email">;
 
@@ -76,7 +91,7 @@ export type LinePerson = {
   first: string;
   title: string;
   slot: LineSlot;
-  /** "Client contact", "Project Head", "Site engineer". */
+  /** "Client contact", "Project Head", "Project engineer". */
   slotWords: string;
   /** The head of the line himself (the Project Manager on a site's team, the procurement lead on a project's). */
   lineHead: boolean;
@@ -97,7 +112,7 @@ export type DelegateChoice = {
   projectName: string;
   projectCode: string;
   line: Line;
-  /** "Site engineers", "Client contact", "Architects", "Procurement". */
+  /** "Project engineers", "Client contact", "Architects", "Procurement". */
   title: string;
   /**
    * one: exactly one person (business development's client contact).
@@ -146,7 +161,7 @@ export function lineOfRole(role: Person["role"] | StaffRole | null | undefined):
 /** The head of a line: the Business Head, the Head Architect, the Project Manager, the procurement lead. */
 function isLineHead(person: Pick<Person, "id" | "role"> | null | undefined): boolean {
   const line = lineOfRole(person?.role);
-  return !!person && !!line && LINE_HEADS[line] === person.id;
+  return !!person && !!line && headsLine(line, person.id);
 }
 
 /** Who sees every opened project: the head of a line, accounts (they cover every project) and the admin. */
@@ -170,10 +185,9 @@ function onProject(project: Pick<HierProject, "team">, person: Pick<Person, "id"
   }
 }
 
-/** Whether a project is a client's own: named on it, or signed in with its client email. */
-function isClientOf(project: Pick<HierProject, "clients" | "clientEmail">, person: Pick<Person, "role" | "name" | "email">): boolean {
-  if (person.role !== "client") return false;
-  return project.clients.includes(person.name) || (!!person.email && project.clientEmail.trim().toLowerCase() === person.email.trim().toLowerCase());
+/** Whether a project is a client's own, decided by who she is, not her name (client-match.ts). */
+function isClientOf(project: Pick<HierProject, "id" | "clients" | "clientEmail" | "owners">, person: Pick<Person, "id" | "role" | "name" | "email">): boolean {
+  return isClientOfHouse(project, person);
 }
 
 /**
@@ -211,7 +225,7 @@ function linePerson(id: PersonId, line: Line, slot: LineSlot, people: Who[]): Li
     title: p?.title ?? "",
     slot,
     slotWords: slotWords(line, slot),
-    lineHead: LINE_HEADS[line] === id,
+    lineHead: headsLine(line, id),
   };
 }
 
@@ -312,7 +326,7 @@ export function applyDelegation(team: ProjectSeed["team"], d: Pick<Delegation, "
 }
 
 /**
- * A delegation as the record says it: "Assigned Sharma Villa to Manjunath K as site engineer.",
+ * A delegation as the record says it: "Assigned Sharma Villa to Manjunath K as project engineer.",
  * "Made Kavya Reddy the client contact on Bhat Residence, in place of Rohan Menon.",
  * "Made Lakshmi Narayan Project Head of Sharma Villa, with Karan Joshi."
  */
@@ -332,8 +346,8 @@ export function delegationWords(d: Omit<Delegation, "projectId">, project: strin
         : " as architects"
       : d.line === "site"
         ? added.length === 1
-          ? " as site engineer"
-          : " as site engineers"
+          ? " as project engineer"
+          : " as project engineers"
         : " for procurement";
   if (d.line === "architect" && d.head) {
     const team = d.people.length > 0 ? `, with ${names(d.people)}` : "";
@@ -375,7 +389,7 @@ export type HierarchyApi<P extends HierProject = HierProject> = {
   planDelegation: (projectId: ProjectId, people: PersonId[], by: PersonId, line?: Line) => DelegationPlan;
 };
 
-const CHOICE_TITLE: Record<Line, string> = { bd: "Client contact", architect: "Architects", site: "Site engineers", finance: "Procurement" };
+const CHOICE_TITLE: Record<Line, string> = { bd: "Client contact", architect: "Architects", site: "Project engineers", finance: "Procurement" };
 
 export function deriveHierarchy<P extends HierProject>(people: Person[], projects: P[]): HierarchyApi<P> {
   const personOf = (id: PersonId) => people.find((p) => p.id === id);
@@ -438,8 +452,8 @@ export function deriveHierarchy<P extends HierProject>(people: Person[], project
     planDelegation(projectOf(projectId), picked, personOf(by), people, line);
 
   return {
-    lineHeads: LINE_HEADS,
-    procurementLead: PROCUREMENT_LEAD,
+    lineHeads: lineHeadsNow(),
+    procurementLead: postHolderId("procurementLead") ?? "",
     isLineHead: (person) => isLineHead(personOf(person)),
     seesEveryProject: (person) => seesEveryProject(personOf(person)),
     assignedProjects: assignedTo,

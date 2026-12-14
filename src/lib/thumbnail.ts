@@ -32,17 +32,26 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Reads an image file and returns it downscaled as a JPEG data URL. */
-export async function prepareThumbnail(file: File): Promise<ThumbnailResult> {
+/**
+ * Reads an image file and returns it downscaled as a JPEG data URL. `options` may make it smaller
+ * (a client's document picture: client-start.ts) or take a bigger file; the defaults are the
+ * project picture's.
+ */
+export async function prepareThumbnail(
+  file: File,
+  options: { maxSide?: number; quality?: number; maxBytes?: number } = {},
+): Promise<ThumbnailResult> {
+  const maxSide = options.maxSide ?? THUMB_MAX_SIDE;
+  const quality = options.quality ?? THUMB_QUALITY;
   if (!file.type.startsWith("image/")) return { ok: false, reason: "not-image" };
-  if (file.size > THUMB_MAX_BYTES) return { ok: false, reason: "too-large" };
+  if (file.size > (options.maxBytes ?? THUMB_MAX_BYTES)) return { ok: false, reason: "too-large" };
   const url = URL.createObjectURL(file);
   try {
     const img = await loadImage(url);
     const w = img.naturalWidth;
     const h = img.naturalHeight;
     if (!w || !h) return { ok: false, reason: "unreadable" };
-    const scale = Math.min(1, THUMB_MAX_SIDE / Math.max(w, h));
+    const scale = Math.min(1, maxSide / Math.max(w, h));
     const width = Math.max(1, Math.round(w * scale));
     const height = Math.max(1, Math.round(h * scale));
     const canvas = document.createElement("canvas");
@@ -55,7 +64,7 @@ export async function prepareThumbnail(file: File): Promise<ThumbnailResult> {
     ctx.fillRect(0, 0, width, height);
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(img, 0, 0, width, height);
-    return { ok: true, dataUrl: canvas.toDataURL("image/jpeg", THUMB_QUALITY), width, height };
+    return { ok: true, dataUrl: canvas.toDataURL("image/jpeg", quality), width, height };
   } catch {
     return { ok: false, reason: "unreadable" };
   } finally {

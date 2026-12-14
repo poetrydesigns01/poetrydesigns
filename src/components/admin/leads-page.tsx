@@ -12,7 +12,6 @@ import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
 import { EmptyCard } from "@/components/shared/empty-card";
-import { TODAY } from "@/lib/demo-data";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import type { DuplicateView } from "@/lib/desk";
 import type { PersonId } from "@/lib/firm-data";
@@ -20,6 +19,7 @@ import { emptyPlace } from "@/lib/empty-words";
 import { formatDate } from "@/lib/format";
 import { UNDER_DISCUSSION, type ProspectView } from "@/lib/prospects";
 import { GlassTable, Initials, Panel, ROW_ACTION, Segments } from "./glass-kit";
+import { today } from "@/lib/clock";
 
 // The admin's list of leads: where each came from (Facebook, Instagram, the website, a referral,
 // a walk-in, a phone call), who holds its phone and email, since when and until when (12 months
@@ -187,7 +187,7 @@ export function LeadsPage() {
   const [open, setOpen] = useState<string | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   // A lead holds its phone and email for 12 months from registration, dropped or not.
-  const holding = firm.prospects.filter((p) => p.status !== "converted" && p.holdsUntil >= TODAY);
+  const holding = firm.prospects.filter((p) => p.status !== "converted" && p.holdsUntil >= today());
   const rows = holding.filter((p) => filter === "all" || p.status === filter);
   const openRow = open ? holding.find((p) => p.id === open) : undefined;
   const count = (f: Filter) => holding.filter((p) => f === "all" || p.status === f).length;

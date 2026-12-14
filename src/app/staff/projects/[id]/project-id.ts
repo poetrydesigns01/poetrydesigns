@@ -1,14 +1,24 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { projects, type ProjectId } from "@/lib/firm-data";
+import type { ProjectId } from "@/lib/firm-data";
+import { seedFor } from "@/lib/seed";
 
-// Each tab page reads the project from its own address and sends an unknown one to the
-// missing page itself. The layout only draws the frame for a known project: a missing page
-// raised by the layout would leave the layout's address-based title as the route's only
-// request-time part, which Next's instant-navigation check reports as blocking.
+// Each tab page reads the project from its own address. Any id opens: a project added in this
+// tab has an id the server has never seen ("p12"), so the frame (components/project/
+// project-frame.tsx) reads the tab's own records and says plainly when no project has it,
+// instead of a missing page.
 
-/** The address segment as a project id, or null when no project has it. */
-export function projectIdOf(segment: string): ProjectId | null {
-  return projects.some((p) => p.id === segment) ? (segment as ProjectId) : null;
+/** The address segment as a project id, as typed. */
+export function projectIdOf(segment: string): ProjectId {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+/** The sample's projects, for prerendering the record's pages only (never to gate a page). */
+export function sampleProjectParams(): { id: ProjectId }[] {
+  return seedFor("sample").projects.map((p) => ({ id: p.id }));
 }

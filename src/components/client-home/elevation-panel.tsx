@@ -89,7 +89,7 @@ export function ElevationPanel({
           {waiting ? (
             <span className="glass-chip chip-waiting">Waiting on payment</span>
           ) : (
-            <span className="glass-chip chip-progress">{progress.milestone ? `Stage ${progress.milestone}` : "Now"}</span>
+            <span className="glass-chip chip-progress">{progress.milestone ? `Stage ${progress.milestone}` : progress.label === "Handed over" ? "Handed over" : "Now"}</span>
           )}
           <span className="min-w-0 flex-1 truncate text-15 font-semibold text-ink">{progress.stageName}</span>
         </p>

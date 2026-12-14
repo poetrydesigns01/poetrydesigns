@@ -1,15 +1,16 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { milestones } from "@/lib/demo-data";
 import { DemandLetter } from "./demand-letter";
 
-// Every stage after sign-up can have a letter, including one raised in this tab, so each
-// has its page. A letter not raised yet says so.
+// Instalments 1 to 10 can each have a letter, including one raised in this tab, so each has its
+// page; so has the sign-up (0), whose letter is raised only for the rest of it after a part came
+// in at booking. A letter not raised yet says so; any other address says the letter is not found.
+const INSTALMENTS = Array.from({ length: 11 }, (_, i) => i);
+
 export function generateStaticParams() {
-  return milestones.filter((m) => m.id > 0).map((m) => ({ id: String(m.id) }));
+  return INSTALMENTS.map((n) => ({ id: String(n) }));
 }
 
 export default function DemandLetterPage({ params }: PageProps<"/client/payments/letter/[id]">) {
@@ -22,7 +23,6 @@ export default function DemandLetterPage({ params }: PageProps<"/client/payments
 
 async function LetterFromParams({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const milestone = milestones.find((m) => String(m.id) === id && m.id > 0);
-  if (!milestone) notFound();
-  return <DemandLetter n={milestone.id} />;
+  const n = /^\d+$/.test(id) ? Number(id) : -1;
+  return <DemandLetter n={INSTALMENTS.includes(n) ? n : -1} />;
 }

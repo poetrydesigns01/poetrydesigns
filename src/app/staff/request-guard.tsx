@@ -1,24 +1,23 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
+import { sampleRequestNumbers } from "@/lib/clean-start";
 
-// The material request pages, for the site engineer and for procurement, open any number in
-// the request form, "MR-2026-0131", including numbers raised in this tab after the seed
-// ones. Anything else in the address is a missing page, not an empty request. Each page
-// checks its own address, and its layout titles it from the same check. The check lives in
-// the page, not the layout: a missing page raised by the layout would leave the layout's
-// address-based title as the route's only request-time part, which Next's instant-navigation
-// check reports as blocking.
+// The material request pages, for the project engineer and for procurement, open any number in
+// the address: one raised in this tab after the seed ones has a number the server has never
+// seen. The page itself reads the tab's records and shows a plain "not found" card for a
+// number no request has (S2), never the missing page.
 
-const REQUEST_NO = /^MR-\d{4}-\d{4}$/;
-
-/** The request number in an address segment, or null when the segment holds something else. */
-export function requestNumberOf(segment: string): string | null {
-  let no: string;
+/** The request number in an address segment, as typed. */
+export function requestNumberOf(segment: string): string {
   try {
-    no = decodeURIComponent(segment);
+    return decodeURIComponent(segment);
   } catch {
-    return null;
+    return segment;
   }
-  return REQUEST_NO.test(no) ? no : null;
+}
+
+/** The sample's request numbers, for prerendering the request pages only (never to gate a page). */
+export function sampleRequestParams(): { no: string }[] {
+  return sampleRequestNumbers().map((no) => ({ no }));
 }

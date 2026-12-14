@@ -8,13 +8,15 @@ import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useOnHidden, usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
-import { useDemo, useFirm } from "@/lib/demo-store";
+import { useClientHouse, useDemo, useFirm } from "@/lib/demo-store";
 import type { ClientRequestView } from "@/lib/fees";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { formatShortDate, inr } from "@/lib/format";
 import type { Tone } from "@/lib/portal";
 import { CLIENT_STAGES_HREF, requestAnchor } from "@/lib/project-routes";
 import { REQUEST_TYPE_WORDS, type StageKey } from "@/lib/stage-requests";
+import { WORKFLOW_TEMPLATE } from "@/lib/workflow-template";
+import { SiteChangeAsk, useClientChanges } from "@/components/site-changes/client-changes";
 import { h } from "./hours-meter";
 
 // The client's own requests for architect time: more advisory hours or a change. She asks for
@@ -23,14 +25,19 @@ import { h } from "./hours-meter";
 // (hours x the firm's rate, plus GST) and comes back here for her yes or no. Then finance
 // invoices it. Only the client asks: a staff login looking at her pages is not offered it.
 
-export const CLIENT_PROJECT: ProjectId = "iyer";
+/** The house a client page is about: the one given, else the one she is looking at ("" for none). */
+function useHouseId(projectId?: ProjectId): ProjectId {
+  const house = useClientHouse();
+  return projectId ?? house.projectId ?? "";
+}
 
-/** "Vikram Desai, Project Head". */
-export function useHeadWords(projectId: ProjectId = CLIENT_PROJECT): string {
+/** "Vikram Desai, Project Head", for the house given or the one she is looking at. */
+export function useHeadWords(projectId?: ProjectId): string {
   const firm = useFirm();
-  const head = firm.project(projectId)?.team.head;
-  const name = head ? (firm.person(head)?.name ?? head) : "the architect";
-  return `${name}, Project Head`;
+  const id = useHouseId(projectId);
+  const head = id ? firm.project(id)?.team.head : undefined;
+  const name = head ? (firm.person(head)?.name ?? "your Project Head") : "your Project Head";
+  return head ? `${name}, Project Head` : name;
 }
 
 /** Where a request stands, in her words. */
@@ -93,7 +100,7 @@ function FeeDecision({ request }: { request: ClientRequestView }) {
           aria-disabled={busy || undefined}
           onClick={() => {
             if (busy) return;
-            pause.start({ what: approveWhat, origin: approveRef.current, commit: () => void demo.approveFee(request.id, "meera") });
+            pause.start({ what: approveWhat, origin: approveRef.current, commit: () => void demo.approveFee(request.id) });
           }}
         >
           Approve {inr(fee.total)}
@@ -104,7 +111,7 @@ function FeeDecision({ request }: { request: ClientRequestView }) {
           aria-disabled={busy || undefined}
           onClick={(event) => {
             if (busy) return;
-            pause.start({ what: declineWhat, origin: event.currentTarget, commit: () => void demo.declineFee(request.id, undefined, "meera") });
+            pause.start({ what: declineWhat, origin: event.currentTarget, commit: () => void demo.declineFee(request.id) });
           }}
         >
           Decline
@@ -171,10 +178,12 @@ export function RequestRows({
  * Elsewhere on her pages: a change is asked inside its stage, so this goes to her stage list,
  * opened at the stage in hand.
  */
-export function AskForChangeLink({ projectId = CLIENT_PROJECT }: { projectId?: ProjectId }) {
+export function AskForChangeLink({ projectId: given }: { projectId?: ProjectId }) {
   const firm = useFirm();
+  const demo = useDemo();
   const asClient = useAsksAsClient();
-  if (!asClient || !firm.canRaiseRequest(projectId, "meera")) return null;
+  const projectId = useHouseId(given);
+  if (!asClient || !projectId || !firm.canRaiseRequest(projectId, demo.actor())) return null;
   return (
     <Link href={CLIENT_STAGES_HREF.stage(firm.requestStageNow(projectId))} className="btn btn-glass">
       Ask for a change
@@ -183,17 +192,43 @@ export function AskForChangeLink({ projectId = CLIENT_PROJECT }: { projectId?: P
 }
 
 /**
- * "Request a change" inside one stage: what, and a line more if she wants; it goes to the
- * Project Head through the pause. Shown only on a stage that takes requests, to the client.
+ * "Request change" inside one stage. On a construction stage of a house being built it is a
+ * change on site (what, where, an optional photo: components/site-changes), which holds the
+ * stage until it is settled; on a design stage it stays a request for architect time to the
+ * Project Head. Shown only on a stage that takes requests, to the client.
  */
 export function StageChangeAsk({
-  projectId = CLIENT_PROJECT,
+  projectId: given,
   stage,
   stageName,
 }: {
   projectId?: ProjectId;
   stage: StageKey;
   /** "First floor roof slab": names the stage on the form and in the pause. */
+  stageName: string;
+}) {
+  const firm = useFirm();
+  const projectId = useHouseId(given);
+  const n = WORKFLOW_TEMPLATE.stages.find((s) => s.id === stage)?.milestone ?? null;
+  if (n !== null && firm.project(projectId)?.phase === "building") return <SiteStageAsk projectId={projectId} n={n} stageName={stageName} />;
+  return <DesignChangeAsk projectId={projectId} stage={stage} stageName={stageName} />;
+}
+
+/** A change on site at construction stage n, when her tab may raise one there. */
+function SiteStageAsk({ projectId, n, stageName }: { projectId: ProjectId; n: number; stageName: string }) {
+  const site = useClientChanges(projectId);
+  if (!site.mayRaise(n)) return null;
+  return <SiteChangeAsk projectId={projectId} n={n} stageName={stageName} me={site.me} />;
+}
+
+/** "Request change" on a design stage: what, and a line more if she wants; it goes to the Project Head through the pause. */
+function DesignChangeAsk({
+  projectId,
+  stage,
+  stageName,
+}: {
+  projectId: ProjectId;
+  stage: StageKey;
   stageName: string;
 }) {
   const demo = useDemo();
@@ -236,7 +271,7 @@ export function StageChangeAsk({
             fieldRef.current?.focus();
           }}
         >
-          Request a change
+          Request change
         </button>
       </div>
     );
@@ -261,7 +296,7 @@ export function StageChangeAsk({
           what,
           origin: sendRef.current,
           commit: () => {
-            const raised = demo.raiseChangeRequest(projectId, stage, { type: "design-change", title: t, note: n }, "meera");
+            const raised = demo.raiseChangeRequest(projectId, stage, { type: "design-change", title: t, note: n });
             if (!raised) {
               setError("This stage is closed for changes");
               return;

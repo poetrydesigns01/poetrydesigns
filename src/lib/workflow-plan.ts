@@ -8,6 +8,7 @@ import {
   workingRoles,
   type WorkflowClock,
   type WorkflowRole,
+  type WorkflowStage,
   type WorkflowStageId,
   type WorkflowTrack,
 } from "./workflow-template";
@@ -30,9 +31,9 @@ export function plotNumber(value: string): string {
   return value.trim().replace(/\s+/g, "").replace(/[^A-Za-z0-9/-]/g, "").toUpperCase().slice(0, 8);
 }
 
-/** The customer's initials, upper case: "Neeraj Kumar" gives "NK", "Sunil Bhat" gives "SB". */
-export function customerInitials(name: string): string {
-  return name
+/** The customer's initials, upper case: "Neeraj Kumar" gives "NK", "Sunil Bhat" gives "SB"; no name gives "". */
+export function customerInitials(name: string | null | undefined): string {
+  return (name ?? "")
     .replace(/[^A-Za-z\s]/g, "")
     .split(/\s+/)
     .filter(Boolean)
@@ -46,7 +47,7 @@ export function customerInitials(name: string): string {
  * customer's initials, joined by "_" ("CFS_501_NK" is layout CFS, plot 501, Neeraj Kumar).
  * Empty until the layout, the plot number and the customer's name are all known.
  */
-export function projectCode(layout: string, plotNo: string, customerName: string): string {
+export function projectCode(layout: string, plotNo: string, customerName: string | null | undefined): string {
   const l = layoutCode(layout);
   const n = plotNumber(plotNo);
   const i = customerInitials(customerName);
@@ -119,6 +120,31 @@ export function mondayOf(date: string): string {
   const day = Math.round(Date.UTC(y, m - 1, d) / 86400000);
   const offset = (((day - 4) % 7) + 7) % 7;
   return addDays(date, -offset);
+}
+
+/**
+ * The anchors of a plan laid for a project already under way as it joins the portal (S7: a
+ * running project, or a draft "already being built"): the stage in hand falls in the week of
+ * `day`, `percent` of the way through its weeks but never past its last, so it is always this
+ * week's stage and nothing in it is owed before today; every stage before it lies in the past.
+ * `planStart`, when given, pulls the design weeks back to it. A design stage in hand leaves
+ * construction week 1 to its default.
+ */
+export function runningPlanAnchors(
+  stage: Pick<WorkflowStage, "from" | "to" | "clock">,
+  percent: number,
+  day: string,
+  planStart?: string,
+): { preStart: string; constructionStart?: string } {
+  const weeks = stage.to - stage.from + 1;
+  const share = Math.max(0, Math.min(100, Math.round(percent)));
+  const weeksIn = stage.from - 1 + Math.min(weeks - 1, Math.floor((weeks * share) / 100));
+  const anchor = addDays(mondayOf(day), -7 * weeksIn);
+  if (stage.clock !== "construction") return { preStart: anchor };
+  // The latest pre-construction start that still meets this construction start (the template's overlap).
+  const latestPre = addDays(anchor, -(WORKFLOW_TEMPLATE.overlap.pre - 1) * 7);
+  const earliest = planStart ? mondayOf(planStart) : latestPre;
+  return { constructionStart: anchor, preStart: earliest < latestPre ? earliest : latestPre };
 }
 
 // ---- The plan ----
@@ -269,6 +295,12 @@ type PlanProgressSeed = {
   doneThrough: WorkflowStageId | null;
   /** Days the finished work ran behind plan. */
   slipDays?: number;
+  /**
+   * A project already under way as it joined the portal: the stages done before it finish no
+   * later than this day (the day before it joined), so a template stage that overlaps the stage
+   * in hand never reads as finishing after today.
+   */
+  finishedBy?: string;
   tasks?: Record<string, { percent?: number; startedOn?: string; doneOn?: string }>;
 };
 
@@ -400,7 +432,11 @@ export function planProgress(plan: ProjectPlan, progress: PlanProgressSeed | und
     const stageDone = t.milestone !== null ? facts.stageDoneOn(t.milestone) : null;
     if (stageDone) return view("done", 100, seed?.startedOn ?? t.plannedStart, stageDone);
     if (seed?.doneOn) return view("done", 100, seed.startedOn ?? t.plannedStart, seed.doneOn);
-    if (stageIndex(t.stage) <= doneUpTo) return view("done", 100, t.plannedStart, addDays(t.plannedEnd, slip));
+    if (stageIndex(t.stage) <= doneUpTo) {
+      const end = addDays(t.plannedEnd, slip);
+      const doneOn = progress?.finishedBy && progress.finishedBy < end ? progress.finishedBy : end;
+      return view("done", 100, t.plannedStart < doneOn ? t.plannedStart : doneOn, doneOn);
+    }
     const update = facts.taskUpdate(t.id);
     const percent = Math.max(0, Math.min(100, update?.percent ?? seed?.percent ?? 0));
     if (percent >= 100) {
@@ -422,7 +458,10 @@ export function planProgress(plan: ProjectPlan, progress: PlanProgressSeed | und
     // one it has not marked is not, even with every task at 100% (the seed's finished stages aside).
     const marked = s.milestone !== null ? facts.stageDoneOn(s.milestone) : null;
     const seeded = stageIndex(s.id) <= doneUpTo;
-    const allDone = s.milestone !== null ? !!marked || (seeded && tasksDone) : tasksDone;
+    // A house brought in past stage 10 (at its inspection or handover): its ten stages were built
+    // before the portal, whatever instalment is still to come in. That money holds only the handover.
+    const builtBefore = seeded && doneUpTo >= stageIndex("m10") && work.every((t) => t.state === "done");
+    const allDone = s.milestone !== null ? !!marked || (seeded && tasksDone) || builtBefore : tasksDone;
     const started = mine.some((t) => t.state === "done" || t.state === "in-progress");
     // Only work on site makes a construction milestone under way or opens its lock: a drawing
     // or selection may be prepared ahead of its milestone while the instalment is unpaid.

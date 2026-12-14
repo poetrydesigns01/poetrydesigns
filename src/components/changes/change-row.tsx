@@ -10,7 +10,7 @@ import { CheckIcon, ChatIcon, EyeIcon } from "@/components/craft/glass-icons";
 import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
 import { withGst } from "@/lib/demo-data";
-import { useDemo, useFirm } from "@/lib/demo-store";
+import { useClientHouse, useDemo, useFirm } from "@/lib/demo-store";
 import { formatDate, formatShortDate, formatTime, inr, inrDelta } from "@/lib/format";
 import type { ProjectedChange } from "@/lib/projection";
 import type { Tone } from "@/lib/portal";
@@ -64,6 +64,9 @@ export function useChangeAnswer({
 }): { buttons: ReactNode; more: ReactNode } {
   const demo = useDemo();
   const pause = usePause();
+  // The house she is looking at as she presses the button: a house switch inside the pause
+  // leaves the decision on this one.
+  const { projectId } = useClientHouse();
   const id = useId();
   const approveRef = useRef<HTMLButtonElement>(null);
   const askRef = useRef<HTMLButtonElement>(null);
@@ -98,14 +101,15 @@ export function useChangeAnswer({
   };
 
   const approve = () => {
-    if (busy) return;
+    if (busy || !projectId) return;
+    const house = projectId;
     pause.start({
       what: approveWhat,
       origin: confirmRef.current,
       commit: () => {
         const here = focusRef.current?.contains(document.activeElement) ?? false;
         flushSync(() => {
-          demo.decideChange(change.id, "approved");
+          demo.decideChange(house, change.id, "approved");
           onMode(null);
         });
         if (here) focusRef.current?.focus({ preventScroll: true });
@@ -114,20 +118,21 @@ export function useChangeAnswer({
   };
 
   const send = () => {
-    if (busy) return;
+    if (busy || !projectId) return;
     const words = text.trim();
     if (words.length < 3) {
       setError(true);
       fieldRef.current?.focus();
       return;
     }
+    const house = projectId;
     pause.start({
       what: askWhat,
       origin: sendRef.current,
       commit: () => {
         const here = focusRef.current?.contains(document.activeElement) ?? false;
         flushSync(() => {
-          demo.decideChange(change.id, "changes-asked", words);
+          demo.decideChange(house, change.id, "changes-asked", words);
           setText("");
           onMode(null);
         });
@@ -283,7 +288,9 @@ export function ChangeRow({
   const rowRef = useRef<HTMLLIElement>(null);
   const status = changeStatus(change);
   // A change approved before construction began is already in the weekly plan, so it adds no days.
-  const inPlan = useFirm().timeline("iyer")?.inPlan.some((c) => c.id === change.id) ?? false;
+  const firm = useFirm();
+  const { projectId } = useClientHouse();
+  const inPlan = (projectId ? firm.timeline(projectId) : null)?.inPlan.some((c) => c.id === change.id) ?? false;
   const { buttons, more } = useChangeAnswer({
     change,
     mode,

@@ -4,16 +4,17 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Brand } from "@/components/brand";
 import { Settle } from "@/components/settle";
 import { SignOutButton } from "@/components/sign-out";
-import { useDemo, useFirm } from "@/lib/demo-store";
+import { Icon } from "@/components/admin/glass-kit";
+import { sessionAccount, useDemo, useFirm, type DemoSession } from "@/lib/demo-store";
 import type { Person, StaffRole } from "@/lib/firm-data";
 import { countWord } from "@/lib/format";
 import { financeThirdPlace } from "@/lib/posts";
-import { HOME_HREF, HOME_LABEL, STAFF_ROOT, TODAY_HREF, TODAY_LABEL } from "@/lib/staff-routes";
+import { ARCHITECT_PLACE_HREF, HOME_HREF, HOME_LABEL, SITE_PLACE_HREF, STAFF_ROOT, TODAY_HREF, TODAY_LABEL } from "@/lib/staff-routes";
 import { placeItems, todayItems } from "@/lib/today-count";
 import { PersonMenu } from "./person-menu";
 import { scopeFor, viewerIdOf } from "./project-switch";
@@ -25,8 +26,14 @@ import { PauseBar, PauseProvider } from "./recording-pause";
 // the one pause provider for every staff screen.
 //
 // Every role's first place is Projects (the page signing in opens: the projects the person
-// holds, as pictures) and its second is Today, which a project's card opens. The addresses are
-// lib/staff-routes.ts'. Never read a place by its position: use homePlace and todayPlace.
+// holds, as pictures) and its second is Today. The addresses are lib/staff-routes.ts'. Never read
+// a place by its position: use homePlace and todayPlace.
+//
+// The site (project engineers and the Project Manager) and the architects have the same places
+// since Poetry's 12 Dec asks, each with its own tasks: Projects, Today, Tasks, Drawings and My
+// requests (and Team for a senior architect). The site's places list every house the person
+// holds at once, so they count every house too; the architect's Today and Tasks follow the
+// project switch.
 
 /**
  * `short` is the tab bar's word on phones under 430 px, where four tabs share the width.
@@ -61,17 +68,19 @@ const PLACES: Record<StaffRole, Place[]> = {
   architect: [
     home("architect"),
     today("architect"),
-    { label: "Designs", href: "/staff/architect/designs", everyProject: true },
-    { label: "Tasks", href: "/staff/architect/tasks" },
+    { label: "Tasks", href: ARCHITECT_PLACE_HREF.tasks },
+    // Drawings to upload, flags and questions to answer; the design drawing shelf belongs to it.
+    { label: "Drawings", href: ARCHITECT_PLACE_HREF.drawings, everyProject: true },
+    { label: "My requests", href: ARCHITECT_PLACE_HREF.requests, everyProject: true },
     { label: "Team", href: "/staff/architect/team", leads: true, everyProject: true },
   ],
   site: [
     home("site"),
     today("site"),
-    // Material is ordered inside the open stage on Today; there is no separate Request place.
-    { label: "Tasks", href: "/staff/site/tasks" },
-    { label: "Drawings", href: "/staff/site/drawings" },
-    { label: "My requests", href: "/staff/site/requests", everyProject: true },
+    // Material is ordered inside the open stage, on the stage's own screen; My requests follows it.
+    { label: "Tasks", href: SITE_PLACE_HREF.tasks, everyProject: true },
+    { label: "Drawings", href: SITE_PLACE_HREF.drawings, everyProject: true },
+    { label: "My requests", href: SITE_PLACE_HREF.requests, everyProject: true },
   ],
   finance: [
     home("finance"),
@@ -93,7 +102,7 @@ const PLACES: Record<StaffRole, Place[]> = {
   ],
 };
 
-/** A role's Today: what a project's card opens, and where a project record links back to. */
+/** A role's Today: where a project record links back to for business development, finance and the admin (their cards open it). */
 export function todayPlace(role: StaffRole): Place {
   return PLACES[role].find((place) => place.today) ?? today(role);
 }
@@ -110,21 +119,39 @@ function roleOfPath(pathname: string): StaffRole | null {
   return ROLES.find((role) => under(pathname, ROOT[role])) ?? null;
 }
 
+/**
+ * The role a signed-in person always sees the staff screens as: their own. Only the admin may
+ * open every role's screens, so for the admin (and with nobody signed in) this is null and the
+ * role comes from the path or the last role used. A Project Manager who types a finance or
+ * admin address therefore never sees that role's screens, nor its money.
+ */
+function sessionStaffRole(session: DemoSession | null): StaffRole | null {
+  if (!session || session.role === "client" || session.role === "admin") return null;
+  return session.role;
+}
+
 const StaffRoleContext = createContext<StaffRole | null>(null);
 
 /**
- * The role the current staff screen is seen as: from the path on a role's own routes, and
- * the last role used on shared routes such as `/staff/projects/[id]`.
+ * The role the current staff screen is seen as: the signed-in person's own role; for the admin,
+ * the path's on a role's own routes and the last role used on shared routes such as
+ * `/staff/projects/[id]`.
  */
 export function useStaffRole(): StaffRole {
   const fromShell = useContext(StaffRoleContext);
   const pathname = usePathname();
-  const { lastRole } = useDemo();
-  return fromShell ?? roleOfPath(pathname) ?? lastRole;
+  const { lastRole, session } = useDemo();
+  return fromShell ?? sessionStaffRole(session) ?? roleOfPath(pathname) ?? lastRole;
 }
 
-/** Pages that belong to a list place without lying under it, such as a draft's estimate. */
-const ALIASES: { prefix: string; href: string }[] = [{ prefix: "/staff/bd/estimate", href: "/staff/bd/onboard" }];
+/**
+ * Pages that belong to a list place without lying under it, such as a draft's estimate, or the
+ * architect's design drawing shelf (it lights Drawings, and its rows count there).
+ */
+const ALIASES: { prefix: string; href: string }[] = [
+  { prefix: "/staff/bd/estimate", href: "/staff/bd/onboard" },
+  { prefix: ARCHITECT_PLACE_HREF.designs, href: ARCHITECT_PLACE_HREF.drawings },
+];
 
 /**
  * The active place: a place the path lies under (Projects, a list, or the place a page is an
@@ -171,8 +198,12 @@ function Count({ n, ring }: { n: number; ring: "rail-count" | "tab-count" }) {
   );
 }
 
-/** The "More" tab on a phone: the places that did not fit, the guide and signing out. */
-function MoreSheet({ places, role, active }: { places: Place[]; role: StaffRole; active: string | null }) {
+/**
+ * The "More" tab on a phone: the places that did not fit, the guide and signing out. The tab
+ * carries the sum of their counts, and each place its own, so a drawing to accept or a
+ * delivery to mark is not hidden behind it.
+ */
+function MoreSheet({ places, role, active, countOf }: { places: Place[]; role: StaffRole; active: string | null; countOf: (place: Place) => number }) {
   const ref = useRef<HTMLDetailsElement>(null);
   const summaryRef = useRef<HTMLElement>(null);
   const holds = places.some((place) => place.href === active);
@@ -209,6 +240,7 @@ function MoreSheet({ places, role, active }: { places: Place[]; role: StaffRole;
         aria-current={holds ? "page" : undefined}
       >
         More
+        <Count n={places.reduce((sum, place) => sum + countOf(place), 0)} ring="tab-count" />
       </summary>
       <div className="glass-pop fixed inset-x-2 bottom-[calc(var(--tab-h)+env(safe-area-inset-bottom)+8px)] z-20 p-1.5">
         <ul>
@@ -220,7 +252,8 @@ function MoreSheet({ places, role, active }: { places: Place[]; role: StaffRole;
                 aria-current={place.href === active ? "page" : undefined}
                 onNavigate={close}
               >
-                {place.label}
+                <span className="flex-1">{place.label}</span>
+                <Count n={countOf(place)} ring="rail-count" />
               </Link>
             </li>
           ))}
@@ -243,16 +276,26 @@ export function StaffShell({ children }: { children: ReactNode }) {
   const demo = useDemo();
   const firm = useFirm();
   const own = roleOfPath(pathname);
-  const role = own ?? demo.lastRole;
+  // Everyone but the admin sees the screens as their own role, wherever they are; an address
+  // under another role's area is not theirs (a card, then their own Projects page).
+  const fixed = sessionStaffRole(demo.session);
+  const foreign = fixed !== null && own !== null && own !== fixed;
+  const role = fixed ?? own ?? demo.lastRole;
 
   // The shell remembers the last role used, so a shared route such as a project record
-  // keeps that role's places.
+  // keeps that role's places. An area that is not the person's own never sets it.
   const { setLastRole } = demo;
   useEffect(() => {
-    if (own) setLastRole(own);
-  }, [own, setLastRole]);
+    if (own && !foreign) setLastRole(own);
+  }, [own, foreign, setLastRole]);
+  // Their own Projects page (an account may name its own home; read when leaving, not while drawing).
+  const router = useRouter();
+  const { session } = demo;
+  useEffect(() => {
+    if (foreign && fixed) router.replace(sessionAccount(session)?.home ?? HOME_HREF[fixed]);
+  }, [foreign, fixed, session, router]);
 
-  // A link that picks a row (the architect desk's, to Designs) outlines it for the visit it
+  // A link that picks a row (the architect desk's, to the design shelf) outlines it for the visit it
   // starts. The shell stays mounted between staff screens, so it clears the choice once the
   // path is no longer the one it points to. It runs on a change of path only and reads the
   // latest choice through a ref, so setting a new one before the navigation lands does not
@@ -273,13 +316,17 @@ export function StaffShell({ children }: { children: ReactNode }) {
   const chosen = scopeFor(role, personId, demo.scope, firm);
   // On the Projects page no project is chosen yet, so the rail counts every project the
   // person holds: its Today figure is then the sum of the badges on the cards (plus the rows
-  // with no project), not the figure of whichever project was opened last.
-  const scope = pathname === HOME_HREF[role] ? "all" : chosen;
+  // with no project), not the figure of whichever project was opened last. The site's Today
+  // lists every house at once, so its figure always counts them all.
+  const scope = pathname === HOME_HREF[role] || role === "site" ? "all" : chosen;
   const waiting = todayItems(firm, role, personId, scope);
 
   // Today counts the rows its board lists. Projects carries no count: each card says its own.
   // A list place counts the Today rows that open on it or on a page that belongs to it, for
   // the project its page shows.
+  // The site's Drawings also counts the drawings late or due within five days that may be
+  // chased now (its "Chase the architect" list), so the alert never leaves everything he sees.
+  const chases = role === "site" ? firm.drawingsInbox(personId).items.filter((x) => x.chase).length : 0;
   const countOf = (place: Place) =>
     place.today
       ? waiting.length
@@ -288,7 +335,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
         : placeItems(firm, role, personId, place.everyProject ? "all" : scope, [
             place.href,
             ...ALIASES.filter((a) => a.href === place.href).map((a) => a.prefix),
-          ]).length;
+          ]).length + (place.href === SITE_PLACE_HREF.drawings ? chases : 0);
 
   // The phone's tab bar holds four: Projects, Today and the next place, then More for the rest
   // (or the fourth place itself when a role has only four). In finance the third tab is the
@@ -347,7 +394,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
               </ul>
             </aside>
 
-            <main className="staff-main">{children}</main>
+            <main className="staff-main">{foreign ? <NotYourArea home={HOME_HREF[role]} /> : children}</main>
 
             <nav aria-label="Places" className="staff-tabs no-print">
               {tabs.map((place) => (
@@ -372,7 +419,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
               ))}
               {/* The guide and signing out are in the person menu at the top of the board, so a
                   "More" tab is only spent on places that did not fit. */}
-              {more.length > 0 ? <MoreSheet places={more} role={role} active={active} /> : null}
+              {more.length > 0 ? <MoreSheet places={more} role={role} active={active} countOf={countOf} /> : null}
             </nav>
 
             <PauseBar />
@@ -380,5 +427,24 @@ export function StaffShell({ children }: { children: ReactNode }) {
         </Settle>
       </PauseProvider>
     </StaffRoleContext>
+  );
+}
+/**
+ * What a signed-in person reads at an address of another role's area (a finance or admin page
+ * typed by a Project Manager): one plain card and the way to their own Projects page, never the
+ * page underneath. The shell sends them there straight away.
+ */
+function NotYourArea({ home }: { home: string }) {
+  return (
+    <section className="glass mt-6 grid justify-items-center gap-3 px-4 py-10 text-center lg:mt-8" role="status">
+      <span className="grid size-12 place-items-center rounded-full bg-ink/10 text-ink-soft" aria-hidden="true">
+        <Icon name="lock" className="size-6" />
+      </span>
+      <h2 className="max-w-sm text-17 font-semibold text-ink">Not on your screens</h2>
+      <p className="max-w-sm text-15 text-ink-soft">This part of the portal belongs to another team.</p>
+      <Link href={home} className="btn btn-primary min-h-11 px-5 text-15">
+        {HOME_LABEL}
+      </Link>
+    </section>
   );
 }

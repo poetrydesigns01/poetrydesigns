@@ -1,7 +1,7 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { formatShortDate } from "./format";
+import { formatShortDate, inr } from "./format";
 import { STAGE_LABELS } from "./site-data";
 
 // One glossary for everything a person reads: screens, page titles, demand letters, emails,
@@ -60,8 +60,22 @@ export function instalmentTitle(n: number): string {
   return opens ? `${instalmentName(n)} · ${opens.charAt(0).toLowerCase()}${opens.slice(1)}` : instalmentName(n);
 }
 
-/** How many instalments are paid, the sign-up said apart: "Sign-up + 4 of 10 paid", "Sign-up paid", "Nothing paid yet". */
-export function instalmentsPaidWords(signUpPaid: boolean, paidOfTen: number): string {
+/**
+ * Money received against an instalment that is not yet paid in full, with GST, said the same way
+ * on every screen (14 Dec): "₹2,50,000 received, ₹1,48,840 left". "" when nothing is in, or all of it.
+ */
+export function receivedLeftWords(received: number, total: number): string {
+  if (!(received > 0) || received >= total) return "";
+  return `${inr(received)} received, ${inr(total - received)} left`;
+}
+
+/**
+ * How many instalments are paid, the sign-up said apart: "Sign-up + 4 of 10 paid", "Sign-up paid",
+ * "Nothing paid yet". With nothing paid in full but money in against one (a booking token), `part`
+ * says so instead: "Sign-up · ₹2,50,000 received, ₹1,48,840 left".
+ */
+export function instalmentsPaidWords(signUpPaid: boolean, paidOfTen: number, part = ""): string {
+  if (!signUpPaid && paidOfTen === 0 && part) return part;
   if (!signUpPaid && paidOfTen === 0) return "Nothing paid yet";
   if (paidOfTen === 0) return "Sign-up paid";
   return `${signUpPaid ? "Sign-up + " : ""}${paidOfTen} of ${STAGE_COUNT} paid`;
@@ -145,10 +159,11 @@ export function leadsSplitWords(newLeads: number, followUps: number): string {
   return parts.filter(Boolean).join(" · ");
 }
 
-/** A business executive's approvals folded to one line: "2 with Rohan · 1 approved", "1 declined". "" with none. */
-export function approvalsFoldLine(counts: { waiting: number; approved: number; declined: number }, headFirst: string): string {
+/** A business executive's approvals folded to one line: "2 with Rohan · 1 approved", "1 declined", "1 returned". "" with none. */
+export function approvalsFoldLine(counts: { waiting: number; approved: number; declined: number; returned?: number }, headFirst: string): string {
   const parts = [
     counts.declined > 0 ? `${counts.declined} declined` : "",
+    (counts.returned ?? 0) > 0 ? `${counts.returned} returned` : "",
     counts.waiting > 0 ? `${counts.waiting} with ${headFirst || "the Business Head"}` : "",
     counts.approved > 0 ? `${counts.approved} approved` : "",
   ];

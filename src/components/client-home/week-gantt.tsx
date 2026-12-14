@@ -2,11 +2,11 @@
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
 import { Fragment } from "react";
-import { TODAY } from "@/lib/demo-data";
 import { addDays, daysBetween, formatDate, formatShortDate } from "@/lib/format";
 import type { TimelineInstalment, TimelineStage, TimelineView } from "@/lib/portal";
 import { dateRangeWords, instalmentName, stageFigure, stageName as stageWord } from "@/lib/words";
 import { CheckIcon, LockIcon } from "./icons";
+import { today as clockToday } from "@/lib/clock";
 
 // The weekly plan, read like Poetry's schedule sheet: pre-construction weeks then
 // construction weeks across (each week named by its Monday's date, never a week code), every
@@ -114,7 +114,7 @@ export function Diamond({ tone, small }: { tone: TimelineInstalment["tone"]; sma
 
 /** "21 Jan", or "21 Jan 2027" when the year is not this one. */
 function when(iso: string): string {
-  return iso.slice(0, 4) === TODAY.slice(0, 4) ? formatShortDate(iso) : formatDate(iso);
+  return iso.slice(0, 4) === clockToday().slice(0, 4) ? formatShortDate(iso) : formatDate(iso);
 }
 
 export function WeekGantt({ timeline }: { timeline: TimelineView }) {
@@ -136,7 +136,7 @@ export function WeekGantt({ timeline }: { timeline: TimelineView }) {
     { id: "construction", label: "Construction", from: timeline.constructionStart, to: lastBuild.end },
     { id: "close-out", label: "Handover", from: addDays(lastBuild.end, 1), to: weeks[weeks.length - 1].end },
   ];
-  const today = at(TODAY);
+  const today = at(clockToday());
   const current = weeks.find((w) => w.current);
   const currentAt = current ? weeks.indexOf(current) : -1;
   // A week label within two weeks of today would sit under today's pill: the pill names it.

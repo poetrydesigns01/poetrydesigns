@@ -9,7 +9,7 @@ import type { Tone } from "./portal";
 // with a problem: the worst reason shows, in this order: Escalated, "n days late", Payment
 // overdue, Thin margin; otherwise "On track". A draft reads "Onboarding" and a finished house
 // "Handed over". Replaces healthOf() in components/admin/portfolio.ts and healthWords() in
-// components/admin/admin-data.ts. Pure; TODAY only through the firm's own views.
+// components/admin/admin-data.ts. Pure; today() only through the firm's own views.
 
 /**
  * The margin below which a project is flagged "Thin margin", in percent of the work done.

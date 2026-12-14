@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { useId, useRef, useState, type RefObject } from "react";
 import { StatusChip } from "@/components/register/status-chip";
+import { beforePortal, BEFORE_PORTAL_WORDS } from "@/lib/clean-start";
 import { formatShortDate, formatStampShort, inr } from "@/lib/format";
 import { instalmentsPaid } from "@/lib/money";
 import type { PaymentStageView } from "@/lib/portal";
@@ -19,7 +20,8 @@ import { CheckIcon, ClockIcon, LetterIcon, LockIcon } from "./icons";
 // opens on tap, so the list starts at what is still to come. An instalment stays locked
 // until the one before it is received, and the stage it opens cannot start until it is.
 // From 1024 px every field is a column; below, the date sits under the name and the two
-// slots in one row under that, letter first, so rows line up.
+// slots in one row under that, letter first, so rows line up. On a house brought in while being
+// built, an instalment received before it joined the portal says "Before the portal".
 
 const ROW =
   "grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-3 " +
@@ -35,10 +37,13 @@ function dueWords(stage: PaymentStageView): string {
 
 export function StageTable({
   stages,
+  portalFrom,
   onMarkPaid,
   onRequestLetter,
 }: {
   stages: PaymentStageView[];
+  /** The day the house joined the portal (a house brought in while being built). */
+  portalFrom?: string;
   onMarkPaid: (stage: PaymentStageView, ref: string) => void;
   onRequestLetter: (stage: PaymentStageView) => void;
 }) {
@@ -63,6 +68,7 @@ export function StageTable({
       onClose={() => setOpen(null)}
       onMarkPaid={onMarkPaid}
       onRequestLetter={onRequestLetter}
+      earlier={stage.state === "paid" && !!portalFrom && (!stage.receivedAt || beforePortal({ portalFrom }, stage.receivedAt))}
     />
   );
 
@@ -124,6 +130,7 @@ function StageRow({
   onClose,
   onMarkPaid,
   onRequestLetter,
+  earlier,
 }: {
   stage: PaymentStageView;
   primary: boolean;
@@ -133,6 +140,8 @@ function StageRow({
   onClose: () => void;
   onMarkPaid: (stage: PaymentStageView, ref: string) => void;
   onRequestLetter: (stage: PaymentStageView) => void;
+  /** Received before the house joined the portal. */
+  earlier: boolean;
 }) {
   const rowRef = useRef<HTMLLIElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -170,6 +179,8 @@ function StageRow({
             "Advance"
           )}
         </span>
+        {/* Part of it is in: what was received and what is left, as every other screen says it. */}
+        {stage.partWords && <span className="figure text-13 text-ink">{stage.partWords}</span>}
         <span className="figure text-13 text-ink-soft lg:hidden">{dueWords(stage)}</span>
       </span>
 
@@ -196,7 +207,7 @@ function StageRow({
             />
           </span>
           <span className="reg-action flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <PaymentSlot stage={stage} primary={primary && !open} open={open} triggerRef={triggerRef} onToggle={onToggle} />
+            <PaymentSlot stage={stage} primary={primary && !open} open={open} triggerRef={triggerRef} onToggle={onToggle} earlier={earlier} />
           </span>
         </span>
       )}
@@ -283,6 +294,8 @@ function LetterSlot({ stage, onRequest }: { stage: PaymentStageView; onRequest: 
   }
   if (stage.state === "in-progress") return <StatusChip tone="progress">{stage.status}</StatusChip>;
   if (stage.state === "open") return <StatusChip tone="locked">{stage.status}</StatusChip>;
+  // Money is in against it but no letter was raised yet (a booking token): the office sends one.
+  if (stage.state === "due" && !stage.hasLetter) return <StatusChip tone="waiting">{stage.clientStatus}</StatusChip>;
   return (
     <span className="text-15 text-ink-soft max-md:invisible">
       <span aria-hidden="true">–</span>
@@ -297,18 +310,24 @@ function PaymentSlot({
   open,
   triggerRef,
   onToggle,
+  earlier,
 }: {
   stage: PaymentStageView;
   primary: boolean;
   open: boolean;
   triggerRef: RefObject<HTMLButtonElement | null>;
   onToggle: () => void;
+  earlier: boolean;
 }) {
   if (stage.state === "paid") {
     return (
       <StatusChip tone="done">
         Received
-        {stage.receivedAt && <span className="font-normal"> · {formatShortDate(stage.receivedAt)}</span>}
+        {earlier ? (
+          <span className="font-normal"> · {BEFORE_PORTAL_WORDS}</span>
+        ) : (
+          stage.receivedAt && <span className="font-normal"> · {formatShortDate(stage.receivedAt)}</span>
+        )}
       </StatusChip>
     );
   }
