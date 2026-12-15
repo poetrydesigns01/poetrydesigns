@@ -13,6 +13,7 @@ import type { PersonId } from "@/lib/firm-data";
 import { datePart, daysBetween, formatShortDate } from "@/lib/format";
 import type { Tone } from "@/lib/portal";
 import type { SiteScore } from "@/lib/site-stages";
+import { daysText } from "@/lib/words";
 
 // An architect's drawing score and what it is made of: speed (drawings uploaded within their
 // timeline, and how late the late ones were) and accuracy (flags from site, errors the Head
@@ -143,10 +144,10 @@ function partTone(value: number, max: number): Tone {
   return share >= 0.8 ? "done" : share >= 0.6 ? "waiting" : "late";
 }
 
-/** "2.5 d", "–": an average, where the label already says days. */
+/** "2.5 days", "–": an average. */
 function shortDays(days: number | null): string {
   if (days === null) return "–";
-  return `${Number.isInteger(days) ? days : days.toFixed(1)} d`;
+  return daysText(days);
 }
 
 /** The two parts of a score, each with its facts. */

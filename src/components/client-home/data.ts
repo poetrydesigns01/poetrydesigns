@@ -3,6 +3,7 @@
  */
 "use client";
 
+import { pricingStateOf } from "@/components/designs/stage-table";
 import { clientNext, clientProgress, type ClientNextItem } from "@/lib/client-next";
 import { clientPhase, hasPaymentSchedule } from "@/lib/clean-start";
 import { useClientHouse, useDemo, useFirm, useProjection } from "@/lib/demo-store";
@@ -137,6 +138,9 @@ export function useClientHome() {
   // Her total and what she has paid, from the one place her Changes, Record and Payments read too.
   const money = projectId ? clientMoney(firm, projectId) : null;
   const paid = money?.paid ?? paidSummary([]);
+  // Revised pricing as she reads it on Approvals: waiting for her, or approved by her.
+  const priced = projectId ? firm.revisedPricingFor(projectId) : null;
+  const pricing = pricingStateOf(priced?.state);
 
   const frontElevation =
     designStages.flatMap((s) => s.items).find((i) => i.id === "pd-elev-final" && i.version !== null) ?? null;
@@ -149,6 +153,7 @@ export function useClientHome() {
     project,
     payments,
     designStages,
+    pricing,
     frontElevation,
     weeks,
     timeline,

@@ -6,7 +6,7 @@
 import { dayWords } from "@/components/admin/admin-data";
 import { Empty, GlassTable } from "@/components/admin/glass-kit";
 import { StatusChip } from "@/components/register/status-chip";
-import { useFirm } from "@/lib/demo-store";
+import { useFirm, useSeesMoney } from "@/lib/demo-store";
 import type { DesignView } from "@/lib/firm";
 import type { ProjectId } from "@/lib/firm-data";
 import { formatStampShort } from "@/lib/format";
@@ -31,12 +31,23 @@ const OLD_WORDS: Record<DesignView["status"], { words: string; tone: Tone }> = {
   "changes-requested": { words: "Modify requested", tone: "late" },
 };
 
+/** The client's approvals that are about money (the design-and-cost sheets and revised pricing): never on a site screen. */
+const MONEY_ITEMS = new Set(["fa-pre-structure", "fa-post-structure", "fa-estimate"]);
+
 /** The design sheets of a house, each design stage a small table; nothing for a draft. */
 export function DesignSheets({ projectId }: { projectId: ProjectId }) {
   const firm = useFirm();
+  const seesMoney = useSeesMoney();
   const p = firm.project(projectId);
   if (!p || p.phase === "draft") return null;
-  const stages = firm.designStages(projectId);
+  // The Project Manager and the engineers read no money words, so the cost sheets are left out (F68).
+  // A group left with nothing once they are out (the approvals, revised pricing) goes too.
+  const stages = seesMoney
+    ? firm.designStages(projectId)
+    : firm.designStages(projectId).flatMap((s) => {
+        const items = s.items.filter((item) => !MONEY_ITEMS.has(item.id));
+        return items.length === 0 && s.items.length > 0 ? [] : [{ ...s, items }];
+      });
 
   if (stages.every((s) => s.items.length === 0)) {
     const designs = firm.designs.filter((d) => d.projectId === projectId);
@@ -129,11 +140,6 @@ export function DesignSheets({ projectId }: { projectId: ProjectId }) {
       })}
     </div>
   );
-}
-
-/** The design sheets on their own (the old Designs tab); the Drawings tab shows them as its Design group. */
-export function ProjectDesigns({ projectId }: { projectId: ProjectId }) {
-  return <DesignSheets projectId={projectId} />;
 }
 
 function ItemName({ item }: { item: DesignItemView }) {

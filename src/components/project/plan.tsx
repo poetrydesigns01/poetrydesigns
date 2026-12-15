@@ -17,7 +17,7 @@ import { stageAnchor } from "@/lib/project-routes";
 import type { StageRequests } from "@/lib/stage-requests";
 import { mondayOf, type PlanStageView, type PlanTaskView, type PlanView } from "@/lib/workflow-plan";
 import { WORKFLOW_TASKS, type WorkflowRole } from "@/lib/workflow-template";
-import { dateRangeWords } from "@/lib/words";
+import { dateRangeWords, daysLateText, daysText } from "@/lib/words";
 import { Gantt, GanttKey, projectGantt, stageLabel } from "./gantt";
 import { ProjectHours } from "./hours";
 import { SiteChangeChip, StageSiteChanges } from "@/components/site-changes/stage-changes";
@@ -106,7 +106,7 @@ function PlanChart({ projectId }: { projectId: ProjectId }) {
           <span className="glass-chip">
             <Icon name="clock" className="size-3.5" />
             {dayWords(timeline.handoverExpected)}
-            {timeline.extraDays > 0 && <span className="late-text">+{timeline.extraDays} d</span>}
+            {timeline.extraDays > 0 && <span className="late-text">+{daysText(timeline.extraDays)}</span>}
           </span>
         </span>
       }
@@ -195,12 +195,12 @@ function taskChip(t: PlanTaskView): { words: string; tone: Tone | null } {
   if (t.state === "done") return { words: "Done", tone: "done" };
   if (t.state === "locked") return { words: "Locked", tone: "locked" };
   if (t.state === "in-progress") {
-    if (t.late) return { words: `${t.daysLate} d late`, tone: "late" };
+    if (t.late) return { words: daysLateText(t.daysLate), tone: "late" };
     if (t.track === "payment") return { words: "Due", tone: "waiting" };
     if (t.clientApproves && t.percent < 100) return { words: "With client", tone: "waiting" };
     return { words: t.percent > 0 ? `${t.percent}%` : "Under way", tone: "progress" };
   }
-  if (t.late) return { words: `${t.daysLate} d late`, tone: "late" };
+  if (t.late) return { words: daysLateText(t.daysLate), tone: "late" };
   return { words: "To come", tone: null };
 }
 
@@ -227,6 +227,15 @@ function PlanTasks({
   const focus = focusOfHash(hash, groups);
   /** A construction stage's client changes on site. */
   const changesOf = (s: PlanStageView) => (s.milestone !== null ? firm.siteChangesForStage(plan.projectId, s.milestone) : []);
+  // The dates the client reads (expected, with slips and changes), the plan's as a labelled
+  // second line when they differ (audit F11).
+  const expected = firm.timeline(plan.projectId)?.stages;
+  const datesOf = (s: PlanStageView) => {
+    const e = expected?.find((x) => x.id === s.id);
+    const shown = e ? dateRangeWords(e.expectedStart, e.expectedEnd) : dateRangeWords(s.plannedStart, s.plannedEnd);
+    const planned = dateRangeWords(s.plannedStart, s.plannedEnd);
+    return { shown, planned: planned === shown ? null : planned };
+  };
   // Stages the viewer opened or closed; the rest follow the default below.
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const rows = useRef(new Map<string, HTMLElement>());
@@ -311,8 +320,9 @@ function PlanTasks({
                     <span className="flex min-w-0 max-w-full items-baseline gap-2">
                       {tag && <span className="figure shrink-0 text-15 font-semibold">{tag}</span>}
                       <span className="truncate text-15 font-semibold">{label}</span>
-                      <span className="figure shrink-0 text-13 text-ink-soft">{dateRangeWords(s.plannedStart, s.plannedEnd)}</span>
+                      <span className="figure shrink-0 text-13 text-ink-soft">{datesOf(s).shown}</span>
                     </span>
+                    {datesOf(s).planned && <span className="figure text-13 text-ink-soft">Planned {datesOf(s).planned}</span>}
                     {/* In a narrow panel the requests chip sits under the name, so the name keeps its room. */}
                     {((group && group.requests.length > 0) || changes.length > 0) && (
                       <span className="flex flex-wrap gap-1 @2xl:hidden">

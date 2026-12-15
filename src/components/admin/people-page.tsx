@@ -18,7 +18,7 @@ import { inviteStatusWords } from "@/lib/clean-start";
 import { postHolderId, SITE_ROLE_WORDS, type Person, type PersonId, type ProjectId, type StaffRole } from "@/lib/firm-data";
 import { listWords } from "@/lib/format";
 import { DEACTIVATE_PROBLEM_WORDS, deactivateProblem, handOverWords, holdingsOf, takersOf, type HoldKind } from "@/lib/leaving";
-import { peopleGroupOf, POST_TITLES, postsOf, titleOf } from "@/lib/posts";
+import { peopleGroupOf, POST_ROLE, POST_TITLES, postsOf, titleOf } from "@/lib/posts";
 import { FINANCE_AREA, PEOPLE_GROUPS, type PeopleGroup } from "@/lib/words";
 import { peopleOf, ROLE_GROUP, ROLE_TEAM, roleChangeWords, STAFF_ROLES, type PersonView } from "./admin-data";
 import { AddPerson } from "./add-person";
@@ -27,7 +27,9 @@ import { Count, Icon, Initials, Panel, ROW_ACTION, Segments } from "./glass-kit"
 import { PostsPanel } from "./posts-panel";
 
 // Everyone who uses the portal, filtered by role. Each staff row has one action, "Change":
-// role, senior or junior, finance access, a project or team, Project Head, deactivation.
+// role, senior or junior, a project or team, Project Head, deactivation. The accountant's
+// work follows the Accountant post (Posts), so there is no separate finance access to give;
+// a role change that would leave a post with someone outside its role is refused.
 // Every change asks for a reason, waits five seconds, and is logged. Nobody is deleted.
 // Deactivate lists what the person holds (houses, posts, open work) and asks who takes each
 // part; the one confirm hands it over and switches their sign-in off. The admin cannot
@@ -39,7 +41,7 @@ import { PostsPanel } from "./posts-panel";
 // delay score of the site team (the admin's screen; never for a junior architect or a project
 // engineer signed in on it).
 
-type Action = "role" | "level" | "access" | "team" | "head" | "active";
+type Action = "role" | "level" | "team" | "head" | "active";
 
 /** The groups People lists, in order: the staff groups, then clients. */
 type Group = PeopleGroup | "Clients";
@@ -344,9 +346,6 @@ function PersonChanges({
   const actions: { id: Action; label: string }[] = [
     { id: "role", label: "Change role" },
     { id: "level", label: person.senior ? "Mark junior" : "Mark senior" },
-    ...(person.access.includes("finance") || role === "finance" || role === "admin"
-      ? []
-      : [{ id: "access" as const, label: "Give access" }]),
     ...(teamable.length > 0 ? [{ id: "team" as const, label: "Add to project or team" }] : []),
     ...(headable.length > 0 ? [{ id: "head" as const, label: "Make Project Head" }] : []),
     { id: "active", label: person.active ? "Deactivate" : "Reactivate" },
@@ -354,7 +353,6 @@ function PersonChanges({
 
   const [action, setAction] = useState<Action | null>(null);
   const [toRole, setToRole] = useState<StaffRole | null>(null);
-  const [scope, setScope] = useState<"all" | ProjectId[]>("all");
   const [team, setTeam] = useState<"Studio" | "Site" | "Procurement">(
     role === "site" ? "Site" : role === "finance" ? "Procurement" : "Studio",
   );
@@ -384,7 +382,6 @@ function PersonChanges({
   const needsReason = action !== null && action !== "team";
   const toggleSite = (id: ProjectId) =>
     setSites((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
-  const scopeList = scope === "all" ? [] : scope;
 
   /** The change as one sentence, read back while it is filled in. */
   function readBack(): string {
@@ -393,14 +390,6 @@ function PersonChanges({
         return toRole ? `Move ${person.name} to ${ROLE_GROUP[toRole]}.` : `Choose ${person.first}'s new role.`;
       case "level":
         return `Mark ${person.name} ${person.senior ? "junior" : "senior"}.`;
-      case "access":
-        return `Give ${person.name} access to finance on ${
-          scope === "all"
-            ? "all projects"
-            : scopeList.length > 0
-              ? listWords(scopeList.map((id) => firm.project(id)?.name ?? id))
-              : "the projects you choose"
-        }.`;
       case "team":
         return `Add ${person.name} to ${team}${
           sites.length > 0 ? ` for ${listWords(sites.map((id) => firm.project(id)?.name ?? id))}` : ""
@@ -422,8 +411,12 @@ function PersonChanges({
 
   function eventOf(why: string): NewEvent | string {
     switch (action) {
-      case "role":
+      case "role": {
         if (!toRole) return "Choose the new role.";
+        // A post needs its role (the Accountant is in finance): hand the post on first.
+        const stranded = postsOf(firm, person.id).filter((post) => POST_ROLE[post] !== toRole);
+        if (stranded.length > 0)
+          return `${person.first} holds the ${listWords(stranded.map((post) => POST_TITLES[post]))} post. Give it to someone else under Posts first.`;
         return {
           kind: "person.changed",
           person: person.id,
@@ -438,6 +431,7 @@ function PersonChanges({
           },
           by: admin,
         };
+      }
       case "level":
         return {
           kind: "person.changed",
@@ -447,9 +441,6 @@ function PersonChanges({
           patch: { senior: !person.senior },
           by: admin,
         };
-      case "access":
-        if (scope !== "all" && scope.length === 0) return "Choose at least one project, or all projects.";
-        return { kind: "access.given", personId: person.id, access: "finance", scope, reason: why, by: admin };
       case "team":
         if (sites.length === 0) return "Choose at least one project.";
         return { kind: "member.added", team, personId: person.id, sites, by: admin };
@@ -554,27 +545,6 @@ function PersonChanges({
           {STAFF_ROLES.filter((r) => r !== role).map((r) => (
             <Chip key={r} pressed={toRole === r} onClick={() => setToRole(r)}>
               {ROLE_WORD[r]}
-            </Chip>
-          ))}
-        </ChipGroup>
-      )}
-
-      {action === "access" && (
-        <ChipGroup label="Finance access on">
-          <Chip pressed={scope === "all"} onClick={() => setScope("all")}>
-            All projects
-          </Chip>
-          {live.map((p) => (
-            <Chip
-              key={p.id}
-              pressed={scope !== "all" && scope.includes(p.id)}
-              onClick={() =>
-                setScope(
-                  scope === "all" ? [p.id] : scope.includes(p.id) ? scope.filter((x) => x !== p.id) : [...scope, p.id],
-                )
-              }
-            >
-              {p.name}
             </Chip>
           ))}
         </ChipGroup>

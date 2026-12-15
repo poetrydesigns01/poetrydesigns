@@ -8,11 +8,10 @@ import type { ReactNode } from "react";
 import { StatusChip } from "@/components/register/status-chip";
 import { dayWords as daysWord } from "@/lib/drawing-schedule";
 import type { Firm, RequestView } from "@/lib/firm";
-import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { daysBetween, datePart, formatShortDate } from "@/lib/format";
 import type { SiteStageView, SiteTaskView, TaskMaterialView, Tone } from "@/lib/portal";
-import { requestStatusWords } from "@/lib/words";
 import { today } from "@/lib/clock";
+import { PROJECT_HREF, STAGE_SECTION } from "@/lib/project-routes";
 
 // The small pieces every site screen shares: icons that stand in for words, the progress
 // bar, a photo tile, a section head, and the sums a status chip needs.
@@ -339,32 +338,26 @@ export function dateSpan(from: string, to: string): string {
 
 // ---- Tasks ----
 
-/** A task is someone's when the plan gives it to them, or when they run a crew on it. */
-export function isMine(task: SiteTaskView, person: PersonId): boolean {
-  return task.assignee === person || task.workOrders.some((w) => w.by === person);
-}
-
-/** Late, or waiting on something: a drawing, a crew, a delivery. */
-export function heldUp(task: SiteTaskView): boolean {
-  return task.state !== "done" && (task.late || task.blockers.length > 0);
-}
-
 /** Most pressing first: late, then under way, then by start. Done ones last. */
 export function byUrgency(a: SiteTaskView, b: SiteTaskView): number {
   const rank = (t: SiteTaskView) => (t.state === "done" ? 3 : t.late || t.blockers.length > 0 ? 0 : t.state === "in-progress" ? 1 : 2);
   return rank(a) - rank(b) || a.plannedStart.localeCompare(b.plannedStart) || a.title.localeCompare(b.title);
 }
 
-/** The link that opens the request form filled for one planned material. */
+/**
+ * Where a material is requested: the stage's own Materials part, the one form for it (audit
+ * F54), filled for one planned material when one is named.
+ */
 export function requestHref(task: SiteTaskView, m?: TaskMaterialView): string {
-  const q = new URLSearchParams({ task: task.id });
+  const q = new URLSearchParams();
   if (m) {
     q.set("m", m.material);
     q.set("sub", m.sub);
     q.set("qty", String(m.qty));
     q.set("need", m.neededBy);
   }
-  return `/staff/site/request?${q.toString()}`;
+  const search = q.toString();
+  return `${PROJECT_HREF.stage(task.projectId, task.n)}${search ? `?${search}` : ""}#${STAGE_SECTION.order}`;
 }
 
 export type Summary = { words: string; tone: Tone };
@@ -375,12 +368,13 @@ export function materialSummary(ms: TaskMaterialView[], firm?: Firm): Summary | 
   if (toRequest.length > 0) return { words: `${toRequest.length} to request`, tone: toRequest.some((m) => m.short) ? "late" : "waiting" };
   const sent = ms.filter((m) => m.status === "in-procurement");
   if (sent.length > 0) {
-    // Procurement has not opened any of them yet: "New", so a slow answer shows; "Seen" once opened.
+    // Procurement has not opened any of them yet: "Requested", so a slow answer shows; "Accepted" once opened.
     const unseen = firm ? sent.every((m) => !requestOf(m, firm)?.seenAt) : false;
-    return { words: unseen ? NOT_SEEN : requestStatusWords("Seen"), tone: "waiting" };
+    return { words: unseen ? SITE_WORDS.requested : SITE_WORDS.accepted, tone: "waiting" };
   }
-  if (ms.some((m) => m.status === "po-sent")) return { words: "PO sent", tone: "progress" };
-  return { words: "Delivered", tone: "done" };
+  // The site's own words, the same on the stage, the task and the request (audit F54).
+  if (ms.some((m) => m.status === "po-sent")) return { words: SITE_WORDS.dispatched, tone: "progress" };
+  return { words: SITE_WORDS.received, tone: "done" };
 }
 
 export function labourSummary(task: SiteTaskView): Summary | null {
@@ -406,12 +400,14 @@ function requestOf(m: TaskMaterialView, firm: Firm): RequestView | undefined {
   return m.requestNo ? firm.requests.find((r) => r.no === m.requestNo) : undefined;
 }
 
-/** A material line's chip: "Not seen" while procurement has not opened its request. */
+/** A material line's chip, in the site's words: "Requested" while procurement has not opened its request. */
 export function materialChip(m: TaskMaterialView, firm: Firm): Summary {
   if (m.status === "in-procurement") {
     const r = requestOf(m, firm);
     if (r && !r.queued) return requestStatus(r);
   }
+  if (m.status === "po-sent") return { words: SITE_WORDS.dispatched, tone: m.tone };
+  if (m.status === "delivered") return { words: SITE_WORDS.received, tone: m.tone };
   return { words: m.statusWords, tone: m.tone };
 }
 
@@ -428,19 +424,21 @@ export function ResourceBadge({ icon, name, summary }: { icon: IconName; name: s
 
 // ---- Requests ----
 
-/** How a request stands, in the words and tone of a chip. */
+/**
+ * How a request stands, in the words and tone of a chip: the site's own four words (Requested,
+ * Accepted, Dispatched, Received), as on its steps and its stage (audit F54); procurement keeps
+ * its own (New, Seen, PO sent, Delivered).
+ */
 export function requestStatus(r: RequestView): Summary {
   if (r.queued) return { words: "Not sent", tone: "locked" };
-  // One name per status (step 1): New, Seen, PO in part, PO sent, Delivered.
-  if (r.status === "Delivered") return { words: requestStatusWords(r.status), tone: "done" };
-  if (r.status === "PO uploaded" || r.status === "PO in part") return { words: requestStatusWords(r.status), tone: "progress" };
+  if (r.siteStatus === "received") return { words: r.siteStatusWords, tone: "done" };
+  if (r.siteStatus === "dispatched" || r.pos.length > 0) return { words: r.siteStatusWords, tone: "progress" };
   const tone: Tone = procurementDays(r) > 3 ? "late" : "waiting";
-  // Sent but not yet opened by procurement ("New"); "Seen" once it is.
-  return { words: requestStatusWords(r.seenAt ? "Seen" : "New"), tone };
+  return { words: r.siteStatusWords, tone };
 }
 
-/** A request procurement has not opened yet. */
-const NOT_SEEN = requestStatusWords("New");
+/** The site's words for a request's steps. */
+const SITE_WORDS = { requested: "Requested", accepted: "Accepted", dispatched: "Dispatched", received: "Received" } as const;
 
 /** Days from sending to the first PO, or to today while there is none: how quickly procurement answered. */
 export function procurementDays(r: RequestView): number {
@@ -458,12 +456,6 @@ export function requestTitle(r: RequestView, firm: Firm): string {
   return `${name} ${first.sub}${more > 0 ? ` +${more}` : ""}`;
 }
 
-/** The site task a request was raised for, if any. */
-export function taskOfRequest(r: RequestView, firm: Firm, projectId: ProjectId): SiteTaskView | undefined {
-  const stage = firm.siteStage(projectId);
-  return siteTasksOf(stage).find((t) => t.id === r.taskId || t.materials.some((m) => m.requestNo === r.no));
-}
-
 /** The milestone in hand's tasks, then the next milestone's. */
 export function siteTasksOf(stage: SiteStageView | null): SiteTaskView[] {
   return stage ? [...stage.tasks, ...(stage.next?.tasks ?? [])] : [];
@@ -472,19 +464,19 @@ export function siteTasksOf(stage: SiteStageView | null): SiteTaskView[] {
 // ---- Gates ----
 
 /**
- * "Waiting to open", for a lock chip or a disabled button when the view gives no words of its
+ * "Waiting on the office", for a lock chip or a disabled button when the view gives no words of its
  * own. Never a payment: the site does not see money (Poetry, 12 Dec). The stage number is kept
  * in the signature for the screens that pass it.
  */
 export function lockWords(blockedBy: number | null): string {
   void blockedBy;
-  return "Waiting to open";
+  return "Waiting on the office";
 }
 
 /**
  * A locked task's or stage's words with the money taken out, for the site: "Opens after stage 4"
  * for "Opens after stage 4 and instalment 5", "Opens when stage 4 is complete" as it is, and
- * "Waiting to open" for "Instalment 5 not in" or anything else that names a payment.
+ * "Waiting on the office" for "Instalment 5 not in" or anything else that names a payment.
  */
 export function siteLock(words: string | null | undefined): string {
   if (!words) return lockWords(null);

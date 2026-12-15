@@ -9,6 +9,7 @@ import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
 import { onboardRowAction } from "@/components/project/onboard-rows";
 import { EmptyCard } from "@/components/shared/empty-card";
+import { taskActionFor } from "@/components/shared/task-action";
 import { useDemo, useFirm } from "@/lib/demo-store";
 import { emptyProjects } from "@/lib/empty-words";
 import type { AttentionItem } from "@/lib/desk";
@@ -90,8 +91,9 @@ export function ArchitectDesk() {
   const board = todayBoard(firm, "architect", me.id, me.scope);
   const columns = headColumns(firm, me.id, me.scope);
   const noCode = (rows: AttentionItem[]) => rows.map((x) => ({ ...x, projectCode: undefined }));
-  // A new client's design meeting is confirmed in its row; nothing else here has a button.
-  const rowAction = (item: AttentionItem) => onboardRowAction(firm, item, me.id);
+  // A new client's design meeting is confirmed in its row; a task is handed in or reviewed in
+  // its row, as on the site's Today.
+  const rowAction = (item: AttentionItem) => onboardRowAction(firm, item, me.id) ?? taskActionFor(firm, item.id, me.id);
 
   // ---- The plan: design tasks due this week or late, the architect's own and, as Project Head, the team's ----
   const items = projects.flatMap((p) => firm.designStages(p.id).flatMap((s) => s.items));

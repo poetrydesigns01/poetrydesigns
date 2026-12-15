@@ -10,9 +10,9 @@ import { Icon } from "@/components/admin/glass-kit";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
-import { useDemo, useFirm, useStoreReady } from "@/lib/demo-store";
+import { draftCodeTaken, useDemo, useFirm, useStoreReady } from "@/lib/demo-store";
 import { DRAWING_HREF, drawingAssignee } from "@/lib/drawing-schedule";
-import type { DraftView } from "@/lib/firm";
+import { projectOfDraft, type DraftView } from "@/lib/firm";
 import { templateOf, type DraftId, type PersonId } from "@/lib/firm-data";
 import { suggestTeam } from "@/lib/onboard-suggest";
 import { postFirst } from "@/lib/posts";
@@ -22,6 +22,7 @@ import { useTabTitle } from "@/components/shared/tab-title";
 import { MissingRecord } from "./bd-ui";
 import { firstNames } from "./bd-words";
 import { ProjectInvites } from "./client-invites";
+import { DiscardDraft } from "./discard-draft";
 import { PlanPanel } from "./plan-panel";
 import { useActor } from "./prospect-bits";
 import {
@@ -188,8 +189,11 @@ function OpenWorkspace({ draft, stepsReady }: { draft: DraftView; stepsReady: bo
   // The project code and the agreement need the first owner's name: step 1 saves without one, but
   // the workspace does not open until it is there.
   const noOwner = clients.length === 0;
-  // Steps 1 to 3 saved, a rate below the sheet approved by the Business Head, and an owner named.
-  const ready = draft.canOpen;
+  // Another house opened with the same code since step 1 was saved: it cannot open (F64).
+  const codeTaken = !draft.opened && draftCodeTaken(firm, draft.id, { layout: draft.step1?.layout, plotNo: draft.step1?.plotNo, clients }, projectOfDraft(draft.id));
+  const [failed, setFailed] = useState("");
+  // Steps 1 to 3 saved, a rate below the sheet approved by the Business Head, an owner named, and a code of its own.
+  const ready = draft.canOpen && !codeTaken;
   // Opened without step 4, the workspace takes the suggested team for the Head Architect to confirm.
   const suggestedTeam = ready && !draft.step4?.head;
   const invited = owners.filter((o) => hasEmail(o.email));
@@ -211,8 +215,8 @@ function OpenWorkspace({ draft, stepsReady }: { draft: DraftView; stepsReady: bo
         ) : (
           <>
             {code && <span className="figure text-15 text-ink">{code}</span>}
-            <StatusChip tone={ready ? "done" : "locked"}>
-              {ready ? "Ready" : stepsReady && noOwner ? "Owner needed" : `${draft.stepsDone} of 4 steps`}
+            <StatusChip tone={ready ? "done" : codeTaken && draft.canOpen ? "late" : "locked"}>
+              {ready ? "Ready" : codeTaken && draft.canOpen ? "Code taken" : stepsReady && noOwner ? "Owner needed" : `${draft.stepsDone} of 4 steps`}
             </StatusChip>
           </>
         )
@@ -235,6 +239,11 @@ function OpenWorkspace({ draft, stepsReady }: { draft: DraftView; stepsReady: bo
       )}
       {!draft.opened && !draft.rateApproval?.blocked && stepsReady && noOwner && (
         <p className="px-1 pb-2 text-15 text-ink-soft">Add the owner&rsquo;s name in step 1 to open the workspace.</p>
+      )}
+      {draft.canOpen && codeTaken && (
+        <p className="px-1 pb-2 text-15 font-semibold text-brick" role="alert">
+          Another house already has the code {code}. Check the layout and plot no. in step 1.
+        </p>
       )}
       {!draft.opened && ready && (
         <div className="grid gap-3 px-1 pb-1">
@@ -266,13 +275,25 @@ function OpenWorkspace({ draft, stepsReady }: { draft: DraftView; stepsReady: bo
                     draft.step2 ? `, ${firm.drawingTemplate(draft.step2.category).items.length} drawing tasks` : ""
                   }${suggestedTeam ? ", suggested team" : ""}`,
                   origin: event.currentTarget,
-                  commit: () => void openWorkspace(draft.id, actor),
+                  commit: () => {
+                    setFailed(openWorkspace(draft.id, actor) ? "" : "It did not open. Check step 1 and try again.");
+                  },
                 });
               }}
             >
               <IconSend /> {invited.length > 0 ? `Open and invite ${firstNames(invited.map((o) => o.name))}` : "Open the workspace"}
             </button>
+            {failed && (
+              <p className="pt-2 text-15 font-semibold text-brick" role="alert">
+                {failed}
+              </p>
+            )}
           </div>
+        </div>
+      )}
+      {!draft.opened && (
+        <div className="grid px-1 pt-2">
+          <DiscardDraft draft={draft} />
         </div>
       )}
     </Panel>
@@ -307,6 +328,9 @@ export function DraftPage({ id }: { id: DraftId }) {
 function DraftSteps({ draft }: { draft: DraftView }) {
   const demo = useDemo();
   const firm = useFirm();
+  // Another executive's draft is read only here: its BD person, the Business Head and the admin change it.
+  const actor = useActor();
+  const readOnly = firm.person(actor)?.role === "bd" && draft.by !== actor && !firm.isBusinessHead(actor);
   const [chosen, setChosen] = useState<StepNo>(() => openingStep(draft));
   // Where an opened step should land: the agreement's spec opens step 2 at the client's sheet.
   const [focus, setFocus] = useState<{ step: StepNo; to: "specs" } | null>(null);
@@ -356,7 +380,7 @@ function DraftSteps({ draft }: { draft: DraftView }) {
           <Form
             key={`${draft.id}-${open}-${lastSave(open)}`}
             draft={draft}
-            locked={draft.opened}
+            locked={draft.opened || readOnly}
             onSaved={onSaved}
             primary={!ready && !draft.canOpen}
             onOpen={onOpen}

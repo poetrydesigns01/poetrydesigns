@@ -34,8 +34,11 @@ export function SessionGate({ area, children }: { area: "client" | "staff"; chil
   const house = useClientHouse();
   const router = useRouter();
   const belongs = session !== null && (area === "client") === (session.role === "client");
-  // A person the admin deactivated: an open session is closed, and the screen never shows.
-  const off = onClient && session !== null && signInSwitchedOff(sessionAccount(session, state)?.person, state);
+  // A person the admin deactivated, or a session that is no account of the role it claims (one
+  // written into the tab's storage by hand): the session is closed, and the screen never shows.
+  const account = session ? sessionAccount(session, state) : undefined;
+  const off =
+    onClient && session !== null && (!account || account.role !== session.role || signInSwitchedOff(account.person, state));
   const open = onClient && belongs && !off;
 
   useEffect(() => {

@@ -13,6 +13,7 @@ import { StatusChip } from "@/components/register/status-chip";
 import { Count, Icon, Panel, ROW_ACTION } from "./glass-kit";
 import { catalogueRowsOf, catalogueWords, cleanValue, UNITS, type CatalogueRow } from "./admin-data";
 import { StruckNote, TwoStepDelete } from "./two-step-delete";
+import { unitWords } from "@/lib/words";
 
 // The material catalogue the project engineers pick from: each material with its unit and
 // sizes. The admin adds and renames through the pause and deletes in two steps with a
@@ -49,7 +50,7 @@ function CatalogueItemRow({ row, names }: { row: CatalogueRow; names: string[] }
       <li className="glass-row grid gap-1 px-3 py-3 opacity-70">
         <p className="flex flex-wrap items-center gap-2 text-15 text-ink-soft">
           <s>
-            {row.name}, in {row.unit}
+            {row.name}, in {unitWords(row.unit)}
           </s>
           <StatusChip tone="locked">Deleted</StatusChip>
         </p>
@@ -62,7 +63,7 @@ function CatalogueItemRow({ row, names }: { row: CatalogueRow; names: string[] }
     <li className="glass-row grid gap-3 px-3 py-3">
       <div className="grid items-center gap-3 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto]">
         <p className="flex flex-wrap items-baseline gap-x-2 text-15 font-semibold">
-          {row.name} <span className="lettering font-normal text-ink-soft">{row.unit}</span>
+          {row.name} <span className="lettering font-normal text-ink-soft">{unitWords(row.unit)}</span>
         </p>
         <div className="flex flex-wrap gap-1.5">
           {live.length === 0 && <span className="text-13 text-ink-soft">No sizes</span>}

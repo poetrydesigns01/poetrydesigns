@@ -36,11 +36,11 @@ import { addDays, datePart, dayCount, daysBetween, formatShortDate, formatTime, 
 import { DUE_SOON_DAYS, RECTIFY_DAYS } from "./drawing-schedule";
 import type { DrawingWaitRow } from "./drawings";
 import { PRICING_HREF } from "./pricing";
-import type { Tone } from "./portal";
+import { designSheetLocks, type Tone } from "./portal";
 import { CLIENT_CHANGES_HREF, PROJECT_HREF, STAGE_SECTION } from "./project-routes";
 import { CLOSE_OUT_TASKS } from "./close-out";
 import { SITE_HREF } from "./site-stages";
-import { instructionAnchor, moneyRowHref, SITE_PLACE_HREF, TODAY_HREF } from "./staff-routes";
+import { ARCHITECT_PLACE_HREF, instructionAnchor, moneyRowHref, SITE_PLACE_HREF, TODAY_HREF } from "./staff-routes";
 import { drawingStageHref } from "./role-screen";
 import {
   currentStageOf,
@@ -51,7 +51,7 @@ import {
   type StageKey,
   type StageRequests,
 } from "./stage-requests";
-import { leadsHeadline, requestStatusWords, stageName } from "./words";
+import { leadsHeadline, requestStatusWords, stageName, daysLateText, daysText, hoursText } from "./words";
 import {
   addMonths,
   deriveProspects,
@@ -81,8 +81,11 @@ export const DESK_HREF = {
   project: (id: ProjectId) => `/staff/projects/${id}`,
   /** A client request inside its stage on the Stages tab (the Requests tab is gone); the stages alone with no request. */
   projectRequests: (id: ProjectId, requestId?: string) => (requestId ? PROJECT_HREF.request(id, requestId) : PROJECT_HREF.stages(id)),
-  projectTeam: (id: ProjectId) => `/staff/projects/${id}`,
+  /** The project's Team tab, where an invited architect joins or declines. */
+  projectTeam: (id: ProjectId) => `/staff/projects/${id}/team`,
   architectDesigns: "/staff/architect/designs",
+  /** One design sheet on the design shelf: its project's tab, the sheet's stage open, the row outlined. */
+  designItem: (projectId: ProjectId, templateId: string) => `/staff/architect/designs?item=${projectId}:${templateId}`,
   financeMoney: "/staff/finance/money",
   /** Where a person's own work tasks are handed in (and set tasks reviewed). Admin, BD and finance answer them on Today. */
   tasks: (role: Person["role"]) =>
@@ -262,10 +265,10 @@ function npsPointWords(milestone: number): string {
 
 // ---- Engagement and appraisals ----
 
-/** A median reply time in words: "12.1 h", or "2 d" from two days; "–" with none. */
+/** A median reply time in words: "12.1 hours", or "2 days" from two days; "–" with none. */
 export function replyWords(hours: number | null): string {
   if (hours === null) return "–";
-  return hours >= 48 ? `${Math.round(hours / 24)} d` : `${Math.round(hours * 10) / 10} h`;
+  return hours >= 48 ? daysText(Math.round(hours / 24)) : hoursText(Math.round(hours * 10) / 10);
 }
 
 type ReplyPair = { projectId: ProjectId; from: string; at: string; repliedBy: PersonId | null; repliedAt: string | null };
@@ -472,7 +475,7 @@ export type DeskApi = {
   /** May `by` log a contact with this lead: its holder or the Business Head, while it is under discussion. */
   canContactLead: (prospectId: string, by: PersonId) => boolean;
   /** Per the duplicate rule: who holds this phone or email, and since when; null when free. */
-  findDuplicate: (phone: string, email: string, at?: string, except?: string) => DuplicateView | null;
+  findDuplicate: (phone: string, email: string, at?: string, except?: string | string[]) => DuplicateView | null;
   nextProspectId: string;
   /** The BD person who holds a client: the enquiry's advisor, and the client's contact (`team.poc`). */
   advisorOf: (projectId: ProjectId) => PersonId;
@@ -572,36 +575,26 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
         since: p.registeredOn,
       }),
     ),
+    // A client holds every owner's phone and email, wherever the house came in from.
     ...core.projects
       .filter((p) => p.phase !== "draft" || core.drafts.some((d) => d.projectId === p.id))
-      .map(
-        (p): ContactHolder => ({
-          kind: "customer",
-          ref: p.id,
-          name: p.clients[0] ?? p.name,
-          phone: seedRecords().projectPhones[p.id] ?? "",
-          email: p.clientEmail,
-          holder: advisorOf(p.id),
-          since: datePart(p.onboardedOn ?? p.signedOn ?? clockToday()),
-        }),
-      ),
-    // An onboarding draft holds its client too, from the day it was started.
+      .flatMap((p): ContactHolder[] => {
+        const base = { kind: "customer" as const, ref: p.id, holder: advisorOf(p.id), since: datePart(p.onboardedOn ?? p.signedOn ?? clockToday()) };
+        const owners = (p.owners ?? []).map((o) => ({ ...base, name: o.name, phone: o.phone, email: o.email }));
+        return [{ ...base, name: p.clients[0] ?? p.name, phone: seedRecords().projectPhones[p.id] ?? "", email: p.clientEmail }, ...owners];
+      }),
+    // An onboarding draft holds its clients too, from the day it was started.
     ...core.drafts
-      .filter((d) => !d.opened && d.step1 && (d.step1.email || d.step1.phone))
-      .map(
-        (d): ContactHolder => ({
-          kind: "customer",
-          ref: `draft:${d.id}`,
-          name: d.step1?.clients[0] ?? "Client",
-          phone: d.step1?.phone ?? "",
-          email: d.step1?.email ?? "",
-          holder: d.by,
-          since: datePart(d.startedAt || clockToday()),
-        }),
-      ),
+      .filter((d) => !d.opened && d.step1 && (d.step1.email || d.step1.phone || d.step1.owners?.length))
+      .flatMap((d): ContactHolder[] => {
+        const base = { kind: "customer" as const, ref: `draft:${d.id}`, holder: d.by, since: datePart(d.startedAt || clockToday()) };
+        const owners = (d.step1?.owners ?? []).map((o) => ({ ...base, name: o.name, phone: o.phone, email: o.email }));
+        return [{ ...base, name: d.step1?.clients[0] ?? "Client", phone: d.step1?.phone ?? "", email: d.step1?.email ?? "" }, ...owners];
+      }),
   ];
-  const findDuplicate = (phone: string, email: string, at: string = clockToday(), except?: string): DuplicateView | null => {
-    const match = findDuplicateIn(holders, phone, email, at, except);
+  const findDuplicate = (phone: string, email: string, at: string = clockToday(), except?: string | string[]): DuplicateView | null => {
+    const skip = new Set([except ?? []].flat());
+    const match = findDuplicateIn(skip.size > 0 ? holders.filter((h) => !skip.has(h.ref)) : holders, phone, email, at);
     return match ? { ...match, holderName: nameOf(match.holder), until: addMonths(match.since, DUPLICATE_MONTHS) } : null;
   };
   const nextProspectId = `pr-${String(
@@ -1057,7 +1050,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
       if (t.kind !== "work") continue;
       const open = t.status === "planned" || t.status === "in-progress" || t.status === "revision";
       if (t.person === person && open && t.dueAt && daysBetween(clockToday(), datePart(t.dueAt)) <= 2)
-        push(item({ id: `task:${t.id}`, kind: "task", what: t.title, detail: t.status === "revision" ? "Sent back" : undefined, projectId: t.projectId, since: t.assignedOn, due: datePart(t.dueAt), href: DESK_HREF.tasks(me.role), action: t.status === "planned" ? "Start" : "Log time", approval: false }));
+        push(item({ id: `task:${t.id}`, kind: "task", what: t.title, detail: t.status === "revision" ? (t.note ? `Sent back: ${t.note}` : "Sent back") : undefined, projectId: t.projectId, since: t.assignedOn, due: datePart(t.dueAt), href: DESK_HREF.tasks(me.role), action: t.status === "planned" ? "Start" : "Hand in", approval: false }));
       if (t.assignedBy === person && t.status === "submitted")
         push(item({ id: `task:${t.id}`, kind: "review", what: `Review ${firstOf(t.person)}'s ${t.short ?? t.title.toLowerCase()}`, projectId: t.projectId, since: t.submittedAt ?? t.assignedOn, href: DESK_HREF.tasks(me.role), action: "Review", approval: true }));
     }
@@ -1086,7 +1079,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
         for (const s of core.designStages(p.id))
           for (const d of s.items)
             if (d.status === "modify" && d.preparedBy === person)
-              push(item({ id: `design:${p.id}:${d.id}`, kind: "design", what: `Revise ${d.title.toLowerCase()}`, detail: d.comment, projectId: p.id, since: d.decidedAt ?? clockToday(), href: DESK_HREF.architectDesigns, action: "Upload", approval: false }));
+              push(item({ id: `design:${p.id}:${d.id}`, kind: "design", what: `Revise ${d.title.toLowerCase()}`, detail: d.comment, projectId: p.id, since: d.decidedAt ?? clockToday(), href: DESK_HREF.designItem(p.id, d.id), action: "Upload", approval: false }));
       }
       // Their drawings (12 Dec): flags the Project Manager sent back to them (to correct, add the
       // detail, upload, or reply), then drawings late or due within a week by their timeline (the
@@ -1115,7 +1108,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
       // A firm with no Project Manager: the house's Project Head accepts its drawings in the app.
       for (const d of core.drawings)
         if (d.state === "uploaded" && core.canReceiveDrawing(d.id, person) && projectOf(d.projectId)?.phase !== "handed-over")
-          push(item({ id: `drawing-receive:${d.id}:${d.rev}`, kind: "drawing", what: `Accept ${d.sheet} rev ${d.rev}`, detail: "No Project Manager", projectId: d.projectId, since: d.uploadedAt ?? clockToday(), href: drawingStageHref(d), action: "Accept", approval: false }));
+          push(item({ id: `drawing-receive:${d.id}:${d.rev}`, kind: "drawing", what: `Accept ${d.sheet} revision ${d.rev}`, detail: "No Project Manager", projectId: d.projectId, since: d.uploadedAt ?? clockToday(), href: drawingStageHref(d), action: "Accept", approval: false }));
       // Client changes on their houses (the Project Head owns them): to review, then the revised drawing.
       for (const c of core.siteChanges()) {
         if (c.owner !== person) continue;
@@ -1143,7 +1136,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
           item({
             id: `drawing-receive:${d.id}:${d.rev}`,
             kind: "drawing",
-            what: replied ? `Check ${firstOf(d.openFlag?.reply?.by ?? d.by)}'s reply on ${d.sheet}` : `Accept ${d.sheet} rev ${d.rev}`,
+            what: replied ? `Check ${firstOf(d.openFlag?.reply?.by ?? d.by)}'s reply on ${d.sheet}` : `Accept ${d.sheet} revision ${d.rev}`,
             detail: replied ? (d.openFlag?.reply?.note ?? d.title) : d.title,
             projectId: d.projectId,
             since: (replied ? d.openFlag?.reply?.at : d.uploadedAt) ?? clockToday(),
@@ -1161,6 +1154,9 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
       for (const x of core.tasksInbox(person).items) {
         if (!x.to.includes(person) || !x.open) continue;
         const href = `${SITE_PLACE_HREF.tasks}#${instructionAnchor(x.id)}`;
+        // A change on a stage still to come holds nothing yet ("Holds stage 5 when it opens"): its
+        // card stays on Tasks as a notice, with no row waiting on the site (F52).
+        if (x.kind === "change" && x.state === "on-hold" && core.stageOf(x.projectId, x.n)?.state !== "open") continue;
         if (x.kind === "change" && x.state === "on-hold")
           push(item({ id: x.id, kind: "instruction", what: `Stage ${x.n} on hold: client change`, detail: x.text, projectId: x.projectId, since: x.at, href, action: "Open", approval: false }));
         else if (x.kind === "change" && x.state === "new")
@@ -1194,7 +1190,12 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
           push(item({ id: `stage-open:${p.id}:${open.n}`, kind: "site", what: `Stage ${open.n} open`, detail: tag(open.work), projectId: p.id, since: open.startedOn, href, action: "Open", approval: false }));
         if (open?.late && open.dueOn)
           push(item({ id: `stage-late:${p.id}:${open.n}`, kind: "site", what: `Stage ${open.n}, ${open.clockWords}`, detail: tag(`${open.work} · due ${formatShortDate(open.dueOn)}`), projectId: p.id, since: open.dueOn, due: open.dueOn, href, action: "Open", approval: false, overdue: true }));
-        if (open && open.percent >= 100)
+        // Only a stage the person can complete from its screen, as the store checks it
+        // (role-screen completeStageProblem): not one on hold or paused, nor one whose work waits
+        // on drawings. Posting its photos or a note is theirs to do there, so those still count.
+        const siteTasks = open ? core.siteStage(p.id) : null;
+        const waitsOnDrawings = !!open && siteTasks?.n === open.n && siteTasks.tasks.some((t) => t.track !== "design" && t.gated);
+        if (open && open.percent >= 100 && !open.onHold && !open.paused && !waitsOnDrawings)
           push(item({ id: `stage:${p.id}:${open.n}`, kind: "site", what: `Mark stage ${open.n} complete`, detail: tag(open.work), projectId: p.id, since: open.dueOn && open.dueOn < clockToday() ? open.dueOn : clockToday(), href, action: "Complete", approval: false }));
         const weekly = core.weeklyProgress(p.id);
         if ((weekly.state === "due" || weekly.state === "late") && weekly.dueOn)
@@ -1208,6 +1209,13 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
     // same two rows are hers.
     if (me.role === "admin")
       for (const p of core.projects) if (p.phase === "building" && core.closeOut(p.id)?.manager === null) closeOutRows(p);
+    // A house being built with nobody who may act on its site (no Project Manager in the post and
+    // no active project engineer on it): no photos, no stage closed, so the admin is asked to fill
+    // the post (audit F66).
+    if (me.role === "admin")
+      for (const p of core.projects)
+        if (p.phase === "building" && core.projectManagerOf(p.id) === null && !p.team.engineers.some((id) => personOf(id)?.active))
+          push(item({ id: `site-empty:${p.id}`, kind: "site", what: `Nobody on site at ${p.name}`, detail: "No Project Manager and no project engineer", projectId: p.id, since: clockToday(), href: `${PROJECT_HREF.project(p.id)}/team`, action: "Assign", approval: false }));
 
     // The answer to a question they asked on a drawing: the asker is told until they open the
     // drawing (drawing.seen) or write on it again. Both ways: the site's question answered by
@@ -1219,6 +1227,33 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
         push(item({ id: `drawing-answer:${a.id}`, kind: "drawing", what: `${a.first} answered on ${d.sheet}`, detail: a.text, projectId: d.projectId, since: a.at, href: drawingStageHref(d), action: "Open", approval: false }));
       }
 
+    // The instruction exchange, both ways. A recipient paused it with a reason (often a question,
+    // "which sheet?"): its sender answers (audit F40), and the answer then waits on whoever
+    // paused it, beside Resume. The site's question to the architect (F41): the architect
+    // answers on the stage; the asker reads the answer there and closes it.
+    if (me.role === "architect" || me.role === "site" || me.role === "admin")
+      for (const x of core.instructions()) {
+        if (!x.open && !(x.kind === "question" && x.state === "done")) continue;
+        if (projectOf(x.projectId)?.phase === "handed-over") continue;
+        const onStage = PROJECT_HREF.stage(x.projectId, x.n, instructionAnchor(x.id));
+        if (x.kind === "question") {
+          if (x.state === "new" && core.canAnswerInstruction(x.id, person) && x.to.includes(person))
+            push(item({ id: `question:${x.id}`, kind: "instruction", what: `Answer ${x.fromFirst}'s question on stage ${x.n}`, detail: x.text, projectId: x.projectId, since: x.at, href: onStage, action: "Answer", approval: false }));
+          else if (x.state === "done" && x.answer && x.from === person)
+            push(item({ id: `question:${x.id}`, kind: "instruction", what: `${x.answer.byFirst} answered your question on stage ${x.n}`, detail: x.answer.note, projectId: x.projectId, since: x.answer.at, href: onStage, action: "Open", approval: false }));
+          continue;
+        }
+        // Its sender answers, or, once the sender is off the house, its Project Head or Project Manager.
+        if (x.awaitsAnswer && x.answerBy.includes(person)) {
+          const own = x.from === person;
+          const href = own && me.role === "architect" ? `${ARCHITECT_PLACE_HREF.tasks}#${instructionAnchor(x.id)}` : own && me.role === "site" ? `${SITE_PLACE_HREF.tasks}#${instructionAnchor(x.id)}` : onStage;
+          const by = x.history.at(-1)?.byName.split(" ")[0] ?? "The site";
+          const whose = own ? "your" : `${x.fromFirst}'s`;
+          push(item({ id: `instruction-paused:${x.id}`, kind: "instruction", what: `${by} paused ${whose} instruction at stage ${x.n}`, detail: x.note ?? x.text, projectId: x.projectId, since: x.since, href, action: "Answer", approval: false }));
+        } else if (x.state === "paused" && x.answer && x.to.includes(person) && x.history.at(-1)?.by === person)
+          push(item({ id: `instruction:${x.id}`, kind: "instruction", what: `${x.answer.byFirst} answered at stage ${x.n}`, detail: x.answer.note, projectId: x.projectId, since: x.answer.at, href: `${SITE_PLACE_HREF.tasks}#${instructionAnchor(x.id)}`, action: "Resume", approval: false }));
+      }
+
     if (me.role === "architect" || me.role === "site") {
       for (const t of core.planTasksFor(person)) {
         if (!t.late || t.state === "done" || t.state === "locked" || t.track === "payment") continue;
@@ -1227,7 +1262,16 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
         if (CLOSE_OUT_TEMPLATES.includes(t.templateId)) continue;
         // On site a construction stage has its own clock and one row (above), not one a task.
         if (me.role === "site" && t.milestone !== null) continue;
-        push(item({ id: `plan:${t.id}`, kind: "site", what: t.name, detail: `${t.daysLate} d late`, projectId: t.projectId, since: t.plannedStart, due: t.plannedEnd, href: DESK_HREF.project(t.projectId), approval: false }));
+        // An architect's task the client approves is its design sheet: while the sheet waits on
+        // the client it is not his to do (nor late against him), a sheet sent back for changes
+        // is his "Revise" row above, and otherwise the row opens the sheet on the design shelf.
+        const stages = me.role === "architect" && t.clientApproves ? core.designStages(t.projectId) : [];
+        const sheet = stages.flatMap((s) => s.items).find((x) => x.id === t.templateId);
+        if (sheet?.status === "waiting" || (sheet?.status === "modify" && sheet.preparedBy === person)) continue;
+        // A sheet the shelf keeps locked (its stage, or the draft or option before it not yet
+        // approved) cannot be uploaded: no "Upload" row for it, so nothing counts a dead row (F22).
+        if (sheet && designSheetLocks(stages).get(sheet.id)) continue;
+        push(item({ id: `plan:${t.id}`, kind: "site", what: t.name, detail: daysLateText(t.daysLate), projectId: t.projectId, since: t.plannedStart, due: t.plannedEnd, href: sheet ? DESK_HREF.designItem(t.projectId, t.templateId) : DESK_HREF.project(t.projectId), action: sheet ? "Upload" : undefined, approval: false }));
       }
     }
 
@@ -1287,7 +1331,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
         if (p.advisor !== person || p.status !== "active") continue;
         // The same two kinds the lead strip lists (leadInbox): a follow-up due, or a new lead nobody has called.
         if (p.followUpDue)
-          push(item({ id: `prospect:${p.id}`, kind: "prospect", what: `Follow up ${p.owner}`, detail: `${p.levelLabel}, ${p.quietDays} d quiet`, since: p.followUpOn, href: DESK_HREF.prospect(p.id), action: "Call", approval: false }));
+          push(item({ id: `prospect:${p.id}`, kind: "prospect", what: `Follow up ${p.owner}`, detail: `${p.levelLabel}, ${daysText(p.quietDays)} quiet`, since: p.followUpOn, href: DESK_HREF.prospect(p.id), action: "Call", approval: false }));
         else if (toCall(p))
           push(item({ id: `prospect:${p.id}`, kind: "prospect", what: `Call ${p.owner}`, detail: `New lead · ${p.sourceWords}`, since: p.registeredAt, href: DESK_HREF.prospect(p.id), action: "Call", approval: false }));
       }

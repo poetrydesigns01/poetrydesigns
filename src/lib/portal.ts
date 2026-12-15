@@ -4,7 +4,7 @@
 import type { ProjectView, RequestView } from "./firm";
 import type { CatalogueItem, FirmEvent, Person, PersonId, Post, ProjectId, Receipt } from "./firm-data";
 import { addDays, datePart, daysBetween, formatShortDate } from "./format";
-import { receivedLeftWords, requestStatusWords, stageName } from "./words";
+import { receivedLeftWords, requestStatusWords, stageName, unitWords } from "./words";
 import {
   changeStartsAt,
   DESIGN_STAGES,
@@ -20,6 +20,7 @@ import {
 } from "./portal-data";
 import type { DrawingGate, DrawingsApi, DrawingView } from "./drawings";
 import type { ProjectedChange } from "./projection";
+import { orderKey, recordOrder } from "./record-order";
 import {
   constructionWeekOf,
   mondayOf,
@@ -118,6 +119,11 @@ export type PaymentStageView = {
   milestoneName: string;
   /** The construction milestone that cannot start until it is received; null for the sign-up. */
   unlocks: number | null;
+  /**
+   * The stage it opens is already under way or done (a house brought in while being built, with
+   * an earlier instalment still owed): paying it opens nothing, so no "Opens stage N" is said.
+   */
+  unlocksBegun: boolean;
   /** Letter date plus PAYMENT_DAYS; null until a letter is raised. */
   dueDate: string | null;
   /** Days past dueDate while the client has not paid. */
@@ -336,6 +342,25 @@ export type DesignStageView = {
   locked: boolean;
 };
 
+/**
+ * Whether each design sheet is locked on the design shelf (by its id): its stage is locked, or,
+ * in the floor plan and the elevation, where drafts and options go in order, an earlier one is
+ * not approved yet and this one is not uploaded. The shelf offers no Upload on a locked sheet,
+ * and the architect's rows ask for none (audit F22): one rule for both.
+ */
+export function designSheetLocks(stages: DesignStageView[]): Map<string, boolean> {
+  const map = new Map<string, boolean>();
+  for (const s of stages) {
+    const ordered = s.stage === "floor-plan" || s.stage === "elevation";
+    let waiting = false;
+    for (const item of s.items) {
+      map.set(item.id, s.locked || (ordered && waiting && item.status === "not-uploaded"));
+      if (item.status !== "approved") waiting = true;
+    }
+  }
+  return map;
+}
+
 // ---- Chat ----
 
 type Tick = "sent" | "delivered" | "read";
@@ -430,7 +455,7 @@ export type SiteTaskView = {
   locked: boolean;
   /** Why, in words, when locked: "Instalment 5 not in", "Opens when stage 4 is complete". Money: never on a site screen. */
   lockWords: string | null;
-  /** The same for the site, never naming a payment: "Waiting to open", "Opens when stage 4 is complete", "Opens after stage 4". */
+  /** The same for the site, never naming a payment: "Waiting on the office", "Opens when stage 4 is complete", "Opens after stage 4". */
   siteLockWords: string | null;
   /** Past its planned end and not finished. */
   late: boolean;
@@ -466,7 +491,7 @@ export type SiteMilestoneView = {
   waitsOn: number | null;
   /** Why, in words, when locked: "Instalment 5 not in", "Opens when stage 4 is complete", "Opens after stage 4 and instalment 5". Money: never on a site screen. */
   lockWords: string | null;
-  /** The same for the site, never naming a payment: "Waiting to open", "Opens when stage 4 is complete", "Opens after stage 4". */
+  /** The same for the site, never naming a payment: "Waiting on the office", "Opens when stage 4 is complete", "Opens after stage 4". */
   siteLockWords: string | null;
   /** The site's own figure from its newest weekly upload for the milestone, when there is one (`reported`); else the average of the tasks' progress. */
   percent: number;
@@ -785,9 +810,21 @@ export function derivePortal(input: PortalInput): Portal {
         m.state === "done" || raised || paid ? "done" : m.state === "under-way" ? "in-progress" : "not-started";
       const locked = !raised && !paid && m.n > 0 && !!previous && previous.state !== "paid";
 
+      // Her "Payment made" is answered once finance records a receipt after it: when that receipt
+      // is only part, the rest is due again and she says "Payment made" for the balance.
+      const claim = paidEvent ?? approvedEvent;
+      // A claim the record holds (the seed's "approved" or "part-paid" row, no event): answered by
+      // any receipt for it whose time, recorded here or its day in the seed, is after the claim.
+      const recordClaim = !claim && clientPaidAt ? clientPaidAt : null;
+      const receiptAt = (r: (typeof mine)[number]) =>
+        of("receipt.recorded").find((e) => e.receipt.id === r.id)?.at ?? r.on;
+      const answered = claim
+        ? events.some((e, i) => e.kind === "receipt.recorded" && e.receipt.projectId === p.id && e.receipt.n === m.n && i > events.indexOf(claim))
+        : !!recordClaim && mine.some((r) => !!receiptAt(r) && receiptAt(r) > recordClaim);
+
       let state: PaymentState;
       if (paid) state = "paid";
-      else if (raised) state = clientPaidAt ? "client-paid" : "due";
+      else if (raised) state = clientPaidAt && !answered ? "client-paid" : "due";
       else if (locked) state = "locked";
       else if (work === "done") state = "work-done";
       else if (work === "in-progress") state = "in-progress";
@@ -817,9 +854,8 @@ export function derivePortal(input: PortalInput): Portal {
                   : "Due now"
                 : state === "in-progress"
                   ? "Coming up"
-                  : state === "locked"
-                    ? "Locked"
-                    : "Not due yet";
+                  : // A later instalment is simply not due yet: "Locked" beside "due the week of 21 Dec, not reached yet" read as two answers (F68).
+                    "Not due yet";
       const tone: Tone =
         state === "paid"
           ? "done"
@@ -840,6 +876,8 @@ export function derivePortal(input: PortalInput): Portal {
       const plannedDueDate = plan && inst ? weekStart(plan, inst.clock, inst.week) : (p.signedOn ?? today());
       const expectedDueDate = addDays(plannedDueDate, extra ? extra(fallsIn || null) : 0);
       const unlocks = inst?.unlocks ?? null;
+      const opens = unlocks !== null ? plan?.stages.find((x) => x.milestone === unlocks) : undefined;
+      const unlocksBegun = !!opens && (opens.state === "done" || opens.state === "current" || !!opens.openedBefore);
       list.push({
         projectId: p.id,
         n: m.n,
@@ -872,6 +910,7 @@ export function derivePortal(input: PortalInput): Portal {
         milestone: fallsIn,
         milestoneName: fallsIn > 0 ? stageName(fallsIn) : inst ? workflowStage(inst.fallsIn).name : "Sign-up",
         unlocks,
+        unlocksBegun,
         dueDate,
         overdueDays,
         letterNo: m.letterNo,
@@ -1008,20 +1047,24 @@ export function derivePortal(input: PortalInput): Portal {
 
   // ---- Chat ----
   const chats = new Map<ProjectId, ChatPost[]>();
+  // Stamps are to the minute: every comparison below uses the order things were recorded in, so a
+  // reply or a read in the same minute as a post still counts as after it (recordOrder).
+  const order = recordOrder(events);
   const reads = [
-    ...seedRecords().threadReads,
-    ...of("thread.read").map((e) => ({ projectId: e.projectId, by: e.by, at: e.at })),
+    ...seedRecords().threadReads.map((r) => ({ projectId: r.projectId, by: r.by, at: orderKey(r.at, 0) })),
+    ...of("thread.read").map((e) => ({ projectId: e.projectId, by: e.by, at: order(`p-${e.id}`, e.at) })),
   ];
   const sideOf = (id: PersonId): "client" | "team" => (personOf(id)?.role === "client" ? "client" : "team");
   const byProject = new Map<ProjectId, Post[]>();
   for (const post of input.posts) byProject.set(post.projectId, [...(byProject.get(post.projectId) ?? []), post]);
   for (const [projectId, list] of byProject) {
-    const oldestFirst = [...list].sort((a, b) => a.at.localeCompare(b.at));
+    const keyOf = (post: Post) => order(post.id, post.at);
+    const oldestFirst = [...list].sort((a, b) => keyOf(a).localeCompare(keyOf(b)));
     const readsHere = reads.filter((r) => r.projectId === projectId);
     // Any act by the other side after a post means it reached them.
     const activity = (side: "client" | "team") => [
       ...readsHere.filter((r) => sideOf(r.by) === side).map((r) => r.at),
-      ...events.filter((e) => sideOf(e.by) === side).map((e) => e.at),
+      ...events.flatMap((e, i) => (sideOf(e.by) === side ? [orderKey(e.at, i + 1)] : [])),
     ];
     const clientActs = activity("client");
     const teamActs = activity("team");
@@ -1036,9 +1079,10 @@ export function derivePortal(input: PortalInput): Portal {
         if (side !== "system") {
           const otherReads = side === "client" ? teamReads : clientReads;
           const otherActs = side === "client" ? teamActs : clientActs;
-          ticks = otherReads.some((at) => at >= post.at)
+          const key = keyOf(post);
+          ticks = otherReads.some((at) => at >= key)
             ? "read"
-            : otherActs.some((at) => at > post.at) || datePart(post.at) < today()
+            : otherActs.some((at) => at > key) || datePart(post.at) < today()
               ? "delivered"
               : "sent";
         }
@@ -1115,7 +1159,7 @@ export function derivePortal(input: PortalInput): Portal {
       const lead = checkLeadTime(r.neededBy, r.at);
       return {
         key: `${r.no}:${line.id}`,
-        label: `${catalogueName(line.material)}, ${line.sub}, ${line.qty.toLocaleString("en-IN")} ${line.unit}`,
+        label: `${catalogueName(line.material)}, ${line.sub}, ${line.qty.toLocaleString("en-IN")} ${unitWords(line.unit)}`,
         material: line.material,
         sub: line.sub,
         qty: line.qty,
@@ -1157,7 +1201,7 @@ export function derivePortal(input: PortalInput): Portal {
         const lead = checkLeadTime(m.neededBy);
         return {
           key: `${task.id}:${m.material}:${m.sub}`,
-          label: `${catalogueName(m.material)}, ${m.sub}, ${m.qty.toLocaleString("en-IN")} ${m.unit}`,
+          label: `${catalogueName(m.material)}, ${m.sub}, ${m.qty.toLocaleString("en-IN")} ${unitWords(m.unit)}`,
           material: m.material,
           sub: m.sub,
           qty: m.qty,
@@ -1192,7 +1236,7 @@ export function derivePortal(input: PortalInput): Portal {
         label: `${m.sheet} ${m.why === "not-uploaded" ? "not uploaded" : m.why === "not-received" ? "not received" : "being corrected"}`,
         days: m.daysLate,
       })),
-      ...gate.toReceive.map((d) => ({ kind: "drawing" as const, label: `${d.sheet} rev ${d.rev} to receive`, days: 0 })),
+      ...gate.toReceive.map((d) => ({ kind: "drawing" as const, label: `${d.sheet} revision ${d.rev} to receive`, days: 0 })),
       ...materials
         .filter((m) =>
           m.status === "to-request" ? m.daysToRequest < 0 : m.status !== "delivered" && daysBetween(m.neededBy, today()) > 0,
@@ -1222,7 +1266,7 @@ export function derivePortal(input: PortalInput): Portal {
       state: task.state === "done" ? "done" : percent > 0 || task.state === "in-progress" ? "in-progress" : "not-started",
       locked: task.state === "locked",
       lockWords: task.state === "locked" && task.milestone !== null ? `Instalment ${task.milestone} not in` : null,
-      siteLockWords: task.state === "locked" ? "Waiting to open" : null,
+      siteLockWords: task.state === "locked" ? "Waiting on the office" : null,
       late: task.late,
       waitingForClient,
       materials,
@@ -1252,15 +1296,16 @@ export function derivePortal(input: PortalInput): Portal {
           : stage.locked
             ? `Instalment ${n} not in`
             : null;
-      // The site's words: the stage before, or only "Waiting to open"; never the instalment.
+      // The site's words: the stage before, or only "Waiting on the office"; never the instalment.
       const siteLockWords =
-        waitsOn !== null ? (stage.locked ? `Opens after stage ${waitsOn}` : `Opens when stage ${waitsOn} is complete`) : stage.locked ? "Waiting to open" : null;
+        waitsOn !== null ? (stage.locked ? `Opens after stage ${waitsOn}` : `Opens when stage ${waitsOn} is complete`) : stage.locked ? "Waiting on the office" : null;
       const tasks = stage.tasks
         .filter((t) => t.track === "engineering" || t.track === "design")
         .map((t) => siteTaskOf(p, t, items.find((i) => i.id === t.templateId)))
         .map((t) => (waitsOn !== null && t.track === "engineering" ? { ...t, locked: true, lockWords, siteLockWords } : t));
       const stageInfo = milestoneStage(n);
       const site = tasks.filter((t) => t.track === "engineering");
+      const averageOf = (list: SiteTaskView[]) => (list.length > 0 ? Math.round(sum(list.map((t) => t.percent)) / list.length) : 0);
       const begun = site.some((t) => t.state !== "not-started");
       const firstGate = site[0]?.gate ?? null;
       return {
@@ -1275,7 +1320,9 @@ export function derivePortal(input: PortalInput): Portal {
         waitsOn,
         lockWords,
         siteLockWords,
-        percent: stage.reported ? stage.percent : tasks.length > 0 ? Math.round(sum(tasks.map((t) => t.percent)) / tasks.length) : 0,
+        // With no upload newer than the work, the stage's figure is its site tasks' (one figure per
+        // stage, audit F11); a stage with no site task, its tasks' all told.
+        percent: stage.reported ? stage.percent : averageOf(site.length > 0 ? site : tasks),
         reported: stage.reported,
         tasks,
         gated: !begun && !!firstGate?.gated,

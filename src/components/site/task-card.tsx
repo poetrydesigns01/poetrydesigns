@@ -28,6 +28,7 @@ import {
 } from "./site-kit";
 import { DrawingRow, GateBlock } from "./drawings";
 import { today } from "@/lib/clock";
+import { daysLateText, daysText } from "@/lib/words";
 
 // One site task as a card. Closed, it is the title, the progress bar and three status
 // chips (material, crew, drawing). Open, it lists those resources with one action each and
@@ -157,12 +158,12 @@ function MaterialRow({ task, m }: { task: SiteTaskView; m: TaskMaterialView }) {
         <span>Need {formatShortDate(m.neededBy)}</span>
         {toRequest ? (
           late ? (
-            <span className="late-text">Request {-m.daysToRequest} d late</span>
+            <span className="late-text">Request {daysLateText(-m.daysToRequest)}</span>
           ) : (
             <span>Request by {formatShortDate(m.requestBy)}</span>
           )
         ) : (
-          m.requestNo && <span className="underline underline-offset-2">{m.requestNo.replace(/^MR-\d{4}-/, "MR ")}</span>
+          m.requestNo && <span className="underline underline-offset-2">{m.requestNo.replace(/^MR-\d{4}-/, "Request ")}</span>
         )}
         {m.poNos.length > 0 && <span>{m.poNos.map((no) => no.replace(/^PO-\d{4}-/, "PO ")).join(", ")}</span>}
       </span>
@@ -357,7 +358,7 @@ export function TaskDetail({
                 <div className="grid min-w-0 flex-1 basis-44 gap-0.5">
                   <p className="text-15 text-ink">{w.trade}</p>
                   <p className="text-13 text-ink-soft">
-                    {[w.crew, `${w.days} d from ${formatShortDate(w.startOn)}`, w.id.replace(/^WO-\d{4}-/, "WO ")]
+                    {[w.crew, `${daysText(w.days)} from ${formatShortDate(w.startOn)}`, w.id.replace(/^WO-\d{4}-/, "Work order ")]
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
@@ -450,11 +451,12 @@ export function TaskCard({
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <span className="inline-flex items-center gap-1.5 text-13 text-ink-soft">
             <Icon name="calendar" className="size-4.5" />
-            {dateSpan(task.plannedStart, task.plannedEnd)}
+            {/* Labelled: the stage's own clock (with any hold) is in its head; these are the plan's (audit F11). */}
+            Planned {dateSpan(task.plannedStart, task.plannedEnd)}
           </span>
           <TaskFlags task={task} />
           {task.state === "not-started" && !task.locked && !task.late && startsIn > 0 && startsIn <= 7 && (
-            <StatusChip tone="waiting">Starts in {startsIn} d</StatusChip>
+            <StatusChip tone="waiting">Starts in {daysText(startsIn)}</StatusChip>
           )}
         </span>
       </button>

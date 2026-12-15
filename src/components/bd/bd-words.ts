@@ -3,6 +3,7 @@
  */
 import type { DraftView, ProjectView } from "@/lib/firm";
 import { formatDate } from "@/lib/format";
+import { daysText } from "@/lib/words";
 
 // Small sayings shared by the business development screens. Pure, so pages and drafts
 // say the same thing the same way.
@@ -36,14 +37,15 @@ export function signInWords(p: ProjectView): string {
 
 /**
  * The name a draft goes by: what step 1 calls it, or Kulkarni Eco Home for the seeded one. A
- * converted lead's draft reads its owner from the enquiry until step 1 is saved ("Nair home").
+ * converted lead's draft reads its owner from the enquiry until step 1 is saved ("Nair Residence").
  */
 export function draftName(d: Pick<DraftView, "id" | "step1"> & Partial<Pick<DraftView, "prefill">>): string {
   const s1 = d.step1 ?? d.prefill?.step1;
   if (s1?.name) return s1.name;
   if (d.id === "kulkarni") return "Kulkarni Eco Home";
   const surname = s1?.clients[0]?.split(" ").slice(-1)[0];
-  return surname ? `${surname} home` : "New project";
+  // The name the house opens with ("Nair Residence"), so the client keeps one name throughout.
+  return surname ? `${surname} Residence` : "New project";
 }
 
 /** What a draft is called once it is opened: its project's name ("Nair Residence"), else draftName. */
@@ -70,7 +72,7 @@ function trimZero(n: number): string {
   return (Math.round(n * 100) / 100).toString();
 }
 
-/** "12 d" at a level, "Today" when it moved today. */
+/** "12 days" at a level, "Today" when it moved today. */
 export function idleWords(days: number): string {
-  return days <= 0 ? "Today" : `${days} d`;
+  return days <= 0 ? "Today" : daysText(days);
 }

@@ -110,7 +110,7 @@ function Capped({ rows, limit = COLUMN_ROWS }: { rows: ReactNode[]; limit?: numb
 }
 
 /** The three sections' names, the same on the Head Architect's columns and every architect's Today. */
-export const SECTION_TITLES = { client: "Client requests", engineer: "Engineer and PM requests", team: "Team tasks" } as const;
+export const SECTION_TITLES = { client: "Client requests", engineer: "Requests from site", team: "Team tasks" } as const;
 
 /** A column's chip: how many rows it lists, and how many of them are urgent. `id` lets a summary link to it. */
 export function Column({ id, title, rows, urgent, action }: { id?: string; title: string; rows: AttentionItem[]; urgent: number; action?: AttentionAction }) {
@@ -181,7 +181,7 @@ export function DrawingsByProject({ scope = "all", only }: { scope?: ProjectId |
                     {s.gatedTasks > 0 && <StatusChip tone="waiting">{`${s.gatedTasks} on hold`}</StatusChip>}
                     {s.dueSoon.length > 0 && <StatusChip tone="waiting">{`${s.dueSoon.length} due this week`}</StatusChip>}
                     {s.toReceive.length > 0 && (
-                      <StatusChip tone="progress">{`${s.toReceive.length} with the PM`}</StatusChip>
+                      <StatusChip tone="progress">{`${s.toReceive.length} with the Project Manager`}</StatusChip>
                     )}
                     {s.missing.length > 0 && <span className="glass-chip">{`${s.missing.length} to upload`}</span>}
                   </span>

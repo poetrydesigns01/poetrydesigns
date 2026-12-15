@@ -30,7 +30,10 @@ export function LogRows({
   return (
     <ol className="grid gap-1">
       {entries.map((entry) => {
-        const who = firm.person(entry.by)?.name ?? entry.by;
+        const doer = firm.person(entry.by);
+        // The admin's press from someone's screen is hers: "Shalini Murthy, on Prakash's screen" (F53).
+        const via = entry.via && entry.via !== entry.by ? firm.person(entry.via) : undefined;
+        const who = via ? `${via.name}, on ${doer?.first ?? entry.by}'s screen` : (doer?.name ?? entry.by);
         const project = entry.projectId ? firm.project(entry.projectId) : undefined;
         const time = formatTime(entry.at);
         const deleted = entry.kind === "deleted";

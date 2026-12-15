@@ -47,7 +47,7 @@ export const GUIDES: Record<GuideRole, Guide> = {
     steps: [
       {
         text: "Your home shows what is waiting for you.",
-        how: "The brass peg on the house marks the next thing. After each stage, it asks you to rate us 0 to 10.",
+        how: "The top card names the next thing to do. After each stage, it asks you to rate us 0 to 10.",
         href: CLIENT_HOME,
       },
       {
@@ -56,13 +56,13 @@ export const GUIDES: Record<GuideRole, Guide> = {
         href: CLIENT_HOME,
       },
       {
-        text: "Hold to approve, or tap for two steps.",
+        text: "Tap Approve, then confirm.",
         how: "Every approval waits five seconds before it is recorded, so you can still cancel it.",
         href: "/client/designs",
       },
       {
-        text: "Payments write a letter for your bank.",
-        how: "Approve the instalment for a finished stage and the demand letter, with the stage proof, is ready to download.",
+        text: "Pay each instalment before its stage starts.",
+        how: "Poetry sends a demand letter for your bank. Pay it, then tap I have paid. The stage starts once the money is in.",
         href: "/client/payments",
       },
       {
@@ -105,13 +105,13 @@ export const GUIDES: Record<GuideRole, Guide> = {
       },
       {
         text: "Enter the estimate in front of the client and download it.",
-        how: "Area and rate give Part A; Part B items work out their own formulas. It prints alone.",
-        href: "/staff/bd/estimate/kulkarni",
+        how: "Open the client's draft in Onboarding. Step 2's area and rate give Part A; Part B works itself out. Estimate sheet prints it alone.",
+        href: "/staff/bd/onboard",
       },
       {
         text: "Upload the signed agreement, set the team, then open the workspace.",
-        how: "Pick the point of contact, the Project Head and the hours; the client is invited when it opens.",
-        href: "/staff/bd/onboard/kulkarni",
+        how: "Steps 3 and 4 of the draft in Onboarding. Pick the point of contact, the Project Head and the hours; the client is invited when it opens.",
+        href: "/staff/bd/onboard",
       },
       {
         text: "Settle what a Project Head escalates to you.",
@@ -190,8 +190,8 @@ export const GUIDES: Record<GuideRole, Guide> = {
         href: HOME_HREF.site,
       },
       {
-        text: "Order material and post photos inside the open stage.",
-        how: "Pick the material from the list, enter the quantity and the date. Every Saturday add the photos, any video and the % done.",
+        text: "Request materials and post photos inside the open stage.",
+        how: "Pick the material from the list, enter the quantity and the date, then Send request. Every Saturday add the photos, any video and the % done.",
         href: HOME_HREF.site,
       },
       {

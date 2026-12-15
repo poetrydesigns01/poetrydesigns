@@ -62,9 +62,10 @@ export function PaySummary({
   const made = stages.find((s) => s.state === "client-paid");
   const upcoming = stages.find((s) => s.state !== "paid");
   const change = changes.find((c) => c.state === "to-pay") ?? changes.find((c) => c.state === "to-confirm");
-  // With nothing paid in full, the count would only repeat the part received that the line above
-  // it already says ("₹2,50,000 received, ₹1,48,840 left"): the percent stands alone then.
-  const countWords = count.part && count.words === count.part && !!(due ?? made)?.partWords ? "" : count.words;
+  // While an instalment is in part, the paid figure includes that part and the line above already
+  // says it ("₹5,00,000 received, ₹5,27,780 left"): the count of instalments paid in full beside it
+  // would read as a second paid total, so the percent stands alone then. The fold below says the count.
+  const countWords = (due ?? made)?.partWords ? "" : count.words;
 
   return (
     <section id="due" aria-label="Summary" className="glass-dark grid scroll-mt-24 gap-5 p-5 sm:p-6 lg:gap-6">
@@ -85,7 +86,7 @@ export function PaySummary({
               </span>
               {due.overdueDays > 0 && <StatusChip tone="late">{due.status}</StatusChip>}
             </p>
-            {due.unlocks && <Unlocks n={due.unlocks} name={due.name} />}
+            {due.unlocks && !due.unlocksBegun && <Unlocks n={due.unlocks} name={due.name} />}
           </>
         ) : made ? (
           <>
@@ -98,7 +99,7 @@ export function PaySummary({
               <span>{made.instalmentLabel}</span>
               <StatusChip tone="waiting">Payment made</StatusChip>
             </p>
-            {made.unlocks && <Unlocks n={made.unlocks} name={made.name} />}
+            {made.unlocks && !made.unlocksBegun && <Unlocks n={made.unlocks} name={made.name} />}
           </>
         ) : change ? (
           <>

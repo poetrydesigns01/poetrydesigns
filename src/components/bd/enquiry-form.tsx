@@ -36,13 +36,14 @@ const CAPTURE_FOR: Partial<Record<LeadSource, EnquiryCapture>> = {
   phone: "phone",
 };
 
-type Req = "phone" | "owner" | "locality" | "source";
+type Req = "phone" | "owner" | "locality" | "source" | "email";
 
 const REQUIRED_WORDS: Record<Req, string> = {
   phone: "Add a 10-digit phone",
   owner: "Add the name",
   locality: "Add the locality",
   source: "Choose where the lead came from",
+  email: "Write the email as name@example.com, or leave it empty",
 };
 
 /** Digits only, for the number fields kept as text so they can be empty. */
@@ -121,7 +122,9 @@ export function EnquiryForm() {
   const waiting = pause.pending !== null;
 
   const missing: Req[] = [];
-  if (!phoneKey(phone)) missing.push("phone");
+  // Ten digits that are a number someone has: not one digit repeated ("0000000000").
+  if (!phoneKey(phone) || /^(\d)\1{9}$/.test(phoneKey(phone))) missing.push("phone");
+  if (email.trim() && !/^\S+@\S+\.\S+$/.test(email.trim())) missing.push("email");
   if (!owner.trim()) missing.push("owner");
   if (!locality.trim()) missing.push("locality");
   if (!source) missing.push("source");
@@ -246,7 +249,7 @@ export function EnquiryForm() {
             </summary>
             <div className="grid min-w-0 gap-6 px-4 pb-4 sm:px-6 sm:pb-6">
               <Section title="Owner">
-                <Field label="Email" error={duplicate?.on === "email" ? heldWords : undefined}>
+                <Field label="Email" error={duplicate?.on === "email" ? heldWords : errorOf("email")}>
                   <input
                     className={`${field} ${duplicate?.on === "email" ? "ring-2 ring-brick/60" : ""}`}
                     type="email"

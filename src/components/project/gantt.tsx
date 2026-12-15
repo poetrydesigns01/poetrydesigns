@@ -7,7 +7,7 @@ import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { formatDate, formatShortDate } from "@/lib/format";
 import type { TimelineView, Tone } from "@/lib/portal";
 import { WORKFLOW_TEMPLATE, WORKFLOW_TRACKS, type WorkflowClock, type WorkflowStage } from "@/lib/workflow-template";
-import { dateRangeWords, instalmentName, stageName, weeksSpanWords } from "@/lib/words";
+import { dateRangeWords, instalmentName, stageName, weeksSpanWords, daysText } from "@/lib/words";
 
 // A week-by-week chart: a label column, then one column per week (the design weeks, then the
 // building weeks). A project's columns are headed by their dates ("16 Nov"), never by week
@@ -259,7 +259,7 @@ export function projectGantt(t: TimelineView): { cols: GanttColumn[]; rows: Gant
       planned: { from: pFrom, to: pTo },
       bars,
       strong: s.state === "current" || s.state === "held",
-      aside: s.extraDays > 0 ? <span className="late-text text-13 whitespace-nowrap">+{s.extraDays} d</span> : undefined,
+      aside: s.extraDays > 0 ? <span className="late-text text-13 whitespace-nowrap">+{daysText(s.extraDays)}</span> : undefined,
       sr: `${s.name}${s.milestone !== null ? `, ${s.short}` : ""}, ${words}, ${dateRangeWords(s.plannedStart, s.plannedEnd)}${s.extraDays > 0 ? `, ${s.extraDays} extra days` : ""}`,
     };
   }

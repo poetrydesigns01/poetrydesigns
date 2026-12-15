@@ -7,6 +7,7 @@ import { useId, useState } from "react";
 import { StatusChip } from "@/components/register/status-chip";
 import { useFirm } from "@/lib/demo-store";
 import type { DelayRow } from "@/lib/inboxes";
+import { daysText } from "@/lib/words";
 import type { PersonId } from "@/lib/firm-data";
 import { InboxIcon, InboxRow, type InboxIconName } from "./inbox-kit";
 
@@ -21,7 +22,7 @@ import { InboxIcon, InboxRow, type InboxIconName } from "./inbox-kit";
 type Who = DelayRow["who"];
 
 const WHO: Record<Who, { words: string; icon: InboxIconName }> = {
-  customer: { words: "Customer", icon: "user" },
+  customer: { words: "Client", icon: "user" },
   architect: { words: "Architect", icon: "pencil" },
   office: { words: "Office", icon: "stop" },
   site: { words: "Site", icon: "hammer" },
@@ -82,7 +83,7 @@ export function DelaysPanel({ person }: { person: PersonId }) {
                   </span>
                   <span className={`text-13 ${on ? "text-lime/80" : t.count > 0 ? "text-ink" : "text-ink-soft"}`}>
                     <span className="figure text-17">{t.count}</span>
-                    {t.count > 0 ? ` · ${t.days} ${t.days === 1 ? "day" : "days"}` : ""}
+                    {t.count > 0 && t.longest > 0 ? ` · longest ${daysText(t.longest)}` : ""}
                   </span>
                 </button>
               );

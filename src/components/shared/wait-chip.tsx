@@ -2,9 +2,10 @@
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
 import type { WaitTier } from "@/lib/desk";
+import { daysText } from "@/lib/words";
 
-// How long something has waited, as a pill: "Today", "1 d", "3 d" (brass, waiting) or
-// "Urgent · 6 d" (brick, bold). The word carries it; the colour only reinforces it.
+// How long something has waited, as a pill: "Today", "1 day", "3 days" (brass, waiting) or
+// "Urgent · 6 days" (brick, bold). The word carries it; the colour only reinforces it.
 
 const TIER_CLASS: Record<WaitTier, string> = {
   normal: "",
@@ -13,8 +14,8 @@ const TIER_CLASS: Record<WaitTier, string> = {
 };
 
 function waitWords(waitedDays: number, tier: WaitTier): string {
-  const days = waitedDays === 0 ? "Today" : `${waitedDays} d`;
-  return tier === "urgent" ? `Urgent · ${waitedDays} d` : days;
+  const days = waitedDays === 0 ? "Today" : daysText(waitedDays);
+  return tier === "urgent" ? `Urgent · ${daysText(waitedDays)}` : days;
 }
 
 export function WaitChip({

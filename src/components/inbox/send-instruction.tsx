@@ -10,7 +10,7 @@ import { INSTRUCTION_KIND_WORDS, SENT_INSTRUCTION_KINDS, type SentInstructionKin
 import { useDemo, useFirm } from "@/lib/demo-store";
 import type { ProjectView } from "@/lib/firm";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
-import { INSTRUCTION_PROBLEM_WORDS, INSTRUCTION_TEXT_MAX } from "@/lib/instructions";
+import { INSTRUCTION_PROBLEM_WORDS, INSTRUCTION_TEXT_MAX, ORDERS } from "@/lib/instructions";
 import { milestoneStage } from "@/lib/workflow-template";
 import { stageTitle } from "@/lib/words";
 import { InboxIcon } from "./inbox-kit";
@@ -67,6 +67,13 @@ export function SendInstruction({
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
 
+  // An order (stop, pause, hold) is for work that may still move (audit F57): only on a house
+  // being built, never on a stage already complete.
+  const building = !!projectId && firm.project(projectId)?.phase === "building";
+  const kinds = SENT_INSTRUCTION_KINDS.filter((k) => building || !ORDERS.has(k));
+  const complete = (s: number) => !!projectId && firm.stageOf(projectId, s)?.state === "complete";
+  const order = ORDERS.has(kind);
+
   const recipients = projectId ? firm.instructionRecipients(projectId, by) : [];
   const [left, setLeft] = useState<PersonId[]>([]);
   const chosen = recipients.filter((id) => !left.includes(id));
@@ -80,6 +87,8 @@ export function SendInstruction({
     const words = text.trim();
     if (!projectId) return setError(INSTRUCTION_PROBLEM_WORDS.stage);
     if (!words) return setError(INSTRUCTION_PROBLEM_WORDS.text);
+    if (order && !building) return setError(INSTRUCTION_PROBLEM_WORDS["not-building"]);
+    if (order && complete(n)) return setError(INSTRUCTION_PROBLEM_WORDS.finished);
     if (kind === "material" && (!material || !to)) return setError(INSTRUCTION_PROBLEM_WORDS.material);
     if (chosen.length === 0) return setError(INSTRUCTION_PROBLEM_WORDS.people);
     setError("");
@@ -152,8 +161,9 @@ export function SendInstruction({
             <span className="text-15 font-semibold text-ink">Stage</span>
             <select className={field} value={n} onChange={(event) => setN(Number(event.target.value))}>
               {STAGES.map((s) => (
-                <option key={s} value={s}>
+                <option key={s} value={s} disabled={order && complete(s)}>
                   {stageTitle(s, milestoneStage(s)?.short)}
+                  {complete(s) ? " (complete)" : ""}
                 </option>
               ))}
             </select>
@@ -161,7 +171,7 @@ export function SendInstruction({
         </div>
 
         <ChipGroup label="What is it?" columns={3}>
-          {SENT_INSTRUCTION_KINDS.map((k) => (
+          {kinds.map((k) => (
             <Chip key={k} size="site" pressed={kind === k} onClick={() => setKind(k)}>
               {INSTRUCTION_KIND_WORDS[k]}
             </Chip>
@@ -214,7 +224,7 @@ export function SendInstruction({
         )}
 
         <label className="grid gap-1.5">
-          <span className="text-15 font-semibold text-ink">Words</span>
+          <span className="text-15 font-semibold text-ink">Instruction</span>
           <textarea
             className={`${field} min-h-24 py-2.5`}
             value={text}

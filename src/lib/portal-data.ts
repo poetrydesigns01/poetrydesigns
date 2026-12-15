@@ -68,7 +68,7 @@ export const DESIGN_TITLES: Record<string, string> = {
   "pd-elev-final": "Final elevation",
   "fa-pre-structure": "Design & cost, pre-structure",
   "fa-post-structure": "Design & cost, post-structure",
-  "fa-bom": "BOM",
+  "fa-bom": "Bill of materials",
   "fa-estimate": "Revised pricing",
   "m2-grill": "Window & skylight grill",
   "m4-door-frames": "Door frames",

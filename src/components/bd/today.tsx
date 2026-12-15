@@ -34,6 +34,7 @@ import { clientPeopleOf } from "./client-invites";
 import { BdTaskRow, bdTasksOf } from "./plan-panel";
 import { AskFold, askRows, HeadApprovals, headApprovalRows } from "./approvals";
 import { today } from "@/lib/clock";
+import { seedRecords } from "@/lib/seed";
 
 // BD Today, the second page: what a card on Projects opens. For one project it is that
 // project's page: its picture, stage and progress, what waits on the person there, the business
@@ -58,9 +59,16 @@ function ResendInvite({ item }: { item: AttentionItem }) {
   const pause = usePause();
   const projectId = item.projectId;
   if (!projectId) return null;
-  const waitingFor = clientPeopleOf(firm, projectId)
-    .map((person) => firm.inviteOf(person.id))
-    .filter((invite) => !!invite && !invite.signedInAt);
+  const people = clientPeopleOf(firm, projectId);
+  const waitingFor = people.map((person) => firm.inviteOf(person.id)).filter((invite) => !!invite && !invite.signedInAt);
+  // Opened for an owner with no email: there is nothing to resend until her email is added.
+  const draft = firm.draftOfProject(projectId);
+  if (people.length === 0 && draft && !firm.project(projectId)?.clientEmail.trim())
+    return (
+      <Link href={`/staff/bd/onboard/${draft.id}`} className="btn btn-glass btn-sm">
+        Add email
+      </Link>
+    );
   return (
     <button
       type="button"
@@ -165,6 +173,17 @@ function clientSignInWords(firm: Firm, p: ProjectView): string {
 }
 
 /** How one project's client feels: the latest score, when it was given, and what has gone unanswered. */
+/** The client's numbers to call: each owner's, else her sign-in's, else the one on the enquiry. */
+function clientPhones(firm: Firm, p: ProjectView): { name: string; phone: string }[] {
+  const ok = (phone: string | undefined) => (phone ?? "").replace(/\D/g, "").length >= 10;
+  const owners = (p.owners ?? []).filter((o) => ok(o.phone)).map((o) => ({ name: o.name, phone: o.phone }));
+  if (owners.length > 0) return owners;
+  const people = clientPeopleOf(firm, p.id).filter((x) => ok(x.phone)).map((x) => ({ name: x.name, phone: x.phone ?? "" }));
+  if (people.length > 0) return people;
+  const phone = seedRecords().projectPhones[p.id];
+  return ok(phone) ? [{ name: p.clients[0] ?? "Client", phone }] : [];
+}
+
 function ClientPanel({ card, unanswered }: { card: ProjectCard; unanswered: number }) {
   const firm = useFirm();
   const p = card.project;
@@ -199,6 +218,12 @@ function ClientPanel({ card, unanswered }: { card: ProjectCard; unanswered: numb
         </div>
       </dl>
       <p className="text-13 text-lime/75">{clientSignInWords(firm, p)}</p>
+      {/* The rows say "Call": the numbers to call are here, one tap each. */}
+      {clientPhones(firm, p).map((o) => (
+        <a key={`${o.name}-${o.phone}`} href={`tel:${o.phone.replace(/[^\d+]/g, "")}`} className="btn btn-glass min-h-11 justify-self-start px-4 text-15">
+          Call {o.name.split(/\s+/)[0]} · {o.phone}
+        </a>
+      ))}
     </section>
   );
 }

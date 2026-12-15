@@ -17,7 +17,7 @@ import { Seal, useOnHidden } from "./seal";
 // no undo after that.
 
 export function ApproveControl({
-  label = "Hold to approve",
+  label = "Approve",
   confirmTitle,
   confirmBody,
   approved,
@@ -30,7 +30,7 @@ export function ApproveControl({
   disabled,
   what,
 }: {
-  /** On the button. "Hold to approve" unless given: "Hold to approve ₹10,27,780". */
+  /** On the button. "Approve" unless given: "Approve ₹10,27,780". A tap opens the confirm; holding still works. */
   label?: string;
   /** The question in the confirm row: "Approve ₹10,27,780 for the first floor structure?" */
   confirmTitle: string;
@@ -150,7 +150,8 @@ export function ApproveControl({
     }
   };
 
-  const hint = reduced ? "Tap to approve in two steps." : "Tap to approve in two steps, or press and hold until the ring closes.";
+  // One way to approve on every client screen: tap, then one confirm line (holding still works, unannounced).
+  const hint = "Tap Approve, then confirm.";
   const describedBy = [hinting ? hintId : null, disabled ? reasonId : null].filter(Boolean).join(" ") || undefined;
 
   return (

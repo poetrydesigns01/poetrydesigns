@@ -236,11 +236,6 @@ export function invitedWords(days: number): string {
 
 // ---- Today rows' ids ----
 
-/** The project a "Confirm the team" row is for (`team-confirm:<projectId>`), or null. */
-export function teamConfirmProject(item: { id: string }): ProjectId | null {
-  return item.id.startsWith("team-confirm:") ? item.id.slice("team-confirm:".length) || null : null;
-}
-
 /** The person and project a "hasn't signed in" row is for (`signin:<personId>:<projectId>`), or null. */
 export function signInNudgeKey(item: { id: string }): { personId: PersonId; projectId: ProjectId } | null {
   const m = /^signin:([^:]+):(.+)$/.exec(item.id);
@@ -560,6 +555,10 @@ export function onboardLogWords(
       return { projectId: event.projectId, action: `Reminded ${name(event.personId)} on WhatsApp to sign in.` };
     case "client.details-confirmed":
       return { projectId: event.projectId, action: `Confirmed the details on ${projectName(event.projectId)}.` };
+    case "draft.discarded":
+      return { action: `Discarded a new client's draft.`, detail: event.reason };
+    case "owner.email-added":
+      return { projectId: event.projectId, action: `Added ${event.owner}'s email on ${projectName(event.projectId)} and sent the invite.` };
     case "client.details-changed": {
       const fields = (Object.keys(event.patch) as ClientDetailField[]).map((f) => CLIENT_DETAIL_WORDS[f].toLowerCase());
       return { projectId: event.projectId, action: `Updated the ${listWords(fields)} on ${projectName(event.projectId)}.` };

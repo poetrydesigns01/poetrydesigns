@@ -16,7 +16,7 @@ import { isProjectManager } from "@/lib/firm-data";
 import { TODAY_LABEL } from "@/lib/staff-routes";
 import { todayBoard } from "@/lib/today-count";
 import { LIST_WORDS } from "@/lib/words";
-import { DeliveredButton } from "./rows";
+import { DeliveredButton, ordersToReceive } from "./rows";
 import "./site.css";
 
 // The site's Today (Poetry, 12 Dec, D21): one list of what waits on this person across every
@@ -41,7 +41,7 @@ export function SiteToday() {
     if (item.id.startsWith("task:")) return taskActionFor(firm, item.id, me.id);
     if (item.id.startsWith("mr:")) {
       const request = firm.requests.find((r) => `mr:${r.no}` === item.id);
-      return request && request.pos.length > 0 && !request.deliveredAt ? <DeliveredButton request={request} person={me.id} /> : null;
+      return request && ordersToReceive(request).length > 0 ? <DeliveredButton request={request} person={me.id} /> : null;
     }
     return null;
   };

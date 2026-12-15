@@ -3,7 +3,8 @@
  */
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { field } from "@/components/register/chips";
 import { DropZone } from "@/components/register/drop-zone";
 import { projectsFor } from "@/components/register/project-switch";
@@ -17,7 +18,7 @@ import { useDemo, useFirm } from "@/lib/demo-store";
 import { REGISTER_PLAN_TASKS } from "@/lib/drawing-schedule";
 import type { Firm, ProjectView } from "@/lib/firm";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
-import type { DesignItemView, Tone } from "@/lib/portal";
+import { designSheetLocks, type DesignItemView, type Tone } from "@/lib/portal";
 import type { PlanStageView, PlanTaskView, PlanView } from "@/lib/workflow-plan";
 import { useArchitect, type ArchitectView } from "./common";
 import { day, dayTime, Empty, IconChat, IconCheck, IconEye, IconHistory, IconUpload, Panel, rowBtn } from "./glass-ui";
@@ -54,15 +55,10 @@ export function itemChip(item: DesignItemView, plan: PlanView, t: PlanTaskView |
 /** Design items by their template id, with whether they are locked (their stage, or an earlier draft or option still open). */
 function itemsOf(firm: Firm, id: ProjectId): Map<string, { item: DesignItemView; locked: boolean }> {
   const map = new Map<string, { item: DesignItemView; locked: boolean }>();
-  for (const s of firm.designStages(id)) {
-    // Drafts and options go in order: one not uploaded waits for the one before to be approved.
-    const ordered = s.stage === "floor-plan" || s.stage === "elevation";
-    let waiting = false;
-    for (const item of s.items) {
-      map.set(item.id, { item, locked: s.locked || (ordered && waiting && item.status === "not-uploaded") });
-      if (item.status !== "approved") waiting = true;
-    }
-  }
+  const stages = firm.designStages(id);
+  // Drafts and options go in order: one not uploaded waits for the one before to be approved.
+  const locks = designSheetLocks(stages);
+  for (const s of stages) for (const item of s.items) map.set(item.id, { item, locked: locks.get(item.id) ?? false });
   return map;
 }
 
@@ -588,6 +584,21 @@ function busiest(firm: Firm, projects: ProjectView[], me: PersonId): ProjectView
 }
 
 export function ArchitectDesigns() {
+  // A row may name its sheet in the address (?item=bhat:m4-door-frames), read under its own
+  // boundary so the page still draws before it is known.
+  return (
+    <Suspense fallback={<DesignsBody item={null} />}>
+      <DesignsFromAddress />
+    </Suspense>
+  );
+}
+
+function DesignsFromAddress() {
+  const item = useSearchParams().get("item");
+  return <DesignsBody key={item ?? ""} item={item} />;
+}
+
+function DesignsBody({ item }: { item: string | null }) {
   const firm = useFirm();
   const demo = useDemo();
   const me = useArchitect();
@@ -596,8 +607,8 @@ export function ArchitectDesigns() {
   // A project just opened has its drawings before it has a plan.
   const projects = projectsFor("architect", me.id, firm).filter((p) => firm.plan(p.id) !== null || firm.projectDrawings(p.id) !== null);
 
-  // A row asked for from the desk ("iyer:m4-door-frames"), kept for this visit.
-  const asked = demo.focusRow && demo.focusRow.href === DESIGNS_HREF ? demo.focusRow.id : null;
+  // A row asked for from the desk ("iyer:m4-door-frames") or by the address, kept for this visit.
+  const asked = (demo.focusRow && demo.focusRow.href === DESIGNS_HREF ? demo.focusRow.id : null) ?? item;
   const [focus] = useState(asked);
   const [picked, setPicked] = useState<ProjectId | null>(() => (asked ? (asked.split(":")[0] as ProjectId) : null));
   // Design (the design track) or Construction (the drawings the site works from, stage by stage), side by side.

@@ -514,14 +514,7 @@ export type SeedDeskEvent = DeskEventBody & { id: string; at: string; by: Person
 
 /** Client requests, fees, feedback and invitations before the demo (the old "hours asked" included). */
 export const seedDeskEvents: SeedDeskEvent[] = [
-  // Meera: a skylight over the staircase, raised inside Milestone 5 (the first floor roof slab it sits in).
-  {
-    id: "s-req-2",
-    at: "2026-11-09T21:10",
-    by: "meera",
-    kind: "client-request.raised",
-    request: { id: "req-iyer-1", projectId: "iyer", stage: "m5", type: "design-change", title: "Skylight over the staircase", note: "Natural light on the landing." },
-  },
+  // (Meera's skylight over the staircase is a change on site at stage 5: change-data.ts.)
   // Bhat: study moved to the rear of the first floor, inside Milestone 4; approved, the client approved the fee, finance to bill.
   {
     id: "s-req-3",
@@ -690,7 +683,8 @@ type ContactSeed = { projectId: ProjectId; from: string; at: string; repliedBy: 
 export const seedContacts: ContactSeed[] = [
   { projectId: "bhat", from: "Sunil Bhat", at: "2026-10-02T18:00", repliedBy: "kavya", repliedAt: "2026-10-04T11:00" },
   { projectId: "bhat", from: "Kavitha Bhat", at: "2026-10-22T20:30", repliedBy: "lakshmi", repliedAt: "2026-10-23T09:45" },
-  { projectId: "bhat", from: "Sunil Bhat", at: "2026-11-09T19:10", repliedBy: null, repliedAt: null },
+  // Answered by phone the next morning: the sample's chat holds no message from him to reply to.
+  { projectId: "bhat", from: "Sunil Bhat", at: "2026-11-09T19:10", repliedBy: "kavya", repliedAt: "2026-11-10T10:15" },
   { projectId: "iyer-cottage", from: "Meera Iyer", at: "2026-10-20T21:30", repliedBy: "rohan", repliedAt: "2026-10-21T09:00" },
   { projectId: "sharma", from: "Rakesh Sharma", at: "2026-11-08T17:00", repliedBy: "rohan", repliedAt: "2026-11-08T17:40" },
   { projectId: "fernandes", from: "Neil Fernandes", at: "2026-09-10T11:00", repliedBy: "kavya", repliedAt: "2026-09-10T15:00" },

@@ -279,9 +279,9 @@ export function workIndex(templateId: string): number {
 }
 
 /** Where Poetry's sheet and the template name the same work differently: Stage 5 is "TF block work". */
-const WORK_WORDS: Record<string, string> = { "m6-sf-blocks": "Top floor (SF) block work" };
+const WORK_WORDS: Record<string, string> = { "m6-sf-blocks": "Second floor (top floor) block work" };
 
-/** The site work's name: "Footing", "GF roof slab". */
+/** The site work's name: "Footing", "Ground floor roof slab". */
 export function workName(templateId: string): string {
   return WORK_WORDS[templateId] ?? workflowTask(templateId)?.name ?? templateId;
 }

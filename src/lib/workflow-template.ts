@@ -72,7 +72,7 @@ export type WorkflowTask = {
   clientApproves: boolean;
   /** Payment tasks: 0 is the sign-up advance, 1 to 10 the instalments. */
   instalment?: number;
-  /** The heading it sits under in the track map, when it has one: "MEP", "Technical drawings & documentation". */
+  /** The heading it sits under in the track map, when it has one: "Electrical and plumbing", "Technical drawings & documentation". */
   group?: string;
   /**
    * Who does it in the portal, when that differs from the workbook's manager and support:
@@ -235,7 +235,7 @@ export const WORKFLOW_TEMPLATE: WorkflowTemplate = {
       tasks: [
         task("fa-pre-structure", "Design & cost approval - Pre structure", "approval", A, [B], { clientApproves: true }),
         task("fa-post-structure", "Design & cost approval - Post structure", "approval", A, [], { clientApproves: true }),
-        task("fa-bom", "BOM", "approval", A, []),
+        task("fa-bom", "Bill of materials", "approval", A, []),
         task("fa-estimate", "Revised pricing", "approval", F, [B], { clientApproves: true }),
         task("fa-advance", "Instalment 1 received (mobilisation advance)", "payment", F, [B], { instalment: 1 }),
       ],
@@ -269,12 +269,12 @@ export const WORKFLOW_TEMPLATE: WorkflowTemplate = {
       to: 9,
       checkWeek: 7,
       tasks: [
-        selection("m1-mep", "Electrical & plumbing drawings", { clientApproves: false, support: [A], group: "MEP" }),
+        selection("m1-mep", "Electrical & plumbing drawings", { clientApproves: false, support: [A], group: "Electrical and plumbing" }),
         work("m1-earthwork", "Earthwork & site mobilisation"),
         work("m1-footing", "Footing"),
         work("m1-pedestal", "Pedestal"),
         work("m1-plinth", "Plinth"),
-        work("m1-sump", "UG sump"),
+        work("m1-sump", "Underground sump"),
       ],
     },
     {
@@ -299,7 +299,7 @@ export const WORKFLOW_TEMPLATE: WorkflowTemplate = {
       from: 13,
       to: 15,
       checkWeek: 13,
-      tasks: [receipt(3), work("m3-gf-slab", "GF roof slab", [])],
+      tasks: [receipt(3), work("m3-gf-slab", "Ground floor roof slab", [])],
     },
     {
       id: "m4",
@@ -311,7 +311,7 @@ export const WORKFLOW_TEMPLATE: WorkflowTemplate = {
       from: 16,
       to: 19,
       checkWeek: 17,
-      tasks: [receipt(4), selection("m4-door-frames", "Door frames"), work("m4-ff-blocks", "FF block work", [])],
+      tasks: [receipt(4), selection("m4-door-frames", "Door frames"), work("m4-ff-blocks", "First floor block work", [])],
     },
     {
       id: "m5",
@@ -323,7 +323,7 @@ export const WORKFLOW_TEMPLATE: WorkflowTemplate = {
       from: 19,
       to: 21,
       checkWeek: 19,
-      tasks: [receipt(5), work("m5-ff-slab", "FF roof slab", [])],
+      tasks: [receipt(5), work("m5-ff-slab", "First floor roof slab", [])],
     },
     {
       id: "m6",
@@ -338,7 +338,7 @@ export const WORKFLOW_TEMPLATE: WorkflowTemplate = {
       tasks: [
         receipt(6),
         selection("m6-handrails", "Staircase & balcony handrails"),
-        work("m6-sf-blocks", "SF block work", []),
+        work("m6-sf-blocks", "Second floor block work", []),
         work("m6-roof-slab", "Roof slab", []),
       ],
     },

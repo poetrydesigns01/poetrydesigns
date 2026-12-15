@@ -260,13 +260,20 @@ export function architectTaskSummary(
     const mine = all.filter(test);
     return { count: mine.length, urgent: urgentCount(mine) };
   };
+  // The lines that open a place count what that place's badge counts (every project, as the
+  // place lists them): the summary never says 2 beside a Drawings badge of 10.
+  const place = (hrefs: string[]) => {
+    const rows = placeItems(firm, "architect", person, "all", hrefs);
+    return { count: rows.length, urgent: urgentCount(rows) };
+  };
+  const senior = !!firm.person(person)?.senior;
   const lines: SummaryLine[] = [
     { key: "client", label: "Client requests", count: cols.client.length, urgent: cols.urgent.client },
-    { key: "engineer", label: "Engineer and PM requests", count: cols.engineer.length, urgent: cols.urgent.engineer },
+    { key: "engineer", label: "Requests from site", count: cols.engineer.length, urgent: cols.urgent.engineer },
     { key: "team", label: "Team tasks", count: cols.team.length, urgent: cols.urgent.team },
-    { key: "drawings", label: "Drawings", ...count((x) => x.kind === "drawing" || x.id.startsWith("design:")) },
-    { key: "changes", label: "Client changes", ...count((x) => x.id.startsWith("change:") || x.id.startsWith("change-msg:")) },
-    { key: "reviews", label: "Reviews", ...count((x) => x.kind === "review") },
+    { key: "drawings", label: "Drawings", ...place([ARCHITECT_PLACE_HREF.drawings, ARCHITECT_PLACE_HREF.designs]) },
+    { key: "changes", label: "My requests", ...place([ARCHITECT_PLACE_HREF.requests]) },
+    { key: "reviews", label: "Reviews", ...(senior ? place([ARCHITECT_TEAM_HREF]) : count((x) => x.kind === "review")) },
   ];
   const words = cols.count === 0 ? "Nothing waiting" : lines.slice(0, 3).filter((l) => l.count > 0).map((l) => `${l.count} ${l.label.toLowerCase()}`).join(" · ");
   return { client: cols.client.length, engineer: cols.engineer.length, team: cols.team.length, total: cols.count, urgent: cols.urgent.all, lines, words };

@@ -240,6 +240,7 @@ function VendorsTab() {
                     <TwoStepDelete
                       quiet
                       question={`Delete ${v.name}?`}
+                      warning={openOrdersWarning(firm.pos.filter((po) => po.vendorId === v.id && !po.receivedAt).map((po) => po.no))}
                       what={vendorWhat(v.name)}
                       target={{ kind: "vendor", vendorId: v.id }}
                     />
@@ -252,6 +253,13 @@ function VendorsTab() {
       </ul>
     </Panel>
   );
+}
+
+/** Before a vendor is deleted: the orders from them still on their way (F68), or nothing. */
+function openOrdersWarning(nos: string[]): string | undefined {
+  if (nos.length === 0) return undefined;
+  const short = nos.map((no) => no.replace(/^PO-\d{4}-/, "Order "));
+  return nos.length === 1 ? `${short[0]} from them is not in yet.` : `${nos.length} orders from them are not in yet: ${short.join(", ")}.`;
 }
 
 /** "New vendor": a name, and the area, phone and GSTIN when known. */
@@ -453,7 +461,8 @@ function EmailsTab() {
 
 function PlatformTab() {
   const tiles: { label: string; value: string; chip: { words: string; tone: "done" | "locked" } }[] = [
-    { label: "Backup", value: "Today, 2:00 am", chip: { words: "Done", tone: "done" } },
+    // Nothing is backed up in this build: everything entered is kept in this browser tab only.
+    { label: "Backup", value: "Not backed up", chip: { words: "Kept in this browser tab only", tone: "locked" } },
     { label: "Purchase orders", value: "Zoho Books", chip: { words: "Uploaded here", tone: "done" } },
   ];
   const later = ["Stock tracking", "POs inside the portal", "Vendor portal", "WhatsApp", "Phone alerts", "Phone apps", "Payment gateway"];

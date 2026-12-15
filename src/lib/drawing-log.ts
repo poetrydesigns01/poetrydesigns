@@ -35,9 +35,9 @@ export function drawingLogWords(
   const list = (c: CategoryId) => `the drawing list for ${CATEGORY_WORDS[c]}`;
   switch (event.kind) {
     case "drawing.uploaded":
-      return { projectId: event.projectId, action: `Uploaded ${sheet(event.drawingId)}, rev ${event.rev}, for ${projectName(event.projectId)}.`, detail: event.note || undefined };
+      return { projectId: event.projectId, action: `Uploaded ${sheet(event.drawingId)}, revision ${event.rev}, for ${projectName(event.projectId)}.`, detail: event.note || undefined };
     case "drawing.received":
-      return { projectId: event.projectId, action: `Accepted ${sheet(event.drawingId)}, rev ${event.rev}, for site.` };
+      return { projectId: event.projectId, action: `Accepted ${sheet(event.drawingId)}, revision ${event.rev}, for site.` };
     case "drawing.flagged":
       return {
         projectId: event.projectId,
@@ -80,7 +80,7 @@ export function drawingLogWords(
       };
     }
     case "drawing.rectified":
-      return { projectId: event.projectId, action: `Uploaded corrected ${sheet(event.drawingId)}, rev ${event.rev}.`, detail: event.note || undefined };
+      return { projectId: event.projectId, action: `Uploaded corrected ${sheet(event.drawingId)}, revision ${event.rev}.`, detail: event.note || undefined };
     case "drawing-template.added":
       return { action: `Added ${event.item.title} to ${list(event.category)}, ${drawingStage(event.item.stage).name.toLowerCase()} stage.`, reason: event.reason || undefined };
     case "drawing-template.edited":

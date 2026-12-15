@@ -27,6 +27,7 @@ import { NewVendorInline } from "./new-vendor";
 import { WaitingChip, requestChip } from "./request-words";
 import { numberFrom, perUnit, procuresFor, rateWords } from "./shared";
 import { WorkOrders } from "./work-orders";
+import { unitWords } from "@/lib/words";
 
 // One material request, for procurement and for accounts (who read it; procurement acts on
 // it). At the left what the site asked for, tagged with the project code, the stage and the
@@ -120,8 +121,8 @@ function LinkPo({ request, person }: { request: RequestView; person: PersonId })
     if (ordering.length === 0) next.lines = "Write a quantity on at least one line.";
     for (const p of ordering) {
       const unit = p.line.unit;
-      if (!Number.isFinite(p.qty) || p.qty <= 0) next.lines = `Quantity of ${p.line.sub}, in ${unit}.`;
-      else if (p.qty > p.v.left) next.lines = `Only ${p.v.left.toLocaleString("en-IN")} ${unit} of ${p.line.sub} is left to order.`;
+      if (!Number.isFinite(p.qty) || p.qty <= 0) next.lines = `Quantity of ${p.line.sub}, in ${unitWords(unit)}.`;
+      else if (p.qty > p.v.left) next.lines = `Only ${p.v.left.toLocaleString("en-IN")} ${unitWords(unit)} of ${p.line.sub} is left to order.`;
       else if (!Number.isFinite(p.rate) || p.rate <= 0) next.lines = `Rate before GST for ${p.line.sub}.`;
       else if (!Number.isFinite(p.gst) || p.gst < 0 || p.gst > 28) next.lines = `GST for ${p.line.sub}, as a percentage.`;
     }
@@ -251,11 +252,11 @@ function LinkPo({ request, person }: { request: RequestView; person: PersonId })
                   {item?.name ?? line.material}, {line.sub}
                 </span>
                 <span className="text-13 text-ink-soft">
-                  {v.left.toLocaleString("en-IN")} {line.unit} left
+                  {v.left.toLocaleString("en-IN")} {unitWords(line.unit)} left
                 </span>
               </p>
               <div className="grid grid-cols-3 gap-2">
-                <Field label={`Qty, ${line.unit}`}>
+                <Field label={`Qty, ${unitWords(line.unit)}`}>
                   <input
                     className={field}
                     inputMode="decimal"
@@ -327,11 +328,11 @@ function MarkDelivered({ request, person }: { request: RequestView; person: Pers
       aria-disabled={pause.pending !== null}
       onClick={(event) => {
         if (pause.pending !== null) return;
-        const { record } = demo;
+        const { receiveOrder } = demo;
         pause.start({
           what: `${request.no}, marked delivered`,
           origin: event.currentTarget,
-          commit: () => record({ kind: "request.delivered", no: request.no, by: person }),
+          commit: () => void receiveOrder(request.no, undefined, person),
         });
       }}
     >
@@ -462,7 +463,7 @@ export function RequestDetail({ no }: { no: string }) {
                         {item?.name ?? line.material}, {line.sub}
                       </span>
                       <span className="figure text-15">
-                        {ordered.toLocaleString("en-IN")} / {line.qty.toLocaleString("en-IN")} {line.unit}
+                        {ordered.toLocaleString("en-IN")} / {line.qty.toLocaleString("en-IN")} {unitWords(line.unit)}
                       </span>
                     </p>
                     <Meter

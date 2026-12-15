@@ -1,7 +1,7 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import { DEFAULT_POSTS, isAccounts, postHolders, type Person, type PersonId, type PostId, type ProjectId } from "./firm-data";
+import { DEFAULT_POSTS, isAccounts, postHolders, type Person, type PersonId, type PostId } from "./firm-data";
 import { roleWordsFor, type PeopleGroup } from "./words";
 
 // The firm's posts and who holds each, as the tab's state has them (the admin sets them on
@@ -127,20 +127,6 @@ export function titleOf(person: Pick<Person, "role" | "access" | "title">): stri
   if (person.title) return person.title;
   if (person.role === "finance" && isAccounts(person)) return POST_TITLES.accountant;
   return "";
-}
-
-/**
- * The Project Manager as the client's contact while her house is being built (D10), with the
- * phone to call: the one named on the project (a running project's picker), else the post's
- * first holder. Null before building starts, after handover, or when nobody is there to call.
- */
-export function buildingContact(
-  firm: PeopleSource & { project: (id: ProjectId) => { phase: string; team: { manager?: PersonId } } | undefined },
-  projectId: ProjectId,
-): PostHolderView | null {
-  const project = firm.project(projectId);
-  if (project?.phase !== "building") return null;
-  return projectManagerOf(firm, project) ?? postHolder(firm, "projectManager");
 }
 
 /** The Project Manager named on a project (team.manager, when that person is active), or null. */

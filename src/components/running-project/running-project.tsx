@@ -23,6 +23,7 @@ import {
 import { stageLabel } from "@/lib/drawing-schedule";
 import type { CategoryId, PersonId, ProjectId } from "@/lib/firm-data";
 import { inr } from "@/lib/format";
+import { heldByAnother, heldWords } from "@/lib/lead-guard";
 import { postHolder, postHoldersOf } from "@/lib/posts";
 import { PROJECT_HREF } from "@/lib/project-routes";
 import { SPEC_FOR_CATEGORY, type SpecId } from "@/lib/spec-sheets";
@@ -54,7 +55,10 @@ export function AddRunningProjectButton({ href }: { href: string }) {
 }
 
 type OwnerRow = { key: number; name: string; phone: string; email: string };
-type PaidRow = { key: number; n: number; amount: string; on: string; utr: string };
+/** One instalment row: paid in full, part paid, or not paid (an amount of 0, still owed). */
+type PaidStatus = "full" | "part" | "none";
+type PaidRow = { key: number; n: number; status: PaidStatus; amount: string; on: string; utr: string };
+const PAID_WORDS: Record<PaidStatus, string> = { full: "Paid in full", part: "Part paid", none: "Not paid" };
 type ErrorKey = "owners" | "site" | "value" | "date" | "stage" | "percent" | "head" | "instalments" | "form";
 type Errors = Partial<Record<ErrorKey, string>> & { owner?: Record<number, string>; paid?: Record<number, string> };
 
@@ -74,6 +78,7 @@ const emailOk = (email: string) => /^\S+@\S+\.\S+$/.test(email.trim());
 const PROBLEM_FIELD: Record<RunningProjectProblem, ErrorKey> = {
   "not-allowed": "form",
   owner: "owners",
+  held: "owners",
   site: "site",
   code: "site",
   value: "value",
@@ -226,6 +231,8 @@ function RunningProjectForm({ onAdded, backHref }: { onAdded: (id: ProjectId) =>
   const [hoursDuring, setHoursDuring] = useState("");
   const [hoursUsed, setHoursUsed] = useState("");
   const [errors, setErrors] = useState<Errors>({});
+  // A figure far out of range is asked about once: the same figures saved again go through.
+  const [bigAsked, setBigAsked] = useState("");
 
   // ---- What follows from it ----
   const template = firm.templates.find((t) => t.id === category) ?? firm.templates[0];
@@ -254,7 +261,7 @@ function RunningProjectForm({ onAdded, backHref }: { onAdded: (id: ProjectId) =>
     ? "Enter each instalment the client has paid."
     : dueBefore === 0
       ? "The sign-up counts as paid in full before the portal unless you enter it here."
-      : `The sign-up and ${dueBefore === 1 ? "instalment 1" : `instalments 1 to ${dueBefore}`} count as paid in full before the portal unless you enter them here.`;
+      : `The sign-up and ${dueBefore === 1 ? "instalment 1" : `instalments 1 to ${dueBefore}`} count as paid in full before the portal unless you enter them here. Add one as Not paid if it is still owed.`;
   // Drawings whose site work is in a stage already built count as issued and received.
   const builtTasks = new Set(stages.slice(0, Math.max(stageIndex, 0)).flatMap((s) => s.tasks.map((t) => t.id)));
   const drawings = firm.drawingTemplate(category).items;
@@ -282,7 +289,7 @@ function RunningProjectForm({ onAdded, backHref }: { onAdded: (id: ProjectId) =>
     const used = new Set(paid.map((r) => r.n));
     const n = schedule.find((s) => !used.has(s.n))?.n ?? 0;
     const due = dueWithGst(n);
-    setPaid((list) => [...list, { key: nextKey(), n, amount: due > 0 ? String(due) : "", on: "", utr: "" }]);
+    setPaid((list) => [...list, { key: nextKey(), n, status: "full", amount: due > 0 ? String(due) : "", on: "", utr: "" }]);
   };
 
   // ---- Checking and saving ----
@@ -297,6 +304,10 @@ function RunningProjectForm({ onAdded, backHref }: { onAdded: (id: ProjectId) =>
       else if (o !== first && o.phone.trim() && digits(o.phone).length < 10) owner[o.key] = "Enter a phone number with 10 digits, or leave it empty.";
     }
     if (Object.keys(owner).length > 0) found.owner = owner;
+    // The duplicate rule: a client another BD person holds is theirs (the admin may go ahead).
+    const by = sessionPersonOf(demo.session);
+    const held = !found.owners && firm.person(by ?? "")?.role !== "admin" ? heldByAnother(firm, owners, by) : null;
+    if (held) found.owners = heldWords(held);
     if (!layout.trim() || !plotNo.trim()) found.site = RUNNING_PROJECT_PROBLEM_WORDS.site;
     else if (codeTaken) found.site = RUNNING_PROJECT_PROBLEM_WORDS.code;
     if (!(contract > 0)) found.value = RUNNING_PROJECT_PROBLEM_WORDS.value;
@@ -306,7 +317,11 @@ function RunningProjectForm({ onAdded, backHref }: { onAdded: (id: ProjectId) =>
     if (!/^\d{1,3}$/.test(percent.trim()) || pct > 100) found.percent = "Enter how far through, from 0 to 100.";
     if (!head) found.head = RUNNING_PROJECT_PROBLEM_WORDS.head;
     const rows: Record<number, string> = {};
+    const seen = new Set<number>();
     for (const r of paid) {
+      if (seen.has(r.n)) rows[r.key] = `${instalmentName(r.n)} is entered twice. Remove one.`;
+      seen.add(r.n);
+      if (rows[r.key] || r.status === "none") continue;
       if (!(amountOf(r.amount) > 0)) rows[r.key] = "Enter the amount received.";
       else if (!/^\d{4}-\d{2}-\d{2}$/.test(r.on) || r.on > day) rows[r.key] = "Enter the date it came in, today or earlier.";
     }
@@ -346,7 +361,9 @@ function RunningProjectForm({ onAdded, backHref }: { onAdded: (id: ProjectId) =>
       currentStage: stage!,
       stagePercent: Number(percent),
       issuedDrawings: issued.filter((d) => !counted.has(d)),
-      instalments: paid.map((r) => ({ n: r.n, amount: amountOf(r.amount), on: r.on, utr: r.utr.trim() || undefined })),
+      instalments: paid.map((r) =>
+        r.status === "none" ? { n: r.n, amount: 0, on: "" } : { n: r.n, amount: amountOf(r.amount), on: r.on, utr: r.utr.trim() || undefined },
+      ),
       spend: Object.fromEntries(
         Object.entries(spend)
           .map(([n, v]) => [Number(n), amountOf(v)] as const)
@@ -359,6 +376,15 @@ function RunningProjectForm({ onAdded, backHref }: { onAdded: (id: ProjectId) =>
       loanBank: loanBank.trim() || undefined,
       hours,
     };
+    // Received far above the contract (with GST) is likely a slip: ask once.
+    const withGst = contract + Math.round(contract * 0.18);
+    const receivedSum = input.instalments.reduce((t, i) => t + i.amount, 0);
+    const big = receivedSum > withGst * 1.1 ? `${receivedSum}/${withGst}` : "";
+    if (big && bigAsked !== big) {
+      setBigAsked(big);
+      setErrors({ instalments: `${inr(receivedSum)} received is more than the whole contract with GST (${inr(withGst)}). Check the amounts, or press Add the project again if they are right.` });
+      return;
+    }
     const title = input.name ?? `${input.owners[0].name.split(/\s+/).pop()} Residence`;
     pause.start({
       what: `${title}, brought into the portal`,
@@ -706,7 +732,7 @@ function RunningProjectForm({ onAdded, backHref }: { onAdded: (id: ProjectId) =>
       {/* ---- Money so far ---- */}
       <Part title="Money so far">
         <div className="grid gap-3">
-          <h3 className="text-15 font-semibold text-ink">Instalments received</h3>
+          <h3 className="text-15 font-semibold text-ink">Instalments</h3>
           {/* Beside the rows: what is left out counts as paid, so an instalment still owed must be entered. */}
           <p className="text-15 text-ink-soft" aria-live="polite">
             {leftOutWords}
@@ -729,7 +755,7 @@ function RunningProjectForm({ onAdded, backHref }: { onAdded: (id: ProjectId) =>
                       onChange={(e) => {
                         const n = Number(e.target.value);
                         const due = dueWithGst(n);
-                        setRow(r.key, { n, ...(due > 0 ? { amount: String(due) } : {}) });
+                        setRow(r.key, { n, ...(due > 0 && r.status === "full" ? { amount: String(due) } : {}) });
                       }}
                     >
                       {schedule.map((s) => (
@@ -739,35 +765,39 @@ function RunningProjectForm({ onAdded, backHref }: { onAdded: (id: ProjectId) =>
                       ))}
                     </select>
                   </Field>
-                  <Field label="Amount with GST">
-                    <input
-                      id={`${ids}-p${r.key}-amount`}
-                      className={field}
-                      inputMode="numeric"
-                      value={r.amount}
-                      onChange={(e) => setRow(r.key, { amount: e.target.value })}
-                      autoComplete="off"
-                    />
-                  </Field>
-                  <Field label="Received on">
-                    <input
-                      id={`${ids}-p${r.key}-on`}
-                      className={field}
-                      type="date"
-                      max={day}
-                      value={r.on}
-                      onChange={(e) => setRow(r.key, { on: e.target.value })}
-                    />
-                  </Field>
-                  <Field label="UTR" hint="Optional.">
-                    <input
-                      id={`${ids}-p${r.key}-utr`}
-                      className={field}
-                      value={r.utr}
-                      onChange={(e) => setRow(r.key, { utr: e.target.value })}
-                      autoComplete="off"
-                    />
-                  </Field>
+                  {r.status !== "none" && (
+                    <>
+                      <Field label="Amount with GST">
+                        <input
+                          id={`${ids}-p${r.key}-amount`}
+                          className={field}
+                          inputMode="numeric"
+                          value={r.amount}
+                          onChange={(e) => setRow(r.key, { amount: e.target.value })}
+                          autoComplete="off"
+                        />
+                      </Field>
+                      <Field label="Received on">
+                        <input
+                          id={`${ids}-p${r.key}-on`}
+                          className={field}
+                          type="date"
+                          max={day}
+                          value={r.on}
+                          onChange={(e) => setRow(r.key, { on: e.target.value })}
+                        />
+                      </Field>
+                      <Field label="UTR" hint="Optional.">
+                        <input
+                          id={`${ids}-p${r.key}-utr`}
+                          className={field}
+                          value={r.utr}
+                          onChange={(e) => setRow(r.key, { utr: e.target.value })}
+                          autoComplete="off"
+                        />
+                      </Field>
+                    </>
+                  )}
                   <button
                     type="button"
                     className="btn btn-quiet min-h-12 px-3 text-15"
@@ -777,6 +807,20 @@ function RunningProjectForm({ onAdded, backHref }: { onAdded: (id: ProjectId) =>
                     Remove
                   </button>
                 </div>
+                <ChipGroup label={`${instalmentName(r.n)} paid?`}>
+                  {(["full", "part", "none"] as const).map((st) => (
+                    <Chip
+                      key={st}
+                      pressed={r.status === st}
+                      onClick={() => {
+                        const due = dueWithGst(r.n);
+                        setRow(r.key, { status: st, ...(st === "full" && due > 0 ? { amount: String(due) } : st === "part" ? { amount: "" } : {}) });
+                      }}
+                    >
+                      {PAID_WORDS[st]}
+                    </Chip>
+                  ))}
+                </ChipGroup>
                 {errors.paid?.[r.key] && (
                   <p className="text-15 font-semibold text-brick" role="alert">
                     {errors.paid[r.key]}
@@ -788,7 +832,7 @@ function RunningProjectForm({ onAdded, backHref }: { onAdded: (id: ProjectId) =>
           <div>
             <button type="button" className="btn btn-glass min-h-11 px-4 text-15" onClick={addPaid}>
               <Icon name="plus" />
-              Add an instalment received
+              Add an instalment
             </button>
           </div>
         </div>

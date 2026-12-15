@@ -18,8 +18,9 @@ import "./site.css";
 // house this person holds. First what is his to do: a revision to accept (the Project Manager)
 // and an architect's question to answer, the rows the rail's badge counts. Then what he follows
 // and may chase: drawings late or due within five days, flags back with the architect, his own
-// questions. Each opens the stage screen at the drawing; every drawing of a house, stage by
-// stage, is on its Drawings tab.
+// questions, under "Waiting on others" and never counted (on houses being built only). Each
+// opens the stage screen at the drawing; every drawing of a house, stage by stage, is on its
+// Drawings tab.
 
 export function SiteDrawings() {
   const firm = useFirm();
@@ -47,10 +48,8 @@ export function SiteDrawings() {
       return !id || !counted.has(id);
     })
     .sort((a, b) => Number(b.chase) - Number(a.chase));
-  // A drawing he may chase now waits on him too: the rail's badge counts it (staff-shell).
-  const chases = watch.filter((x) => x.chase).length;
-  const mine = rows.length + chases;
-  const headline = mine > 0 ? `${mine} waiting on you` : watch.length > 0 ? `${watch.length} to follow` : "Nothing waiting";
+  // Only what is his counts (audit F17): the rest waits on the architect, shown, never counted.
+  const headline = rows.length > 0 ? `${rows.length} waiting on you` : watch.length > 0 ? `${watch.length} waiting on others` : "Nothing waiting";
 
   return (
     <div className="site-screen">
@@ -69,7 +68,7 @@ export function SiteDrawings() {
 
       {watch.length > 0 && (
         <InboxSection
-          title="Chase the architect"
+          title="Waiting on others"
           icon="send"
           count={watch.length}
           limit={8}

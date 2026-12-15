@@ -14,14 +14,15 @@ import { useFirm, useViewer } from "@/lib/demo-store";
 import { formatShortDate, formatStampShort } from "@/lib/format";
 import { PROJECT_HREF } from "@/lib/project-routes";
 import { SITE_PLACE_HREF } from "@/lib/staff-routes";
-import { stageTitle } from "@/lib/words";
-import { DeliveredButton } from "./rows";
+import { stageTitle, daysText, unitWords } from "@/lib/words";
+import { DeliveredButton, orderWords, ordersToReceive } from "./rows";
 import { FactRow, Icon, PanelHead, procurementDays, requestTitle } from "./site-kit";
 import "./site.css";
 
 // One request as the site follows it (Poetry, 12 Dec): four steps with their dates (Requested,
 // Accepted, Dispatched, Received), how long it has waited, each line with its order and the
-// vendor's number to call, and "Mark received" once it is on its way. No prices.
+// vendor's number to call, and "Mark received" for each order on its way (audit F15): a request
+// ordered in part stays open, saying what is still to order. No prices.
 
 export function RequestDetail({ no }: { no: string }) {
   const firm = useFirm();
@@ -41,7 +42,7 @@ export function RequestDetail({ no }: { no: string }) {
   const days = procurementDays(request);
   const ordered = request.pos.length > 0;
   const delivered = Boolean(request.deliveredAt);
-  const canDeliver = !delivered && !request.queued && ordered;
+  const toReceive = ordersToReceive(request);
   const raiser = firm.person(request.by);
 
   return (
@@ -58,12 +59,19 @@ export function RequestDetail({ no }: { no: string }) {
               </div>
               {!ordered && !request.queued && (
                 <p className="text-15 text-ink">
-                  Waiting <span className={`font-semibold tabular-nums ${days > 3 ? "late-text" : ""}`}>{days} d</span>
+                  Waiting <span className={`font-semibold tabular-nums ${days > 3 ? "late-text" : ""}`}>{daysText(days)}</span>
                 </p>
               )}
             </div>
             <SiteRequestSteps r={request} />
-            {canDeliver && <DeliveredButton request={request} person={me.id} primary />}
+            {request.stillToOrder && !delivered && <p className="text-15 font-semibold text-ink">{request.stillToOrder.charAt(0).toUpperCase() + request.stillToOrder.slice(1)}</p>}
+            {toReceive.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {toReceive.map((po, i) => (
+                  <DeliveredButton key={po.no} request={request} po={po.no} person={me.id} primary={i === 0} />
+                ))}
+              </div>
+            )}
           </section>
 
           <section className="glass p-2 sm:p-3" aria-labelledby="lines-title">
@@ -79,7 +87,7 @@ export function RequestDetail({ no }: { no: string }) {
                         {(item?.name ?? line.material).replace(/\s*\(.*\)$/, "")}, {line.sub}
                       </span>
                       <span className="shrink-0 text-15 tabular-nums text-ink">
-                        {line.qty.toLocaleString("en-IN")} {line.unit}
+                        {line.qty.toLocaleString("en-IN")} {unitWords(line.unit)}
                       </span>
                     </div>
                     {pos.length === 0 ? (
@@ -90,9 +98,10 @@ export function RequestDetail({ no }: { no: string }) {
                         const qty = po.lines.find((l) => l.lineId === line.id)?.qty ?? 0;
                         return (
                           <p key={po.no} className="flex flex-wrap items-center gap-x-2 text-13 text-ink-soft">
-                            <span className="font-semibold tabular-nums text-ink">{po.no.replace(/^PO-\d{4}-/, "Order ")}</span>
+                            <span className="font-semibold tabular-nums text-ink">{orderWords(po.no)}</span>
                             <span>
-                              {vendor?.name ?? po.vendor} · {qty.toLocaleString("en-IN")} {line.unit} · {formatShortDate(po.at)}
+                              {vendor?.name ?? po.vendor} · {qty.toLocaleString("en-IN")} {unitWords(line.unit)} · {formatShortDate(po.at)}
+                              {po.receivedAt ? ` · Received ${formatShortDate(po.receivedAt)}` : " · On its way"}
                             </span>
                             {vendor && (
                               <a href={`tel:${vendor.phone.replace(/\s/g, "")}`} className="link inline-flex min-h-11 items-center text-ink">

@@ -78,7 +78,8 @@ export const SITE_CHANGE_KINDS = new Set<string>([
  * redo it"), stop / pause / hold (orders that hold the stage while in force) or material (a
  * material change). `change` is a client change's hold, made by the portal (instructions.ts), never sent.
  */
-export type InstructionKind = "do" | "stop" | "pause" | "hold" | "material" | "change";
+/** "question": the site asks the architect something not tied to one drawing (audit F41), sent by the site, answered by the architect. */
+export type InstructionKind = "do" | "stop" | "pause" | "hold" | "material" | "change" | "question";
 
 /** The kinds a person may send. */
 export type SentInstructionKind = Exclude<InstructionKind, "change">;
@@ -92,6 +93,7 @@ export const INSTRUCTION_KIND_WORDS: Record<InstructionKind, string> = {
   hold: "Hold",
   material: "Material change",
   change: "Client change",
+  question: "Question",
 };
 
 /** A material change: the catalogue item, its size, and what it changes from and to ("4 inch" to "6 inch"). */
@@ -112,12 +114,14 @@ export type InstructionEventBody =
     }
   /** A recipient starts it, pauses it (with a reason) or marks it done. `instructionId` may be a hold's ("hold:<changeId>") once work resumes. */
   | { kind: "instruction.state"; projectId: ProjectId; instructionId: string; state: "doing" | "paused" | "done"; note?: string }
-  /** An order (stop, pause, hold) lifted, or an instruction withdrawn: no longer in force. */
-  | { kind: "instruction.lifted"; projectId: ProjectId; instructionId: string; note?: string };
+  /** An order (stop, pause, hold) lifted, or an instruction withdrawn: no longer in force. A question closed by its asker. */
+  | { kind: "instruction.lifted"; projectId: ProjectId; instructionId: string; note?: string }
+  /** An answer: the sender to the reason a recipient paused it (audit F40), or the architect to the site's question (F41). */
+  | { kind: "instruction.answered"; projectId: ProjectId; instructionId: string; note: string };
 
 export type InstructionEventKind = InstructionEventBody["kind"];
 
-export const INSTRUCTION_KINDS = new Set<string>(["instruction.sent", "instruction.state", "instruction.lifted"] satisfies InstructionEventKind[]);
+export const INSTRUCTION_KINDS = new Set<string>(["instruction.sent", "instruction.state", "instruction.lifted", "instruction.answered"] satisfies InstructionEventKind[]);
 
 // ---- The sample, before the record begins ----
 
@@ -128,6 +132,9 @@ type SeedEvent<T> = T & { id: string; at: string; by: PersonId };
  * Bhat Residence: Sunil Bhat asked on 8 Nov for the kitchen window on the west wall to become a
  * door to the utility area. It is with Lakshmi, the Project Head, and holds stage 4. Sunil is not
  * a person in the portal: `by` names him and the views fall back to the house's first client.
+ * Iyer Residence: Meera asked on 9 Nov for a skylight over the staircase, in the first floor roof
+ * slab (stage 5, not open yet). It is with Vikram, the Project Head, to cost: a change on site,
+ * the one way she asks for a change once the house is being built.
  */
 export const seedSiteChangeEvents: SeedEvent<SiteChangeEventBody>[] = [
   {
@@ -140,6 +147,17 @@ export const seedSiteChangeEvents: SeedEvent<SiteChangeEventBody>[] = [
     where: "Kitchen, west wall",
     at: "2026-11-08T19:40",
     by: "sunil-bhat",
+  },
+  {
+    id: "sc-seed-2",
+    kind: "site-change.raised",
+    projectId: "iyer",
+    changeId: "sc-iyer-1",
+    n: 5,
+    what: "Skylight over the staircase",
+    where: "Staircase, first floor roof slab",
+    at: "2026-11-09T21:10",
+    by: "meera",
   },
 ];
 

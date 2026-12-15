@@ -67,8 +67,9 @@ export function ArchitectRequests() {
     <>
       <StaffBoard
         place="My requests"
-        headline={rows.length > 0 ? `${rows.length} waiting on you` : mine.open.length > 0 ? `${mine.open.length} open` : "Nothing open"}
-        state={rows.length > 0 && mine.open.length > 0 ? `${mine.open.length} open` : undefined}
+        headline={rows.length > 0 ? `${rows.length} waiting on you` : open.length > 0 ? `${open.length} open` : "Nothing open"}
+        // The same figure as the Open list below (a request waiting on him is listed once, above).
+        state={rows.length > 0 && open.length > 0 ? `${open.length} open` : undefined}
         chip={false}
       />
       <div className="mt-6 grid gap-4 lg:mt-8">

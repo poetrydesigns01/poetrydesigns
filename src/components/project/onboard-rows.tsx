@@ -241,8 +241,3 @@ export function onboardRowAction(firm: Firm, item: Pick<AttentionItem, "id" | "p
   }
   return null;
 }
-
-/** Whether a Today row is one of the new-client rows that carry their own buttons. */
-export function isOnboardRow(item: Pick<AttentionItem, "id">): boolean {
-  return !!signInNudgeKey(item) || !!meetingRowId(item);
-}

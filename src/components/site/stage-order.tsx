@@ -4,7 +4,7 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useState, type MouseEvent } from "react";
+import { useId, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { field } from "@/components/register/chips";
 import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
@@ -15,22 +15,42 @@ import { formatShortDate, shortWeekdayDate } from "@/lib/format";
 import type { Tone } from "@/lib/portal";
 import { SITE_HREF, STAGE_ORDER_PROBLEM_WORDS, type StageOrderLine, type StageOrderProblem } from "@/lib/site-stages";
 import { Icon, PanelHead } from "./site-kit";
+import { unitWords } from "@/lib/words";
 
-// Ordering inside the open stage: one dropdown of materials ("This stage" first, the stage's
-// own list, then "All materials", the whole list: firm.stageOrderOptions, Poetry 12 Dec), how
-// much, and the day it is needed. It is raised as a material request, so it reaches procurement
-// with the project code and the engineer's name on it. Below, what was ordered for the stage,
-// each with where it stands in the site's words: Requested, Accepted, Dispatched, Received.
+// Requesting materials inside the open stage: one dropdown of materials ("This stage" first, the
+// stage's own list, then "All materials", the whole list: firm.stageOrderOptions, Poetry 12 Dec),
+// how much, and the day it is needed. It is raised as a material request, so it reaches
+// procurement with the project code and the engineer's name on it. Below, what was requested for
+// the stage, each with where it stands in the site's words: Requested, Accepted, Dispatched,
+// Received. The site's word is "request" everywhere (audit F54); procurement's PO is an "order".
+// A task's "Request" opens this form filled for its material (?m=&sub=&qty=&need=).
 
 /** Where the full request form opens (an older page offers it beside the stage's list). */
 const OTHER_MATERIAL_HREF = "/staff/site/request?other=1";
 
 function shortNo(no: string): string {
-  return no.replace(/^MR-\d{4}-/, "MR ");
+  return no.replace(/^MR-\d{4}-/, "Request ");
+}
+
+function onPop(change: () => void) {
+  window.addEventListener("popstate", change);
+  return () => window.removeEventListener("popstate", change);
+}
+
+/** The address's query ("" on the server and on the first paint). */
+function useLocationSearch(): string {
+  return useSyncExternalStore(
+    onPop,
+    () => window.location.search,
+    () => "",
+  );
 }
 
 /** A request's step as a chip: grey not sent, amber requested, the progress colour on its way, green received. */
 const SITE_STEP_TONE: Record<RequestView["siteStep"], Tone> = { 0: "locked", 1: "waiting", 2: "progress", 3: "progress", 4: "done" };
+
+/** One line's quantity above this is asked about once before it is sent: no house takes 1,00,000 of anything. */
+const ORDER_QTY_CHECK = 100000;
 
 /**
  * What was ordered for a stage, newest first, each with its site status. Each opens the site's
@@ -46,10 +66,10 @@ export function StageRequests({
   stage: number;
   hrefOf?: (r: RequestView) => string | null;
 }) {
-  if (requests.length === 0) return <p className="px-2 pb-1 text-15 text-ink-soft">Nothing ordered for this stage yet</p>;
+  if (requests.length === 0) return <p className="px-2 pb-1 text-15 text-ink-soft">Nothing requested for this stage yet</p>;
   const box = "flex min-h-11 items-center justify-between gap-3 px-3 py-2";
   return (
-    <ul className="grid gap-1" aria-label={`Ordered for stage ${stage}`}>
+    <ul className="grid gap-1" aria-label={`Requested for stage ${stage}`}>
       {requests.map((r) => {
         const href = hrefOf(r);
         const body = (
@@ -102,15 +122,25 @@ export function OrderMaterials({
   const pause = usePause();
   const ids = useId();
   const list = firm.stageMaterials(projectId);
-  const [key, setKey] = useState("");
-  const [qtyText, setQtyText] = useState("");
-  const [picked, setNeededBy] = useState<string | null>(null);
+  // A task's "Request" names a material: the form opens filled with it until the engineer changes it.
+  const search = useLocationSearch();
+  const [chosenKey, setKey] = useState<string | null>(null);
+  const [chosenQty, setQtyText] = useState<string | null>(null);
+  const [chosenDate, setNeededBy] = useState<string | null>(null);
   const [lines, setLines] = useState<StageOrderLine[]>([]);
   const [problem, setProblem] = useState<StageOrderProblem | null>(null);
   const [sent, setSent] = useState<string | null>(null);
+  // A quantity far above what one house takes is asked about once (an extra zero, a slip).
+  const [bigAsked, setBigAsked] = useState("");
 
   if (!list || (n !== undefined && list.stage !== n)) return null;
   const options = firm.stageOrderOptions(projectId, list.stage);
+  const asked = new URLSearchParams(search);
+  const askedKey = options.all.find((l) => l.material === asked.get("m") && l.sub === (asked.get("sub") ?? ""))?.key ?? "";
+  const key = chosenKey ?? askedKey;
+  const qtyText = chosenQty ?? (askedKey && Number(asked.get("qty")) > 0 ? String(Number(asked.get("qty"))) : "");
+  const askedDate = askedKey && (asked.get("need") ?? "") >= list.earliestNeededBy ? asked.get("need") : null;
+  const picked = chosenDate ?? askedDate;
   const may = demo.mayActOnSite(projectId, person);
   const busy = pause.pending !== null;
   const offered = options.all.find((l) => l.key === key) ?? null;
@@ -141,11 +171,13 @@ export function OrderMaterials({
     const wrong = firm.checkStageOrder(projectId, all, neededBy, person);
     if (wrong) return setProblem(wrong);
     setProblem(null);
+    const big = all.filter((l) => l.qty > ORDER_QTY_CHECK).map((l) => `${l.material}:${l.sub}:${l.qty}`).join("|");
+    if (big && bigAsked !== big) return setBigAsked(big);
     const sending = all;
     const { orderStageMaterials } = demo;
     pause.start({
       verb: "Sending",
-      what: `Material order for stage ${list.stage}, ${list.projectName}`,
+      what: `Material request for stage ${list.stage}, ${list.projectName}`,
       origin: event.currentTarget,
       commit: () => {
         const result = orderStageMaterials(projectId, sending, neededBy, person);
@@ -159,7 +191,7 @@ export function OrderMaterials({
 
   return (
     <section id={id} className="site-jump glass grid gap-3 p-2 sm:p-3" aria-labelledby={`${ids}-title`}>
-      <PanelHead id={`${ids}-title`} title="Order materials" icon="box">
+      <PanelHead id={`${ids}-title`} title="Request materials" icon="box">
         {other && may && (
           <Link href={OTHER_MATERIAL_HREF} className="link inline-flex min-h-11 items-center px-2 text-15 text-ink">
             Other material
@@ -170,7 +202,7 @@ export function OrderMaterials({
       {may && (
         <div className="grid gap-3 px-1">
           {lines.length > 0 && (
-            <ul className="grid gap-1.5" aria-label="In this order">
+            <ul className="grid gap-1.5" aria-label="In this request">
               {lines.map((l, i) => {
                 const line = lineOf(l);
                 const name = line?.label ?? `${l.material}, ${l.sub}`;
@@ -233,7 +265,7 @@ export function OrderMaterials({
             </div>
             <div>
               <label htmlFor={`${ids}-qty`} className="lettering text-ink-soft">
-                Quantity{offered ? `, ${offered.unit}` : ""}
+                Quantity{offered ? `, ${unitWords(offered.unit)}` : ""}
               </label>
               <div className="relative mt-1">
                 <input
@@ -252,7 +284,7 @@ export function OrderMaterials({
                 />
                 {offered && (
                   <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-15 text-ink-soft">
-                    {offered.unit}
+                    {unitWords(offered.unit)}
                   </span>
                 )}
               </div>
@@ -277,6 +309,15 @@ export function OrderMaterials({
             </div>
           </div>
 
+          {!problem && bigAsked && bigAsked === all.filter((l) => l.qty > ORDER_QTY_CHECK).map((l) => `${l.material}:${l.sub}:${l.qty}`).join("|") && (
+            <p className="late-text text-15" role="alert">
+              {all
+                .filter((l) => l.qty > ORDER_QTY_CHECK)
+                .map((l) => `${l.qty.toLocaleString("en-IN")} ${lineOf(l)?.unit ?? ""}`.trim())
+                .join(", ")}{" "}
+              is far more than one house takes. Check the quantity, or press Send again if it is right.
+            </p>
+          )}
           {problem ? (
             <p id={`${ids}-problem`} className="late-text text-15" role="alert">
               {STAGE_ORDER_PROBLEM_WORDS[problem]}
@@ -297,7 +338,7 @@ export function OrderMaterials({
             </button>
             <button type="button" className="btn btn-primary gap-2" aria-disabled={busy ? true : undefined} onClick={send}>
               <Icon name="send" />
-              {all.length > 1 ? `Send ${all.length} items` : "Send order"}
+              {all.length > 1 ? `Send ${all.length} items` : "Send request"}
             </button>
           </div>
         </div>

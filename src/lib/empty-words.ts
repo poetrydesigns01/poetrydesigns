@@ -67,7 +67,7 @@ export function emptyProjects(firm: FirmLike, role: StaffRole, person: PersonId)
       return { words: `${firstOf(firm, "projectManager")} assigns your first site`, from: fromOf(pm), action: null, icon: "hammer" };
     }
     case "finance": {
-      if (me && isAccounts(me)) return { words: "Payment schedule coming", from: null, action: null, icon: "rupee" };
+      if (me && isAccounts(me)) return { words: "Instalments appear here once the first client signs up", from: null, action: null, icon: "rupee" };
       if (isProcurementLead(person)) return { words: "Requests from site appear here", from: null, action: null, icon: "box" };
       return { words: "Requests from site appear here", from: fromOf(postHolder(firm, "procurementLead")), action: null, icon: "box" };
     }
@@ -102,7 +102,7 @@ export function emptyPlace(firm: FirmLike, href: string): EmptyWork {
     case "/staff/architect/requests":
       return none("Client changes and the site's questions appear here", "alert");
     case "/staff/architect/tasks":
-      return none(`Your first drawings come from ${firstOf(firm, "headArchitect")}`, "file", null, fromOf(postHolder(firm, "headArchitect")));
+      return none(`${firstOf(firm, "headArchitect")} sets your tasks`, "check", null, fromOf(postHolder(firm, "headArchitect")));
     case "/staff/architect/team":
       return none("Your team's drawings appear here", "users");
     case "/staff/site/tasks":
@@ -110,7 +110,7 @@ export function emptyPlace(firm: FirmLike, href: string): EmptyWork {
     case "/staff/site/drawings":
       return none("No drawings yet", "file");
     case "/staff/site/requests":
-      return none("Orders you send appear here", "box");
+      return none("Requests you send appear here", "box");
     case "/staff/finance/requests":
       return none("Requests from site appear here", "box");
     case "/staff/finance/money":

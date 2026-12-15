@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { stageChip } from "@/components/admin/admin-data";
 import { Icon, Meter } from "@/components/admin/glass-kit";
 import { Brand } from "@/components/brand";
@@ -140,8 +140,6 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
   const role = useStaffRole();
   const pathname = usePathname();
   const onChat = pathname.startsWith(PROJECT_HREF.chat(projectId));
-  const navRef = useRef<HTMLElement>(null);
-  const activeRef = useRef<HTMLAnchorElement>(null);
   // The server draws the page before it knows who is signed in, so the name waits for the tab's
   // session: business development must never see it flash before the code.
   const ready = useStoreReady();
@@ -194,17 +192,6 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
   useEffect(() => {
     if (!onChat) rememberProjectTab(projectId, pathname);
   }, [projectId, pathname, onChat]);
-  // On a phone the open tab may sit past the edge of the scrolling row: bring it into view.
-  useEffect(() => {
-    const nav = navRef.current;
-    const tab = activeRef.current;
-    if (!nav || !tab || nav.scrollWidth <= nav.clientWidth) return;
-    const left = tab.getBoundingClientRect().left - nav.getBoundingClientRect().left + nav.scrollLeft;
-    const right = left + tab.offsetWidth;
-    if (left < nav.scrollLeft || right > nav.scrollLeft + nav.clientWidth) {
-      nav.scrollLeft = Math.max(0, left - (nav.clientWidth - tab.offsetWidth) / 2);
-    }
-  }, [pathname]);
   // The way back: Projects for the site and the architect, whose project card opens this record;
   // the role's Today for the rest, where the project's rows are.
   const home = opensProjectScreen(role) ? { label: HOME_LABEL, href: HOME_HREF[role] } : todayPlace(role);
@@ -355,26 +342,25 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
           </>
         ) : (
           <>
-            {/* A phone scrolls the row sideways inside itself; from 768 px the pills wrap. Beside the
-                chat (1280 to 1439 px) the pills sit closer, so all nine keep one line. The site's
+            {/* The pills wrap, on a phone too, so every tab is in sight: none hides off the edge of
+                a row that scrolls sideways with no scrollbar (F68). Beside the chat (1280 to 1439
+                px) the pills sit closer, so all nine keep one line. The site's
                 four pills stand two by two on a phone, every one in sight and big enough for a
                 thumb, and in one row from 640 px. */}
             <nav
-              ref={navRef}
               aria-label="Project record"
-              className={`glass mt-4 rounded-3xl p-1 ${few ? "" : "overflow-x-auto [scrollbar-width:none] md:overflow-visible [&::-webkit-scrollbar]:hidden"}`}
+              className="glass mt-4 rounded-3xl p-1"
             >
               <ul
                 className={
                   few
                     ? "grid grid-cols-2 gap-1 sm:flex sm:flex-wrap"
-                    : "flex min-w-max gap-1 md:min-w-0 md:flex-wrap xl:gap-0.5 min-[1440px]:gap-1"
+                    : "flex flex-wrap gap-1 xl:gap-0.5 min-[1440px]:gap-1"
                 }
               >
                 {tabs.map((t) => (
                   <li key={t.key}>
                     <Link
-                      ref={t === active ? activeRef : undefined}
                       href={`${base}${t.path}`}
                       aria-current={t === active ? "page" : undefined}
                       className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-4 text-15 text-ink hover:bg-white/60 aria-[current=page]:bg-rosewood aria-[current=page]:font-semibold aria-[current=page]:text-lime ${

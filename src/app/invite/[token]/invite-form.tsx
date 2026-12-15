@@ -12,7 +12,8 @@ import { PASSWORD_RULE, useDemo, useFirm, useInvite, useStoreReady } from "@/lib
 // The invite card: who set it up, the ID she signs in with from now on, and the password rule.
 // Setting a password keeps a salted hash of it in this tab (never the password itself), makes
 // her sign-in and opens her home. A link may be used again to set a new password: the office
-// sends the same link when someone forgets theirs.
+// sends the same link when someone forgets theirs. That is for this build only (audit F63): with
+// a back end each link is single use and expires, and a forgotten password gets a fresh link.
 
 const input =
   "glass-field block min-h-12 w-full px-3.5 text-17 text-ink placeholder:text-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brass";

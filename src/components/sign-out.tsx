@@ -5,17 +5,21 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useFinishPause } from "@/components/register/recording-pause";
 import { useDemo } from "@/lib/demo-core";
 
 // The way out of the portal: the session ends and the first screen opens. Everything done
-// in the tab is kept, so the next person to sign in sees the same record.
+// in the tab is kept, so the next person to sign in sees the same record. A decision still in its
+// five-second pause is recorded first, as the person who made it.
 
 /** Ends the session and opens the sign-in screen. `before` closes the menu it sits in. */
 function useSignOut(before?: () => void): () => void {
   const { signOut } = useDemo();
+  const finishPause = useFinishPause();
   const router = useRouter();
   return () => {
     before?.();
+    finishPause();
     signOut();
     router.push("/");
   };

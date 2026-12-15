@@ -166,7 +166,10 @@ export function FloorPlan({
   version,
   changedFrom,
   thumb = false,
+  house,
 }: {
+  /** The house the sheet is drawn for, on its title block: "Iyer Farm Cottage". */
+  house?: string;
   designId: string;
   title: string;
   sheet: string;
@@ -295,7 +298,7 @@ export function FloorPlan({
         <rect x="484" y="536" width="300" height="48" stroke={INK} strokeWidth="1" opacity="0.5" />
         <line x1="684" y1="536" x2="684" y2="584" stroke={INK} strokeWidth="1" opacity="0.5" />
         <text x="494" y="556" fill={INK} fontSize="13" fontFamily="var(--font-display)" fontWeight="500">{title}</text>
-        <text x="494" y="574" fill={INK} fontSize="11" fontFamily={SANS} opacity="0.75">Iyer Residence, scale 1:100</text>
+        <text x="494" y="574" fill={INK} fontSize="11" fontFamily={SANS} opacity="0.75">{house ? `${house}, scale 1:100` : "Scale 1:100"}</text>
         <text x="694" y="556" fill={INK} fontSize="12" fontFamily={SANS} fontWeight="600">{sheet}</text>
         <text x="694" y="574" fill={INK} fontSize="11" fontFamily={SANS} opacity="0.75">
           {was ? `Versions ${changedFrom} and ${version}` : `Version ${version}`}

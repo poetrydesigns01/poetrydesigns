@@ -23,6 +23,7 @@ import { Icon, PanelHead, materialChip, requestHref, requestStatus } from "./sit
 import { PRESETS, STEP, howManyWords } from "./site-words";
 import "./site.css";
 import { today } from "@/lib/clock";
+import { daysLateText, daysText } from "@/lib/words";
 
 // "Other material": the full request from site, for anything the open stage's own list does
 // not have: the task, the material, the grade, how many, and the day it is needed, at least
@@ -209,7 +210,7 @@ function RequestForm({ prefill }: { prefill: Prefill }) {
             <Icon name="check" />
           </span>
           <div className="grid min-w-0 flex-1 gap-0.5">
-            <p className="text-15 font-semibold text-ink">Sent · {sentRequest.no.replace(/^MR-\d{4}-/, "MR ")}</p>
+            <p className="text-15 font-semibold text-ink">Sent · {sentRequest.no.replace(/^MR-\d{4}-/, "Request ")}</p>
             <p className="text-13 text-ink-soft">Need {formatShortDate(sentRequest.neededBy)}</p>
           </div>
           {sentStatus && <StatusChip tone={sentStatus.tone}>{sentStatus.words}</StatusChip>}
@@ -428,7 +429,7 @@ function RequestForm({ prefill }: { prefill: Prefill }) {
               <div id={`${ids}-lead`} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-brick/10 px-3 py-2" role="alert">
                 <Icon name="clock" className="size-5 text-brick" />
                 <p className="min-w-0 flex-1 text-15">
-                  <span className="late-text">Too late · under {REQUEST_LEAD_DAYS} d</span>
+                  <span className="late-text">Too late · under {daysText(REQUEST_LEAD_DAYS)}</span>
                   <span className="text-ink"> · earliest {shortWeekdayDate(lead.earliestNeededBy)}</span>
                 </p>
                 <button
@@ -513,7 +514,7 @@ function RequestForm({ prefill }: { prefill: Prefill }) {
                           </span>
                         </span>
                         <StatusChip tone={late ? "late" : x.daysToRequest <= 2 ? "waiting" : "locked"}>
-                          {late ? `${-x.daysToRequest} d late` : x.daysToRequest === 0 ? "Today" : `By ${formatShortDate(x.requestBy)}`}
+                          {late ? daysLateText(-x.daysToRequest) : x.daysToRequest === 0 ? "Today" : `By ${formatShortDate(x.requestBy)}`}
                         </StatusChip>
                       </Link>
                     </li>

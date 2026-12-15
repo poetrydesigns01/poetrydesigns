@@ -6,11 +6,13 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { DrawingRow } from "@/components/drawings/drawing-kit";
+import { InstructionCard } from "@/components/inbox/instruction-card";
 import { useProjectViewer } from "@/components/project/viewer";
 import { StatusChip } from "@/components/register/status-chip";
 import { ProgressPanel } from "@/components/site/progress";
 import { Icon, PanelHead, ProgressBar, byUrgency, taskTone, type IconName } from "@/components/site/site-kit";
-import { CompleteStage } from "@/components/site/stage-form";
+import type { Tone } from "@/lib/portal";
+import { CompleteStage, ReopenStage } from "@/components/site/stage-form";
 import { OrderMaterials, StageRequests } from "@/components/site/stage-order";
 import { TaskCard } from "@/components/site/task-card";
 import { useDemo, useFirm, useStoreReady } from "@/lib/demo-store";
@@ -21,24 +23,55 @@ import { projectTitle } from "@/lib/project-label";
 import { drawingAnchor, PROJECT_HREF, STAGE_SECTION } from "@/lib/project-routes";
 import type { SiteChangeView } from "@/lib/site-changes";
 import { ARCHITECT_PLACE_HREF, ARCHITECT_SEND_HREF, SITE_SEND_HREF, instructionAnchor } from "@/lib/staff-routes";
-import { DrawingsLine, INSTRUCTION_ICON, holdLine, useLocationHash } from "./role-kit";
+import { AskArchitect } from "./ask-architect";
+import { INSTRUCTION_ICON, holdLine, useLocationHash, whenWords } from "./role-kit";
 
 // One construction stage's own screen (Poetry, 12 Dec, D6): /staff/projects/<id>/stage/<n>. The
 // same screen for the project engineer, the Project Manager and the architect; the office reads
 // it too. One level down from the project screen, with the way back on top.
 //
-//   - The stage: its work, how far it has got and its clock in words (no money), the drawings
-//     line (red "2 of 5 drawings not issued", green "Drawings issued · 4 Dec") and, in red, the
+//   - The stage: its work, how far it has got and its clock in words (no money) and, in red, the
 //     customer delay. A held stage says why in a banner that opens the client change or Tasks.
-//   - Then its parts, one under another, with a jump row on a phone: Photos (this stage's
-//     uploads, the newest large; site people on the open stage add photos and video), Drawings
-//     (each drawing with its own actions and questions), Order (the open stage: one dropdown
-//     of this stage's materials, then all materials) and Work (the stage's tasks, the
-//     instructions and holds sent for it, its client changes and Complete stage).
+//     The drawings line (red "2 of 5 drawings not issued", green "Drawings issued · 4 Dec") is
+//     the Drawings row's own line, below.
+//   - Then its parts as four closed rows, each with one line of how it stands and opening one
+//     level down (audit F47): Photos (this stage's uploads, the newest large; site people on
+//     the open stage add photos and video), Drawings (each drawing with its own actions and
+//     questions), Materials (the open stage: one dropdown of this stage's materials, then all
+//     materials) and Work (the stage's tasks, the instructions, holds and questions for it, and
+//     its client changes). A row or notification that names a part (or a drawing, an
+//     instruction in it) opens that part.
+//   - At the foot, for the site: "Ask the architect" (audit F41) and Complete stage.
 //
 // The architect sees the same parts without the site's actions, and "Send instruction to site".
 
-type Part = { id: string; label: string; icon: IconName };
+type Part = { id: string; label: string; icon: IconName; status: string; tone: Tone };
+
+/** The part an address's #anchor lies in: the part itself, a drawing's row, an instruction's card, Complete stage. */
+function partOfHash(hash: string): string | null {
+  if (!hash) return null;
+  if ((Object.values(STAGE_SECTION) as string[]).includes(hash)) return hash;
+  if (hash.startsWith("drawing-")) return STAGE_SECTION.drawings;
+  if (hash.startsWith(instructionAnchor("")) || hash === "complete") return STAGE_SECTION.work;
+  return null;
+}
+
+/** One part folded under its row: the name, one line of how it stands, a chevron; it opens one level down. */
+function FoldPart({ part, open, children }: { part: Part; open: boolean; children: ReactNode }) {
+  return (
+    <details id={part.id} className="role-fold site-jump" open={open || undefined}>
+      <summary className="glass flex min-h-14 cursor-pointer items-center gap-3 px-3 py-2">
+        <span className="role-dot" data-tone={part.tone}>
+          <Icon name={part.icon} className="size-4" />
+        </span>
+        <span className="text-17 font-semibold text-ink">{part.label}</span>
+        <span className="min-w-0 flex-1 truncate text-15 text-ink-soft">{part.status}</span>
+        <Icon name="chevron" className="role-fold-mark size-5 text-ink-soft" />
+      </summary>
+      <div className="grid gap-2 pt-2">{children}</div>
+    </details>
+  );
+}
 
 /**
  * Where an instruction opens for this viewer: the site's Tasks, the change for a client change's
@@ -159,7 +192,9 @@ export function RoleStageScreen({ projectId, n }: { projectId: ProjectId; n: num
   const open = stage?.state === "open";
   const mayAct = site && demo.mayActOnSite(projectId, me);
   const tasks = screen.siteTasks ? screen.siteTasks.tasks.filter((t) => t.track !== "design").sort(byUrgency) : [];
-  const instructions = screen.instructions.filter((i) => i.kind !== "change");
+  const instructions = screen.instructions.filter((i) => i.kind !== "change" && i.kind !== "question");
+  // The site's questions to the architect on this stage (F41): answered and closed here.
+  const questions = screen.instructions.filter((i) => i.kind === "question" && i.state !== "lifted");
   const holdOf = (changeId: string) => screen.instructions.find((i) => i.kind === "change" && i.changeId === changeId);
   // What holds the stage: an open client change first, else an order in force.
   const heldBy = screen.changes.find((c) => c.open && c.holdBy !== null) ?? null;
@@ -175,15 +210,45 @@ export function RoleStageScreen({ projectId, n }: { projectId: ProjectId; n: num
       : screen.maySend && site && screen.viewer.projectManager
         ? { href: SITE_SEND_HREF(projectId, n), label: "Send to engineers" }
         : null;
-  const hasOrder = open;
-  const hasWork = open || instructions.length > 0 || screen.changes.length > 0 || send !== null;
-  const parts: Part[] = [
-    { id: STAGE_SECTION.photos, label: "Photos", icon: "camera" },
-    { id: STAGE_SECTION.drawings, label: "Drawings", icon: "sheet" },
-    ...(hasOrder ? [{ id: STAGE_SECTION.order, label: "Order", icon: "box" as const }] : []),
-    ...(hasWork ? [{ id: STAGE_SECTION.work, label: "Work", icon: "hammer" as const }] : []),
-  ];
+  const hasOrder = open || screen.requests.length > 0;
+  const hasWork = open || instructions.length > 0 || questions.length > 0 || screen.changes.length > 0 || send !== null;
   const barTone = row.state === "complete" ? "done" : held || row.late ? "late" : "progress";
+  // One line for each part's row.
+  const weekly = firm.weeklyProgress(projectId);
+  const posted = weekly.entries.filter((x) => x.stage === n);
+  const owed = open && (weekly.state === "due" || weekly.state === "late");
+  const photoStatus = owed || (open && weekly.state === "upcoming") ? weekly.dueWords : posted[0] ? `Last posted ${whenWords(posted[0].at)}` : "None yet";
+  // In the site's own status words (F54): "on its way" only with an order out and not yet in;
+  // the rest as My requests says them ("1 requested", "1 accepted").
+  const live = screen.requests.filter((r) => !r.queued && r.siteStatus !== "received");
+  const coming = live.length;
+  const onWay = live.filter((r) => r.pos.some((po) => !po.receivedAt)).length;
+  const otherWords = [...new Set(live.filter((r) => !r.pos.some((po) => !po.receivedAt)).map((r) => r.siteStatusWords))].map(
+    (words) => `${live.filter((r) => !r.pos.some((po) => !po.receivedAt) && r.siteStatusWords === words).length} ${words.toLowerCase()}`,
+  );
+  const materialStatus =
+    screen.requests.length === 0
+      ? "Nothing requested"
+      : coming > 0
+        ? [onWay > 0 ? `${onWay} on ${onWay === 1 ? "its" : "their"} way` : "", ...otherWords].filter(Boolean).join(" · ")
+        : "All received";
+  const asked = questions.filter((q) => q.state === "new").length;
+  const answered = questions.filter((q) => q.state === "done").length;
+  const workBits = [
+    row.state !== "design" && row.state !== "locked" ? `${screen.percent}%` : "",
+    held ? "On hold" : "",
+    asked > 0 ? `${asked} ${asked === 1 ? "question" : "questions"} asked` : "",
+    answered > 0 ? `${answered} answered` : "",
+  ].filter(Boolean);
+  const drawingTone: Tone = screen.drawingsLine.state === "issued" ? "done" : screen.drawingsLine.state === "not-issued" ? "late" : "locked";
+  const parts: Part[] = [
+    { id: STAGE_SECTION.photos, label: "Photos", icon: "camera", status: photoStatus, tone: weekly.state === "late" && open ? "late" : owed ? "waiting" : posted.length > 0 ? "done" : "locked" },
+    { id: STAGE_SECTION.drawings, label: "Drawings", icon: "sheet", status: `${screen.drawingsLine.words}${screen.drawingsLine.flagged > 0 ? ` · ${screen.drawingsLine.flagged} flagged` : ""}`, tone: drawingTone },
+    ...(hasOrder ? [{ id: STAGE_SECTION.order, label: "Materials", icon: "box" as const, status: materialStatus, tone: (coming > 0 ? "progress" : screen.requests.length > 0 ? "done" : "locked") as Tone }] : []),
+    ...(hasWork ? [{ id: STAGE_SECTION.work, label: "Work", icon: "hammer" as const, status: workBits.join(" · ") || "Nothing yet", tone: (asked > 0 ? "waiting" : barTone) as Tone }] : []),
+  ];
+  const partBy = (id: string) => parts.find((x) => x.id === id);
+  const openPart = partOfHash(hash);
 
   return (
     <div className="site-screen @container">
@@ -216,7 +281,6 @@ export function RoleStageScreen({ projectId, n }: { projectId: ProjectId; n: num
         ) : (
           <p className="text-15 text-ink-soft">The stages open after the design</p>
         )}
-        <DrawingsLine line={screen.drawingsLine} href={`#${STAGE_SECTION.drawings}`} />
         {screen.customerDelay.days > 0 && (
           <p className="role-line" data-tone="late">
             <Icon name="pause" className="size-4.5" />
@@ -256,18 +320,12 @@ export function RoleStageScreen({ projectId, n }: { projectId: ProjectId; n: num
         </section>
       )}
 
-      <nav aria-label="In this stage" className="grid gap-2 lg:hidden" style={{ gridTemplateColumns: `repeat(${parts.length}, minmax(0, 1fr))` }}>
-        {parts.map((part) => (
-          <a key={part.id} href={`#${part.id}`} className="role-jump glass">
-            <Icon name={part.icon} />
-            {part.label}
-          </a>
-        ))}
-      </nav>
+      <FoldPart part={parts[0]} open={openPart === STAGE_SECTION.photos}>
+        <ProgressPanel projectId={projectId} person={me} n={n} />
+      </FoldPart>
 
-      <ProgressPanel id={STAGE_SECTION.photos} projectId={projectId} person={me} n={n} />
-
-      <section id={STAGE_SECTION.drawings} className="site-jump glass grid gap-2 p-2 sm:p-3" aria-labelledby={`${ids}-drawings`}>
+      <FoldPart part={parts[1]} open={openPart === STAGE_SECTION.drawings}>
+      <section className="glass grid gap-2 p-2 sm:p-3" aria-labelledby={`${ids}-drawings`}>
         <PanelHead id={`${ids}-drawings`} title="Drawings" icon="sheet" count={screen.drawings.length || undefined}>
           <Link href={PROJECT_HREF.drawings(projectId)} className="link inline-flex min-h-11 items-center px-2 text-15 text-ink">
             All drawings
@@ -283,19 +341,24 @@ export function RoleStageScreen({ projectId, n }: { projectId: ProjectId; n: num
           </ul>
         )}
       </section>
+      </FoldPart>
 
-      {hasOrder &&
-        (screen.mayOrder ? (
-          <OrderMaterials id={STAGE_SECTION.order} projectId={projectId} person={me} other={false} n={n} />
-        ) : (
-          <section id={STAGE_SECTION.order} className="site-jump glass grid gap-2 p-2 sm:p-3" aria-labelledby={`${ids}-order`}>
-            <PanelHead id={`${ids}-order`} title="Materials ordered" icon="box" count={screen.requests.length || undefined} />
-            <StageRequests requests={screen.requests} stage={n} hrefOf={site ? undefined : () => PROJECT_HREF.sheet(projectId)} />
-          </section>
-        ))}
+      {hasOrder && partBy(STAGE_SECTION.order) && (
+        <FoldPart part={partBy(STAGE_SECTION.order) as Part} open={openPart === STAGE_SECTION.order}>
+          {open && screen.mayOrder ? (
+            <OrderMaterials projectId={projectId} person={me} other={false} n={n} />
+          ) : (
+            <section className="glass grid gap-2 p-2 sm:p-3" aria-labelledby={`${ids}-order`}>
+              <PanelHead id={`${ids}-order`} title="Materials requested" icon="box" count={screen.requests.length || undefined} />
+              <StageRequests requests={screen.requests} stage={n} hrefOf={site ? undefined : () => PROJECT_HREF.sheet(projectId)} />
+            </section>
+          )}
+        </FoldPart>
+      )}
 
-      {hasWork && (
-        <section id={STAGE_SECTION.work} className="site-jump grid gap-2" aria-labelledby={`${ids}-work`}>
+      {hasWork && partBy(STAGE_SECTION.work) && (
+        <FoldPart part={partBy(STAGE_SECTION.work) as Part} open={openPart === STAGE_SECTION.work}>
+        <section className="grid gap-2" aria-labelledby={`${ids}-work`}>
           <div className="glass px-2 py-1 sm:px-3">
             <PanelHead id={`${ids}-work`} title="Work" icon="hammer" count={open && tasks.length > 0 ? tasks.length : undefined}>
               {send && (
@@ -306,6 +369,14 @@ export function RoleStageScreen({ projectId, n }: { projectId: ProjectId; n: num
               )}
             </PanelHead>
           </div>
+
+          {questions.length > 0 && (
+            <ul className="grid gap-2" aria-label="Questions to the architect">
+              {questions.map((q) => (
+                <InstructionCard key={q.id} x={q} me={me} showHouse={false} />
+              ))}
+            </ul>
+          )}
 
           {(instructions.length > 0 || screen.changes.length > 0) && (
             <ul className="glass grid gap-1 p-1.5" aria-label="Instructions and client changes">
@@ -339,19 +410,26 @@ export function RoleStageScreen({ projectId, n }: { projectId: ProjectId; n: num
               </ul>
             ))}
 
-          {open && mayAct && stage && (
-            <CompleteStage
-              id="complete"
-              project={project}
-              stage={stage}
-              tasks={tasks}
-              person={me}
-              problem={screen.completeProblem}
-              photosAnchor={STAGE_SECTION.photos}
-            />
-          )}
         </section>
+        </FoldPart>
       )}
+
+      {/* The foot, for the site: a question to the architect (F41), then Complete stage. */}
+      {site && <AskArchitect projectId={projectId} n={n} by={me} />}
+
+      {open && mayAct && stage && (
+        <CompleteStage
+          id="complete"
+          project={project}
+          stage={stage}
+          tasks={tasks}
+          person={me}
+          problem={screen.completeProblem}
+          photosAnchor={STAGE_SECTION.photos}
+        />
+      )}
+
+      {stage?.state === "complete" && screen.mayReopen && <ReopenStage projectId={projectId} projectName={project.name} n={n} person={me} />}
     </div>
   );
 }

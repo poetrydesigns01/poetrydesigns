@@ -19,11 +19,12 @@ import type { PersonId } from "@/lib/firm-data";
 import type { ProjectView } from "@/lib/firm";
 import { addDays, dayCount, formatDate } from "@/lib/format";
 
-// The timeline of the house she is looking at: planned and expected handover, the weekly plan as on Poetry's
-// schedule sheet (from 768 px), then her stages: each opens to the weeks the site posted while
-// it was built (photos, how far, remarks), the requests and changes on site she raised inside it
-// and "Request change" while it is not finished (the only place she asks for one); then the
-// days her approved changes added, and what the changes waiting on her would add.
+// The timeline of the house she is looking at: planned and expected handover, then her stages:
+// each opens to "Request change" while it is not finished (the only place she asks for one), the
+// requests and changes on site she raised inside it, and the weeks the site posted while it was
+// built (photos, how far, remarks); then the weekly plan as on Poetry's schedule sheet behind "See
+// week by week" (from 768 px), the days her approved changes added, and what the changes waiting
+// on her would add.
 
 export default function TimelinePage() {
   const house = useClientHouse();
@@ -97,9 +98,6 @@ function Timeline({ project, viewer }: { project: ProjectView; viewer: PersonId 
         </section>
       )}
 
-      <div className="hidden md:block">
-        <WeekGantt timeline={timeline} />
-      </div>
       <TimelineList
         timeline={timeline}
         requests={requests}
@@ -108,6 +106,14 @@ function Timeline({ project, viewer }: { project: ProjectView; viewer: PersonId 
         mayAsk={asClient}
         portalFrom={project.portalFrom}
       />
+
+      {/* The weekly plan as on Poetry's schedule sheet, from 768 px, closed until she asks for it. */}
+      <details className="glass hidden p-2 sm:p-3 md:block">
+        <summary className="flex min-h-11 cursor-pointer items-center px-3 text-17 font-semibold text-ink">See week by week</summary>
+        <div className="pt-2">
+          <WeekGantt timeline={timeline} />
+        </div>
+      </details>
 
       <div className="grid items-start gap-4 md:grid-cols-2 lg:gap-5">
         <section className="glass flex flex-col p-2 sm:p-3" aria-labelledby="added-title">

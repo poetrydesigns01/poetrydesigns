@@ -12,7 +12,7 @@ export type RequestTask = {
   /** Plan task id ("iyer-m4-ff-blocks"), or `${projectId}-m${n}` when the request names no task. */
   key: string;
   milestone: number;
-  /** "FF block work", or the milestone's own words when the request names no task. */
+  /** "First floor block work", or the milestone's own words when the request names no task. */
   name: string;
 };
 

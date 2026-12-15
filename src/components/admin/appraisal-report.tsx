@@ -26,6 +26,7 @@ import { type PersonId } from "@/lib/firm-data";
 import { daysBetween, formatDate, formatShortDate } from "@/lib/format";
 import { Segments } from "./glass-kit";
 import { KIND_WORDS, PERIOD_OPTIONS, ROLE_WORDS, SLOW_DAYS, daysWords, periodOf, type PeriodId } from "./appraisal-data";
+import { daysLateText, daysText } from "@/lib/words";
 
 // One person's appraisal for a period, on a sheet that prints alone: approvals handled with
 // the average and the worst wait, what is waiting on them now, then by role: client feedback
@@ -274,12 +275,12 @@ export function AppraisalReport({ person, initialPeriod }: { person: PersonId; i
                         <span className="grid min-w-0">
                           <span className="truncate text-15">{b.title}</span>
                           <span className="truncate text-13 text-ink-soft">
-                            {firm.project(b.projectId)?.name} · {formatShortDate(b.assigned)} · {daysBetween(b.assigned, b.accepted)} d
+                            {firm.project(b.projectId)?.name} · {formatShortDate(b.assigned)} · {daysText(daysBetween(b.assigned, b.accepted))}
                             {b.revisions > 0 ? ` · ${b.revisions} rev.` : ""}
                           </span>
                         </span>
                         {b.lateDays > 0 ? (
-                          <StatusChip tone="late">{`${b.lateDays} d late`}</StatusChip>
+                          <StatusChip tone="late">{daysLateText(b.lateDays)}</StatusChip>
                         ) : (
                           <StatusChip tone="done">On time</StatusChip>
                         )}

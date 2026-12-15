@@ -69,8 +69,10 @@ import { seedRecords } from "./seed";
 // The clock (Poetry, 4 Dec), stage by stage:
 // - A drawing's timeline is its list's days for the project's plot-size band (the band from
 //   the plot area BD entered; DEFAULT_PLOT_BAND with `bandMissing` when there is none).
-// - The first stage's drawings start the day the project opened (workspace.opened, or the
-//   seeded project's onboarding date). Each later stage's drawings start the day the last
+// - The first stage's drawings start the day the design is approved (the plan's Planning &
+//   Design stage done: every floor plan and elevation sheet approved), never before the project
+//   opened (workspace.opened, or the seeded project's onboarding date); a project with no plan
+//   starts at the opening (audit F25). Each later stage's drawings start the day the last
 //   drawing of the stage before was first uploaded (never before that stage itself started).
 //   Stages with no list drawing are skipped. Until then a drawing "Starts after stage N".
 // - Due = start + timeline days. Day 1 is the day after the start; on the due date it is
@@ -221,7 +223,7 @@ export type DrawingView = {
   when: string;
   /** The workflow template task it must be received before. */
   before: string;
-  /** "Footing", "GF roof slab". */
+  /** "Footing", "Ground floor roof slab". */
   beforeName: string;
   /** The construction milestone of that work. */
   milestone: number;
@@ -841,6 +843,10 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
   type Generated = {
     at: string;
     openedOn: string;
+    /** The day the first stage's clock starts: design approval (never before the opening); null until then. */
+    clockFrom: string | null;
+    /** clockFrom, or the day it is expected while the design is not approved. */
+    expectedFrom: string;
     category: CategoryId;
     planned: boolean;
     plotArea: number | null;
@@ -862,7 +868,14 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
     const found = plotBandOf(plotArea);
     const band = found ?? DEFAULT_PLOT_BAND;
     const bandLabel = plotBand(band).label;
-    generated.set(p.id, { at, openedOn: datePart(at), category: p.category, planned: !!p.plan, plotArea, band, bandMissing: !found });
+    // The clock starts at design approval (the floor plans and elevations all approved), never
+    // before the opening; a house with no plan keeps the opening. Not approved yet: not started,
+    // expected from the design's planned end.
+    const design = p.plan?.stages.find((s) => s.id === "planning-design");
+    const latest = (...days: string[]) => days.reduce((a, b) => (a > b ? a : b));
+    const clockFrom = !design ? datePart(at) : design.state === "done" && design.doneOn ? latest(datePart(at), design.doneOn) : null;
+    const expectedFrom = clockFrom ?? latest(datePart(at), design?.plannedEnd ?? datePart(at), today());
+    generated.set(p.id, { at, openedOn: datePart(at), clockFrom, expectedFrom, category: p.category, planned: !!p.plan, plotArea, band, bandMissing: !found });
     // The project's own plan dates the site work; before there is a plan, the template's week.
     const startOf = (before: string) => p.plan?.tasks.find((t) => t.templateId === before)?.plannedStart ?? siteWorkStart(anchors, before);
     for (const item of list.items) {
@@ -958,7 +971,7 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
   };
   const all: FirmEvent[] = [...(seedRecords().drawingEvents as unknown as FirmEvent[]), ...events.flatMap((e) => [e, ...issuedBefore(e)])];
   const openFlagOf = (drawingId: string) => flags.find((f) => f.drawingId === drawingId && f.answer?.answer !== "close" && !f.resolvedAt && !f.supersededAt);
-  const upload = (drawingId: string, e: { at: string; by: PersonId; file?: string; note?: string; flagId?: string }) => {
+  const upload = (drawingId: string, e: { at: string; by: PersonId; file?: string; note?: string; flagId?: string; change?: boolean }) => {
     const base = baseOf.get(drawingId);
     if (!base) return;
     const list = revs.get(drawingId) ?? [];
@@ -967,7 +980,8 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
     revs.set(drawingId, list);
     // A revision uploaded while a flag waits on the architect answers it (since 12 Dec there is
     // no Head Architect step: any open flag; an older one the Head Architect accepted too).
-    const open = openFlagOf(drawingId);
+    // A client change's revision is not a correction: it answers no flag (nor counts on the score).
+    const open = e.change ? undefined : openFlagOf(drawingId);
     if (open && !open.rectifiedRev) {
       open.rectifiedRev = rev;
       open.rectifiedAt = e.at;
@@ -975,6 +989,14 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
     }
   };
   for (const e of all) {
+    // A client change's revised drawing (audit F20) is a new revision of each sheet it changes,
+    // for the Project Manager to accept like any other; its file is the change's own upload.
+    if (e.kind === "site-change.revised") {
+      (e.drawingIds ?? []).forEach((d, i) =>
+        upload(registerDrawingId(d), { at: e.at, by: e.by, file: e.files[i] ?? e.files[0], note: e.note ? `Client change: ${e.note}` : "Client change", change: true }),
+      );
+      continue;
+    }
     if (e.kind === "drawing.sent") {
       // The site's first list: "sent" is an upload now; the engineer still receives it here.
       upload(registerDrawingId(e.drawingId), { at: e.at, by: e.by, file: e.file });
@@ -1088,7 +1110,7 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
         : state === "with-pm"
           ? f.rectifiedRev === undefined
             ? `${firstOf(f.reply?.by ?? f.architect)} replied · ${firstOf(waitingOn ?? f.by)} to check`
-            : `${firstOf(waitingOn ?? f.by)} to accept rev ${f.rectifiedRev}`
+            : `${firstOf(waitingOn ?? f.by)} to accept revision ${f.rectifiedRev}`
           : state === "resolved"
             ? f.kind === "late" ? "Accepted" : f.rectifiedRev === undefined ? "Answered" : "Corrected"
             : f.supersededAt
@@ -1183,7 +1205,7 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
     return first ? datePart(first.at) : null;
   };
   const later = (a: string, b: string) => (a > b ? a : b);
-  type Clock = { startedOn: string | null; afterStage: number | null; expectedStart: string };
+  type Clock = { startedOn: string | null; afterStage: number | null; expectedStart: string; afterDesign?: boolean };
   type StageClock = { startedOn: string | null; afterStage: number | null; uploadedOn: string | null };
   const clocks = new Map<string, Clock>();
   const stageClocks = new Map<ProjectId, Map<number, StageClock>>();
@@ -1193,15 +1215,15 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
     let prev: { no: number; startedOn: string | null; expectedStart: string; uploadedOn: string | null; expectedFinish: string } | null = null;
     for (const no of [...new Set(listed.map((b) => b.stage))].sort((a, b) => a - b)) {
       const ds = listed.filter((b) => b.stage === no);
-      // The first stage starts at the opening; a later one the day the stage before was all uploaded.
-      const startedOn: string | null = !prev ? g.openedOn : prev.startedOn !== null && prev.uploadedOn !== null ? later(prev.startedOn, prev.uploadedOn) : null;
-      const expectedStart: string = startedOn ?? (prev ? later(prev.expectedStart, prev.expectedFinish) : g.openedOn);
+      // The first stage starts at design approval; a later one the day the stage before was all uploaded.
+      const startedOn: string | null = !prev ? g.clockFrom : prev.startedOn !== null && prev.uploadedOn !== null ? later(prev.startedOn, prev.uploadedOn) : null;
+      const expectedStart: string = startedOn ?? (prev ? later(prev.expectedStart, prev.expectedFinish) : g.expectedFrom);
       const uploads = ds.map((b) => firstUploadOn(b.id));
       const uploadedOn = uploads.every((u): u is string => u !== null) ? uploads.reduce((a, u) => later(a, u), uploads[0]) : null;
       // When the stage should be done: each drawing's first upload, or its due date (never before today).
       const expectedFinish = ds.reduce((acc, b, i) => later(acc, uploads[i] ?? later(today(), dueFrom(expectedStart, b.timelineDays))), expectedStart);
       const afterStage = startedOn === null && prev ? prev.no : null;
-      for (const b of ds) clocks.set(b.id, { startedOn, afterStage, expectedStart });
+      for (const b of ds) clocks.set(b.id, { startedOn, afterStage, expectedStart, afterDesign: startedOn === null && !prev });
       byStage.set(no, { startedOn, afterStage, uploadedOn });
       prev = { no, startedOn, expectedStart, uploadedOn, expectedFinish };
     }
@@ -1238,7 +1260,12 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
             ? "due-today"
             : "running";
     // The group before is Poetry's own drawing group, not a building stage: name it by its work.
-    const waitWords = c.afterStage !== null ? `Starts after the ${drawingStage(c.afterStage).name.toLowerCase()} drawings` : "Not started";
+    const waitWords =
+      c.afterStage !== null
+        ? `Starts after the ${drawingStage(c.afterStage).name.toLowerCase()} drawings`
+        : c.afterDesign
+          ? "Starts when the design is approved"
+          : "Not started";
     const dueWords = !pending
       ? ""
       : daysLeft === null
@@ -1282,9 +1309,9 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
       : openFlag?.state === "with-pm" && state === "received"
         ? "Answered, to check"
         : state === "received"
-          ? latest.rev > 1 ? `Rev ${latest.rev} accepted` : "Accepted"
+          ? latest.rev > 1 ? `Revision ${latest.rev} accepted` : "Accepted"
           : state === "uploaded"
-            ? `Rev ${latest.rev} sent`
+            ? `Revision ${latest.rev} sent`
             : overdue
               ? lateWords(daysLate)
               : startedOn
@@ -1615,7 +1642,7 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
           projectId: d.projectId,
           drawing: d,
           who: acceptorOf(d.projectId) ?? d.by,
-          what: `Accept ${d.sheet} rev ${d.rev}`,
+          what: `Accept ${d.sheet} revision ${d.rev}`,
           detail: noProjectManager(d.projectId) ? "No Project Manager" : d.title,
           since: d.uploadedAt ?? today(),
           tone: "waiting",
@@ -1711,9 +1738,12 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
     return d.by === person || p.team.head === person || p.team.architects.includes(person) || isHeadArchitect(person);
   };
   // Accept: the house's Project Manager (D2, D3), a revision not accepted yet, or an answer to his flag to check.
+  // Never while his flag is back with the architect to correct (or add the detail): the
+  // answer comes first, then he accepts or flags again.
   const canReceiveDrawing = (drawingId: string, person: PersonId) => {
     const d = drawingOf(drawingId);
     if (!d || d.rev === 0 || !acceptorsOf(d.projectId).includes(person) || projectOf(d.projectId)?.phase === "handed-over") return false;
+    if (d.openFlag?.state === "with-architect" && d.openFlag.kind !== "late") return false;
     return d.state === "uploaded" || d.openFlag?.state === "with-pm";
   };
   // Flag back: the Project Manager, on a drawing uploaded, with no flag open (or one the architect has answered).
@@ -1736,11 +1766,13 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
     if (!d || projectOf(d.projectId)?.phase === "handed-over") return false;
     return siteOn(d.projectId, person) || architectOn(d, person) || isAdmin(person);
   };
-  // Once a day: a drawing chased today waits for tomorrow before it is chased again.
+  // Once a day: a drawing chased today waits for tomorrow before it is chased again. Only on a
+  // house being built: before that the site has no work waiting on it (audit F17).
   const canChaseDrawing = (drawingId: string, person: PersonId) => {
     const d = drawingOf(drawingId);
     const chasedToday = !!d?.chasedAt && datePart(d.chasedAt) === today();
-    return !!d && d.state === "pending" && d.alert && !chasedToday && personOf(person)?.role === "site" && siteOn(d.projectId, person);
+    if (!d || projectOf(d.projectId)?.phase !== "building") return false;
+    return d.state === "pending" && d.alert && !chasedToday && personOf(person)?.role === "site" && siteOn(d.projectId, person);
   };
 
   const templateList = DRAWING_CATEGORIES.map((c) => templates[c]);

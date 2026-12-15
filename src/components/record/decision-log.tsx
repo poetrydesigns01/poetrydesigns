@@ -75,7 +75,8 @@ function rowOf(entry: LogEntry): Row {
     return { kind: "agreement", item: "Agreement", verb: "Signed", tone: "done", amount: m[1] };
   if (/^Approved the payment schedule/i.test(action))
     return { kind: "payment", item: "Payment schedule", verb: "Approved", tone: "done" };
-  if ((m = action.match(/^(Approved|Asked for changes to) the (.+), version (\d+)\.?$/)))
+  // "the final draft floor plan", or a numbered sheet by its own name with no "the" ("Draft 1").
+  if ((m = action.match(/^(Approved|Asked for changes to) (?:the )?(.+), version (\d+)\.?$/)))
     return {
       kind: "design",
       item: `${named(m[2])} v${m[3]}`,
@@ -106,8 +107,9 @@ function rowOf(entry: LogEntry): Row {
       amount: m[3],
       days: Number(m[4]),
     };
-  if ((m = action.match(/^Asked for changes to the price of (.+?)\.?$/)))
-    return { kind: "change", item: named(m[1]), verb: "Modify", tone: "waiting" };
+  // Her question on a recommended change: a question, not a request to change the price (F68).
+  if ((m = action.match(/^(?:Asked a question about|Asked for changes to the price of) (.+?)\.?$/)))
+    return { kind: "change", item: named(m[1]), verb: "Asked", tone: "waiting" };
   if ((m = action.match(/^Declined (.+?)\.?$/))) return { kind: "change", item: named(m[1]), verb: "Declined", tone: "locked" };
   if ((m = action.match(/^Asked for (.+) more of advisory time/)))
     return { kind: "hours", item: "Hours", verb: "Requested", tone: "progress", amount: `+${m[1]}` };

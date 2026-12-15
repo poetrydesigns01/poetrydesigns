@@ -144,11 +144,11 @@ function tierOf(spec: SpecSheetView): string | null {
   return spec.sheetRate > 0 ? tierLabel(spec.sheetRate) : null;
 }
 
-/** ", to the ₹2,600 spec (8-inch cement block, CB8H12_2026)", or with no rate ", to the 8-inch cement block spec (CB8H12_2026)". */
+/** ", to the ₹2,600 spec (8-inch cement block)", or with no rate ", to the 8-inch cement block spec". The sheet's code is the office's, so the client never reads it (F48). */
 function toSpec(spec: SpecSheetView | null): string {
   if (!spec) return "";
   const tier = tierOf(spec);
-  return tier ? `, to the ${tier} (${spec.name}, ${spec.code})` : `, to the ${spec.name} spec (${spec.code})`;
+  return tier ? `, to the ${tier} (${spec.name})` : `, to the ${spec.name} spec`;
 }
 
 function priceClause(s: Signed): string {
@@ -170,7 +170,7 @@ function summaryOf(deed: Deed, s: Signed): Fact[] {
 function pagesOf(deed: Deed, s: Signed, h: Hours | null): Page[] {
   const made = s.signedOn && longDate(s.signedOn) ? `This agreement is made on ${longDate(s.signedOn)}` : "This agreement is made";
   const people = [
-    deed.contact && `${deed.contact}, client relations, is the owners' point of contact.`,
+    deed.contact && `${deed.contact} is the owners' point of contact.`,
     deed.head ? `${deed.head} is the Project Head.` : "A Project Head is named for the building work.",
   ]
     .filter(Boolean)
@@ -249,7 +249,9 @@ export function AgreementPages({ house }: { house: ProjectId }) {
   const kindName = firm.templates.find((t) => t.id === p.category)?.name ?? "home";
   // The head as named at signing, never the team as it stands now.
   const headAtSigning = p.headAtSigning ? (firm.person(p.headAtSigning)?.name ?? "") : "";
-  const deed = deedOf(p, kindName, firm.person(firm.advisorOf(p.id))?.name ?? "", headAtSigning);
+  const poc = firm.person(firm.advisorOf(p.id));
+  // Her contact by his own title, as the team card and the chat name him (F68).
+  const deed = deedOf(p, kindName, poc ? `${poc.name}, ${poc.title},` : "", headAtSigning);
   const signed = signedOf(p, firm.projectSpec(p.id));
   const pages = pagesOf(deed, signed, hoursOf(firm, p));
   const facts = summaryOf(deed, signed);

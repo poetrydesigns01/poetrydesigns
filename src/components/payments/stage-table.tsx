@@ -4,13 +4,15 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { StatusChip } from "@/components/register/status-chip";
+import { useHash } from "@/components/site-changes/change-bits";
 import { beforePortal, BEFORE_PORTAL_WORDS } from "@/lib/clean-start";
 import { formatShortDate, formatStampShort, inr } from "@/lib/format";
 import { instalmentsPaid } from "@/lib/money";
 import type { PaymentStageView } from "@/lib/portal";
 import { instalmentOf } from "@/lib/workflow-template";
+import { mondayOf } from "@/lib/workflow-plan";
 import { planDate } from "./dates";
 import { CheckIcon, ClockIcon, LetterIcon, LockIcon } from "./icons";
 
@@ -25,14 +27,15 @@ import { CheckIcon, ClockIcon, LetterIcon, LockIcon } from "./icons";
 
 const ROW =
   "grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-3 " +
-  "md:grid-cols-[2.25rem_minmax(0,1fr)_7.5rem_8.5rem_10rem] lg:grid-cols-[2.25rem_minmax(0,1fr)_6rem_7.5rem_8.5rem_9.5rem]";
+  "md:grid-cols-[2.25rem_minmax(0,1fr)_7.5rem_8.5rem_10rem] lg:grid-cols-[2.25rem_minmax(0,1fr)_7.5rem_7.5rem_8.5rem_9.5rem]";
 
 /**
  * The date the client reads for an instalment: the letter's due date once a letter is raised
- * (the same date the summary shows), else the planned date of its due week.
+ * (the same date the summary shows), else the week it falls due, as the summary and the Timeline
+ * say it ("Week of 14 Dec"): one date per instalment on every screen.
  */
 function dueWords(stage: PaymentStageView): string {
-  return stage.dueDate ? `by ${planDate(stage.dueDate)}` : planDate(stage.expectedDueDate);
+  return stage.dueDate ? `by ${planDate(stage.dueDate)}` : `Week of ${planDate(mondayOf(stage.expectedDueDate))}`;
 }
 
 export function StageTable({
@@ -48,6 +51,17 @@ export function StageTable({
   onRequestLetter: (stage: PaymentStageView) => void;
 }) {
   const [open, setOpen] = useState<number | null>(null);
+  // Home's "I have paid" links here as "#pay-<n>": that instalment's form opens at once, with its
+  // reference field, so the button she tapped is the form she meant (F49). Once she opens or
+  // closes a row herself, the address no longer decides.
+  const hash = useHash();
+  const [seenHash, setSeenHash] = useState("");
+  const askedN = hash !== seenHash ? Number(/^pay-(\d+)$/.exec(hash)?.[1] ?? Number.NaN) : Number.NaN;
+  const asked = stages.find((s) => s.n === askedN && s.canMarkPaid)?.n ?? null;
+  const shown = asked ?? open;
+  useEffect(() => {
+    if (asked !== null) document.getElementById(`pay-${asked}`)?.scrollIntoView({ block: "center" });
+  }, [asked]);
   const [showPaid, setShowPaid] = useState(false);
   const paidId = useId();
   // The first stage due takes the screen's one primary button.
@@ -63,9 +77,15 @@ export function StageTable({
       stage={stage}
       primary={stage.n === firstDue}
       firstLocked={stage.n === firstLocked}
-      open={open === stage.n}
-      onToggle={() => setOpen((current) => (current === stage.n ? null : stage.n))}
-      onClose={() => setOpen(null)}
+      open={shown === stage.n}
+      onToggle={() => {
+        setOpen(shown === stage.n ? null : stage.n);
+        setSeenHash(hash);
+      }}
+      onClose={() => {
+        setOpen(null);
+        setSeenHash(hash);
+      }}
       onMarkPaid={onMarkPaid}
       onRequestLetter={onRequestLetter}
       earlier={stage.state === "paid" && !!portalFrom && (!stage.receivedAt || beforePortal({ portalFrom }, stage.receivedAt))}
@@ -156,6 +176,7 @@ function StageRow({
   return (
     <li
       ref={rowRef}
+      id={`pay-${stage.n}`}
       tabIndex={-1}
       data-row-id={`pay:${stage.projectId}:${stage.n}`}
       className={`glass-row scroll-mt-24 outline-none focus-visible:ring-2 focus-visible:ring-laterite ${ROW}`}
@@ -354,7 +375,7 @@ function PaymentSlot({
           aria-expanded={open}
           onClick={onToggle}
         >
-          Payment made
+          I have paid
         </button>
         {stage.overdueDays > 0 && <span className="late-text text-13">{stage.status}</span>}
       </>

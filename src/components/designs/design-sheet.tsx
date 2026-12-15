@@ -161,7 +161,7 @@ function Table({ rows, money = false }: { rows: [string, string][]; money?: bool
   );
 }
 
-export function DesignSheet({ item, version }: { item: ItemView; version: number }) {
+export function DesignSheet({ item, version, house }: { item: ItemView; version: number; house?: string }) {
   const viewer = useViewerName();
   const mark = `${viewer} · ${formatDate(today())} · View only`;
   const total = BOQ.reduce((sum, [, amount]) => sum + amount, 0);
@@ -173,7 +173,7 @@ export function DesignSheet({ item, version }: { item: ItemView; version: number
       onDragStart={(event) => event.preventDefault()}
     >
       {item.kind === "plan" && (
-        <FloorPlan designId={item.id} title={item.title} sheet={item.sheet} version={version} />
+        <FloorPlan designId={item.id} title={item.title} sheet={item.sheet} version={version} house={house} />
       )}
 
       {item.kind === "elevation" && (

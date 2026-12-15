@@ -169,7 +169,7 @@ function HolderCheck() {
         {result === null && <StatusChip tone="done">Free to register</StatusChip>}
         {result && (
           <p className="flex flex-wrap items-center gap-2 text-15">
-            <StatusChip tone="late">{result.kind === "customer" ? "Customer" : "Prospect"}</StatusChip>
+            <StatusChip tone="late">{result.kind === "customer" ? "Client" : "Prospect"}</StatusChip>
             <span className="font-semibold">{result.name}</span>
             <span className="text-ink-soft">
               Held by {result.holderName} since {formatDate(result.since)} · until {formatDate(result.until)}

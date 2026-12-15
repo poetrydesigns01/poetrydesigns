@@ -3,7 +3,9 @@
  */
 import Link from "next/link";
 import { StatusChip } from "@/components/register/status-chip";
+import { pricingChip, type PricingState } from "@/components/designs/stage-table";
 import type { DesignItemStatus, DesignStageView, Tone } from "@/lib/portal";
+import { PRICING_HREF } from "@/lib/pricing";
 import { ArrowIcon } from "./icons";
 
 // Floor plan, then 3D elevation, then the final cost estimate: how far each has been
@@ -16,7 +18,9 @@ const DOT: Record<DesignItemStatus, string> = {
   "not-uploaded": "border border-ink/30",
 };
 
-function chipFor(stage: DesignStageView): { tone: Tone; words: string } {
+function chipFor(stage: DesignStageView, pricing: PricingState): { tone: Tone; words: string } {
+  // Revised pricing comes from the office whenever it is ready, so it is never "Locked" behind a design stage.
+  if (stage.stage === "estimate" && pricing) return pricingChip(pricing);
   // A stage opens only once the one before it is fully approved.
   if (stage.locked) return { tone: "locked", words: "Locked" };
   const toReview = stage.items.filter((i) => i.status === "waiting").length;
@@ -26,7 +30,7 @@ function chipFor(stage: DesignStageView): { tone: Tone; words: string } {
   return { tone: "locked", words: "Not started" };
 }
 
-export function ApprovalsCard({ stages }: { stages: DesignStageView[] }) {
+export function ApprovalsCard({ stages, pricing = null }: { stages: DesignStageView[]; pricing?: PricingState }) {
   return (
     <section className="glass p-2 sm:p-3" aria-labelledby="approvals-title">
       <div className="flex items-center justify-between gap-3 px-3 pt-2 pb-1">
@@ -40,11 +44,11 @@ export function ApprovalsCard({ stages }: { stages: DesignStageView[] }) {
       </div>
       <ol>
         {stages.map((stage, i) => {
-          const chip = chipFor(stage);
+          const chip = chipFor(stage, pricing);
           return (
             <li key={stage.stage}>
               <Link
-                href="/client/designs"
+                href={stage.stage === "estimate" && pricing ? PRICING_HREF.client : "/client/designs"}
                 className="glass-row grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2.5"
               >
                 <span

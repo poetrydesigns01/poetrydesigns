@@ -28,7 +28,7 @@ const USUAL_LIMIT: Record<CatalogueUnit, number> = {
 const r1 = (v: number) => Math.round(v * 100) / 100;
 
 function qtyWords(qty: number, item: CatalogueItem): string {
-  const unit = item.unit === "nos" ? (item.id === "blocks" ? "blocks" : "nos") : item.unit;
+  const unit = item.unit === "nos" ? (item.id === "blocks" ? "blocks" : "pieces") : item.unit;
   return `${qty.toLocaleString("en-IN")} ${unit}`;
 }
 

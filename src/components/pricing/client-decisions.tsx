@@ -27,7 +27,7 @@ export function PricingDecision({ projectId, by }: { projectId: ProjectId; by?: 
 
   return (
     <ApproveControl
-      label={`Hold to approve ${inr(view.netCost.total)}`}
+      label={`Approve ${inr(view.netCost.total)}`}
       confirmTitle={`Approve revised pricing for ${view.projectName}?`}
       confirmBody={`${inr(view.netCost.total)} with GST (net cost ${inr(view.netCost.amount)} before GST). It becomes ${view.addendum} to your agreement.`}
       what={`Your approval of revised pricing for ${view.projectName}`}
@@ -55,7 +55,7 @@ export function ScheduleDecision({ projectId, by }: { projectId: ProjectId; by?:
 
   return (
     <ApproveControl
-      label="Hold to approve the schedule"
+      label="Approve the schedule"
       confirmTitle={`Approve the new payment schedule for ${view.projectName}?`}
       confirmBody={`Sign-up and ten instalments on the net cost, ${inr(view.netCost.amount)} before GST.`}
       what={`Your approval of the payment schedule for ${view.projectName}`}

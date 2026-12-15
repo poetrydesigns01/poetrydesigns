@@ -74,7 +74,7 @@ export function SampleDataLine() {
         <div role="alertdialog" aria-labelledby={`${headId}-ask`} className="glass-inner grid gap-3 p-4">
           <p id={`${headId}-ask`} className="text-15 text-ink">
             {sample
-              ? "This clears every sample client, project and lead in this browser tab, and everything recorded here so far. Your people, project types, spec sheets, rack rates, stage materials and hourly fee stay."
+              ? "This clears every sample client, project and lead in this browser tab, and everything recorded here so far, changes to people, posts, rates, vendors and the hourly fee included. Poetry's own people and settings start again as first set up."
               : "This clears everything entered in this tab: projects, people, invites and client sign-ins. The six sample houses come back."}{" "}
             {signedInWords}
           </p>

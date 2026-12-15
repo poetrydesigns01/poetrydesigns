@@ -351,8 +351,9 @@ export function estimateInputFor(
 ): EstimateInput | null {
   const project = firm.project(projectId);
   const revised = firm.revisedPricingFor(projectId);
-  // The onboarding draft the project opened from (Kulkarni's in the sample, or any opened here).
-  const draft = firm.draftOfProject(projectId);
+  // The onboarding draft the project opened from (Kulkarni's in the sample, or any opened here),
+  // or a draft by its own id: BD prints the estimate before the workspace opens.
+  const draft = firm.draftOfProject(projectId) ?? firm.drafts.find((d) => d.id === projectId);
   const counts = options.agreed ? revised?.state === "approved" : revised?.forClient || options.draft;
   if (project && revised && counts)
     return revisedEstimateInput(revised, project, draft?.step2?.partB ?? (project.portalFrom ? [] : SIGNED_PART_B));
@@ -362,7 +363,8 @@ export function estimateInputFor(
     if (!s2) return null;
     return {
       projectId,
-      name: s1?.name ?? project?.name ?? draft.prefill?.step1.clients[0] ?? "New client",
+      // Before it opens, the draft by the name the house will take ("Kumar Residence").
+      name: s1?.name ?? project?.name ?? (s1?.clients[0] ? `${s1.clients[0].split(" ").slice(-1)[0]} Residence` : undefined) ?? draft.prefill?.step1.clients[0] ?? "New client",
       clients: s1?.clients ?? project?.clients ?? draft.prefill?.step1.clients ?? [],
       category: s2.category,
       area: s2.area,

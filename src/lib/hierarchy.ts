@@ -224,7 +224,9 @@ function linePerson(id: PersonId, line: Line, slot: LineSlot, people: Who[]): Li
     first: p?.first ?? id,
     title: p?.title ?? "",
     slot,
-    slotWords: slotWords(line, slot),
+    // The head of a line on the team reads as what they are ("Project Manager"), not as a member
+    // ("Project engineer") (F68).
+    slotWords: slot === "member" && headsLine(line, id) && p?.title ? p.title : slotWords(line, slot),
     lineHead: headsLine(line, id),
   };
 }

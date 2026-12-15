@@ -44,7 +44,8 @@ function Changes({ projectId }: { projectId: ProjectId }) {
   const mayAct = useMayActAsClient();
   const hash = useHash();
   const focusId = site.changes.find((c) => changeAnchor(c.id) === hash)?.id ?? null;
-  const siteWaiting = site.changes.filter((c) => c.state === "with-client" || c.state === "to-pay").length;
+  const siteToDecide = site.changes.filter((c) => c.state === "with-client").length;
+  const siteToPay = site.changes.filter((c) => c.state === "to-pay").length;
   const building = firm.project(projectId)?.phase === "building";
 
   // A link to one change ("#change-<id>"): bring it into view once it is drawn.
@@ -62,8 +63,13 @@ function Changes({ projectId }: { projectId: ProjectId }) {
   return (
     <div className={CLIENT_PAGE}>
       <PageHead title="Changes">
-        {pending.length + siteWaiting > 0 ? (
-          <StatusChip tone="waiting">{pending.length + siteWaiting} to decide</StatusChip>
+        {/* A change to pay is not one to decide: each is counted under its own word (F68). */}
+        {pending.length + siteToDecide + siteToPay > 0 ? (
+          <StatusChip tone="waiting">
+            {[pending.length + siteToDecide > 0 ? `${pending.length + siteToDecide} to decide` : "", siteToPay > 0 ? `${siteToPay} to pay` : ""]
+              .filter(Boolean)
+              .join(" · ")}
+          </StatusChip>
         ) : rows.length > 0 ? (
           <StatusChip tone="done">All decided</StatusChip>
         ) : null}

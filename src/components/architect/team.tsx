@@ -84,7 +84,10 @@ export function ArchitectTeam() {
     return [...kinds, ...fitFacts(s).slice(0, 1)].join(" · ");
   };
   const juniorIds = new Set(juniors.map((p) => p.id));
-  const inScope = (t: TaskView) => me.scope === "all" || t.projectId === me.scope;
+  // Team lists every project (its badge counts them all, whatever the project switch says), and
+  // only houses he holds, as his badges count them (heldRow): every review here is one he is asked.
+  const held = new Set(firm.assignedProjects("architect", me.id).map((p) => p.id));
+  const inScope = (t: TaskView) => !t.projectId || held.has(t.projectId);
   // His juniors' tasks, and any task he set someone else (a site check, say), so every hand-in
   // he reviews is here.
   const tasks = firm.tasks
@@ -95,7 +98,7 @@ export function ArchitectTeam() {
   const late = tasks.filter((t) => isOpen(t) && t.overdue).length;
 
   const headed = firm.projects.filter(
-    (p) => p.phase !== "draft" && p.phase !== "handed-over" && p.team.head === me.id && (me.scope === "all" || p.id === me.scope),
+    (p) => p.phase !== "draft" && p.phase !== "handed-over" && p.team.head === me.id,
   );
 
   return (

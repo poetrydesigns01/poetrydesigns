@@ -117,10 +117,13 @@ export function AssignLead({
   );
 }
 
+/** The button's words: what pressing it does ("Log call"), not a status ("Called"). */
+const LOG_WORDS: Record<LeadContactHow, string> = { call: "Log call", message: "Log message", visit: "Log meeting" };
+
 /**
- * Log a contact with a lead: "Called" by default, or "Messaged" / "Met". The first one logged
+ * Log a contact with a lead: a call by default, or a message / a meeting. The first one logged
  * ends "new"; any one restarts the follow-up clock. Nothing for anyone who may not log it.
- * `compact` is the strip's small pill.
+ * `compact` is the strip's small pill. `note`, when given, goes with it (what was said).
  */
 export function LogContact({
   prospectId,
@@ -128,12 +131,16 @@ export function LogContact({
   how = "call",
   compact = false,
   className = "",
+  note,
+  onLogged,
 }: {
   prospectId: string;
   owner: string;
   how?: LeadContactHow;
   compact?: boolean;
   className?: string;
+  note?: string;
+  onLogged?: () => void;
 }) {
   const firm = useFirm();
   const demo = useDemo();
@@ -141,20 +148,22 @@ export function LogContact({
   const pause = usePause();
   if (!firm.canContactLead(prospectId, me)) return null;
   const busy = pause.pending !== null;
-  const words = LEAD_CONTACT_WORDS[how];
+  const words = LOG_WORDS[how];
   return (
     <button
       type="button"
       className={`${compact ? PILL : rowBtn} ${className}`}
-      aria-label={`${words} ${owner}`}
+      aria-label={`${words}, ${owner}`}
       aria-disabled={busy || undefined}
       onClick={(event) => {
         if (busy) return;
         const { logLeadContact } = demo;
         pause.start({
-          what: `${words} ${owner}`,
+          what: `${LEAD_CONTACT_WORDS[how]} ${owner}`,
           origin: event.currentTarget,
-          commit: () => void logLeadContact(prospectId, me, how),
+          commit: () => {
+            if (logLeadContact(prospectId, me, how, note).ok) onLogged?.();
+          },
         });
       }}
     >

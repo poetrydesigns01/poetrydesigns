@@ -130,7 +130,8 @@
 
 .role-line[data-tone="done"] {
   background: color-mix(in srgb, var(--color-kota) 13%, transparent);
-  color: var(--color-kota);
+  /* A shade deeper than kota: 4.9 to 1 even over the green orb (kota itself read 4.0). */
+  color: color-mix(in srgb, var(--color-kota) 80%, var(--color-ink));
 }
 
 .role-line[data-tone="waiting"] {
@@ -200,24 +201,31 @@ a.role-photo:focus-visible {
   color: var(--color-lime);
 }
 
-/* ---- The stage screen's jump row (phone): Photos · Drawings · Order · Work ---- */
+/* ---- A run of stages, or a part of the stage screen, folded under one line (audit F47) ---- */
 
-.role-jump {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: 60px;
-  padding: 8px 4px;
-  border-radius: var(--radius-inner);
-  font-size: var(--text-15);
-  font-weight: 600;
-  color: var(--color-ink);
+.role-fold > summary {
+  list-style: none;
 }
 
-.role-jump:focus-visible {
+.role-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.role-fold > summary:focus-visible {
   outline: 2px solid var(--color-laterite);
   outline-offset: 2px;
+}
+
+.role-fold-mark {
+  transition: transform 160ms ease-out;
+}
+
+.role-fold[open] > summary .role-fold-mark {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .role-fold-mark {
+    transition: none;
+  }
 }

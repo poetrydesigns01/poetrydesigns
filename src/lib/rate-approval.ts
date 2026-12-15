@@ -225,7 +225,24 @@ function draftLabel(d: Pick<Draft, "id" | "step1">, leadName?: string): string {
 }
 
 /**
- * A draft's rate against its sheet (the master as it stands), or null until step 2 names a
+ * Where a draft's spec and rate were last set (the step 2 save that changed them): the sheet it
+ * is held to is the sheet as it stood then, so a rise in the sheet afterwards does not block a
+ * rate already quoted or signed at the old sheet. Every event when step 2 was never saved here.
+ */
+function quotedAt(draftId: DraftId, events: FirmEvent[]): number {
+  let at = events.length;
+  let last = "";
+  events.forEach((e, i) => {
+    if (e.kind !== "draft.saved" || e.draftId !== draftId || e.step !== 2) return;
+    const key = `${String(e.data.specId)}:${String(e.data.rate)}`;
+    if (key !== last) at = i;
+    last = key;
+  });
+  return at;
+}
+
+/**
+ * A draft's rate against its sheet (the master as it stood when the rate was set), or null until step 2 names a
  * spec. For firm.ts, which puts it on DraftView before the rest of the firm is worked out.
  */
 export function draftRateApproval(
@@ -244,7 +261,7 @@ export function draftRateApproval(
     owner: draft.by,
     specId: s2.specId,
     rate: s2.rate,
-    sheetRate: sheetRateNow(s2.specId, events),
+    sheetRate: sheetRateNow(s2.specId, events, quotedAt(draft.id, events)),
     events: rateEventsOf((e) => e.draftId === draft.id, events),
     firstOf,
   });
@@ -271,7 +288,8 @@ export function deriveRateApprovals(input: {
     const opened = events.findIndex((e) => e.kind === "workspace.opened" && e.projectId === p.id);
     const draft = opened >= 0 ? drafts.find((d) => d.projectId === p.id) : undefined;
     // A seeded project signed on the sheet as sent; one opened here, on the master as it stood then.
-    const sheetRate = draft ? sheetRateNow(p.specId, events, opened) : SPEC_SHEETS[p.specId].rate;
+    // (the sheet as it stood when the draft's rate was set, if that came first).
+    const sheetRate = draft ? sheetRateNow(p.specId, events, Math.min(opened, quotedAt(draft.id, events))) : SPEC_SHEETS[p.specId].rate;
     forProject.set(
       p.id,
       viewOf({

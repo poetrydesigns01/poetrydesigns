@@ -6,7 +6,7 @@ import { today } from "./clock";
 import type { Firm, ProjectView } from "./firm";
 import type { ClientDetailField, ClientDocumentFile, FirmEvent, MeetingMode, PersonId, ProjectId } from "./firm-data";
 import { addDays, formatShortDate } from "./format";
-import { PROGRESS_MEDIA_ERROR_WORDS, PROGRESS_NO_ROOM_HELP } from "./progress-media";
+import { PROGRESS_MEDIA_ERROR_WORDS } from "./progress-media";
 import { prepareThumbnail } from "./thumbnail";
 import type { ClientDetailsView, MeetingView, ProjectDocumentsView } from "./onboard";
 
@@ -153,9 +153,6 @@ export function documentItem(id: string): DocumentItem | undefined {
   return DOCUMENTS_WE_NEED.find((d) => d.id === id);
 }
 
-/** The MIME types a document may be: a PDF or a photo. */
-export const DOCUMENT_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"] as const;
-
 /** For the file input's accept attribute. */
 export const DOCUMENT_ACCEPT = "application/pdf,image/*";
 export const PHOTO_ACCEPT = "image/*";
@@ -189,9 +186,6 @@ export const DOCUMENT_PROBLEM_WORDS: Record<DocumentProblem, string> = {
 export function documentProblemWords(problem: DocumentProblem, item: Pick<DocumentItem, "accepts">): string {
   return problem === "type" && item.accepts === "image" ? PROGRESS_MEDIA_ERROR_WORDS["not-image"] : DOCUMENT_PROBLEM_WORDS[problem];
 }
-
-/** What to do when a file is refused for want of room. */
-export const DOCUMENT_NO_ROOM_HELP = PROGRESS_NO_ROOM_HELP;
 
 /** What a writer takes for one file: as prepareDocumentFile gives it. The store adds the id. */
 export type DocumentFileInput = Omit<ClientDocumentFile, "id">;

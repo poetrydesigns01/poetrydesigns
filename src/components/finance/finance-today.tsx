@@ -14,7 +14,7 @@ import { AttentionList } from "@/components/shared/attention-list";
 import { EmptyCard } from "@/components/shared/empty-card";
 import { taskActionFor } from "@/components/shared/task-action";
 import { requestTitle } from "@/components/site/site-kit";
-import { useFirm, useViewer } from "@/lib/demo-store";
+import { sessionPersonOf, useDemo, useFirm, useViewer } from "@/lib/demo-store";
 import type { AttentionItem } from "@/lib/desk";
 import { emptyProjects } from "@/lib/empty-words";
 import type { Firm, RequestView } from "@/lib/firm";
@@ -33,15 +33,27 @@ import { WorkOrders } from "./work-orders";
 // own. A letter to raise and an overdue letter are rows of that list (14 Dec): money that waits
 // on the office is never under "All clear".
 
+/** Whether the person signed in is someone else viewing this person's screen (the admin). */
+function useViewingOther(viewer: PersonId): boolean {
+  const me = sessionPersonOf(useDemo().session);
+  return !!me && me !== viewer;
+}
+
 export function FinanceToday() {
   const firm = useFirm();
   const me = useViewer("finance");
   const scope = useScope("finance");
-  const queues = financeQueues(firm, me.id, scope);
+  const found = financeQueues(firm, me.id, scope);
   const held = firm.assignedProjects("finance", me.id).length > 0;
+  const viewing = useViewingOther(me.id);
 
-  if (!queues) return <StaffBoard place="Today" headline={`All clear, ${me.first}`} />;
+  if (!found) return <StaffBoard place="Today" headline={viewing ? `All clear for ${me.first}` : `All clear, ${me.first}`} />;
 
+  // The admin on this screen reads whose list it is: "2 waiting on Prakash", not "on you".
+  const queues =
+    viewing
+      ? { ...found, board: { ...found.board, headline: found.board.count > 0 ? `${found.board.count} waiting on ${me.first}` : `All clear for ${me.first}` } }
+      : found;
   const { board } = queues;
   if (!held) {
     return (

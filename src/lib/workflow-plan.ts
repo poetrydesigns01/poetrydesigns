@@ -369,6 +369,11 @@ export type PlanStageView = {
   instalment: number | null;
   /** A construction milestone whose instalment is not received yet. */
   locked: boolean;
+  /**
+   * A running project's stage in hand when it joined the portal: it was opened before then,
+   * whatever its instalment says (owed, or part in), so it is never locked behind it. The day it joined.
+   */
+  openedBefore: string | null;
   /** Milestones 1 to 9: the week the tracker marks for the engineer's check, the week before the next instalment (to confirm with Poetry). */
   checkWeek: number | null;
   /** Monday of `checkWeek`. */
@@ -393,6 +398,8 @@ type PlanFacts = {
   today: string;
   /** When instalment n (0 is the sign-up) was received in full, or null. */
   paidOn: (n: number) => string | null;
+  /** A running project's stage in hand as it joined (milestone n): the day it joined, else null. Opens its gate as a payment would. */
+  openedBefore?: (milestone: number) => string | null;
   /** When the site marked construction milestone n done (event stage.done), or null. */
   stageDoneOn: (milestone: number) => string | null;
   /** The newest weekly upload's percent for construction milestone n (event progress.posted, or seeded), or null with none. */
@@ -442,7 +449,7 @@ export function planProgress(plan: ProjectPlan, progress: PlanProgressSeed | und
     if (percent >= 100) {
       return view("done", 100, seed?.startedOn ?? t.plannedStart, update ? update.at.slice(0, 10) : t.plannedEnd);
     }
-    const gateOpen = t.milestone === null || !!facts.paidOn(t.milestone);
+    const gateOpen = t.milestone === null || !!facts.paidOn(t.milestone) || !!facts.openedBefore?.(t.milestone);
     if (!gateOpen) return view("locked", percent);
     const startedOn = percent > 0 ? (seed?.startedOn ?? update?.at.slice(0, 10)) : undefined;
     return view(percent > 0 ? "in-progress" : "not-started", percent, startedOn);
@@ -461,7 +468,10 @@ export function planProgress(plan: ProjectPlan, progress: PlanProgressSeed | und
     // A house brought in past stage 10 (at its inspection or handover): its ten stages were built
     // before the portal, whatever instalment is still to come in. That money holds only the handover.
     const builtBefore = seeded && doneUpTo >= stageIndex("m10") && work.every((t) => t.state === "done");
-    const allDone = s.milestone !== null ? !!marked || (seeded && tasksDone) || builtBefore : tasksDone;
+    // A stage the seed says was built is done by its work: an instalment entered as unpaid for it
+    // is money owed, not a stage still in hand (a running project brought in short).
+    const seededDone = seeded && work.every((t) => t.state === "done");
+    const allDone = s.milestone !== null ? !!marked || seededDone || builtBefore : tasksDone || seededDone;
     const started = mine.some((t) => t.state === "done" || t.state === "in-progress");
     // Only work on site makes a construction milestone under way or opens its lock: a drawing
     // or selection may be prepared ahead of its milestone while the instalment is unpaid.
@@ -480,7 +490,8 @@ export function planProgress(plan: ProjectPlan, progress: PlanProgressSeed | und
       : undefined;
     const reportedPercent = s.milestone !== null && !allDone ? (facts.stagePercent?.(s.milestone) ?? null) : null;
     const instalment = s.milestone;
-    const gateOpen = instalment === null || !!facts.paidOn(instalment);
+    const openedBefore = instalment !== null && !allDone ? (facts.openedBefore?.(instalment) ?? null) : null;
+    const gateOpen = instalment === null || !!facts.paidOn(instalment) || !!openedBefore;
     const dates = stageDates(plan, s.id);
     let state: PlanStageState = allDone ? "done" : started ? "current" : "upcoming";
     // A construction milestone counts as under way only once work on site has begun.
@@ -515,10 +526,15 @@ export function planProgress(plan: ProjectPlan, progress: PlanProgressSeed | und
             ? Math.max(0, Math.min(100, Math.round(reportedPercent)))
             : s.milestone !== null && !workStarted
               ? 0
-              : Math.round(counted.reduce((total, t) => total + t.percent, 0) / Math.max(1, counted.length)),
+              : // A construction stage's figure is its site work's, the same as on its tasks (audit F11).
+                Math.round(
+                  (s.milestone !== null && siteWork.length > 0 ? siteWork : counted).reduce((total, t) => total + t.percent, 0) /
+                    Math.max(1, (s.milestone !== null && siteWork.length > 0 ? siteWork : counted).length),
+                ),
       reported: reportedPercent !== null,
       instalment,
       locked,
+      openedBefore,
       checkWeek: s.checkWeek ?? null,
       checkDate: s.checkWeek ? weekStart(plan, s.clock, s.checkWeek) : null,
       tasks: mine,

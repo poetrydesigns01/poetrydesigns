@@ -19,6 +19,7 @@ export function TwoStepDelete({
   target,
   label = "Delete",
   quiet = false,
+  warning,
 }: {
   /** "Delete AAC blocks 4 inch?" */
   question: string;
@@ -29,6 +30,8 @@ export function TwoStepDelete({
   label?: string;
   /** A quiet trigger at the end of a row, rather than a glass button. */
   quiet?: boolean;
+  /** Said above the reason when the line is still in use: "Order 0409 from them is not in yet." */
+  warning?: string;
 }) {
   const demo = useDemo();
   const pause = usePause();
@@ -85,6 +88,7 @@ export function TwoStepDelete({
   return (
     <form onSubmit={submit} className="glass-inner grid w-full gap-3 p-4">
       <p className="text-15 font-semibold">{question}</p>
+      {warning && <p className="text-15 font-semibold text-brick">{warning}</p>}
       <label htmlFor={`${ids}-why`} className="text-15 font-semibold">
         Reason
       </label>

@@ -50,13 +50,13 @@ export type RoleStageRow = {
   name: string;
   /** "First floor block work". */
   work: string;
-  /** "FF block work". */
+  /** "First floor block work". */
   label: string;
   /** design: the house is still in design (every stage greyed). */
   state: "locked" | "open" | "complete" | "design";
-  /** The site's words, never money: "Open", "Complete", "Waiting to open", "On hold", "Paused", "In design". */
+  /** The site's words, never money: "Open", "Complete", "Waiting on the office", "On hold", "Paused", "In design". */
   words: string;
-  /** "Day 12 of 28", "3 days late", "On time", "Opens after stage 4", "Waiting to open". */
+  /** "Day 12 of 28", "3 days late", "On time", "Opens after stage 4", "Waiting on the office". */
   clockWords: string;
   /** "lock", "hammer", "check", "pause" (held): beside the word, so colour is never the only sign. */
   icon: "lock" | "hammer" | "check" | "pause";
@@ -122,13 +122,31 @@ export type PhotoView = {
   stage: number | null;
 };
 
-/** Why a stage may not be completed now. */
-export type CompleteProblem = "not-allowed" | "not-open" | "on-hold";
+/**
+ * Why a stage may not be completed now. The store refuses on the same checks as the button
+ * (audit F39): drawings its work waits on, the work not at 100% (or every task done), no photos
+ * posted for the stage, and no note of what was finished.
+ */
+export type CompleteProblem = "not-allowed" | "not-open" | "on-hold" | "drawings" | "work" | "photos" | "note";
 
 export const COMPLETE_STAGE_PROBLEM_WORDS: Record<CompleteProblem, string> = {
   "not-allowed": "This site is not yours to complete",
   "not-open": "This stage is not open",
   "on-hold": "On hold: a client change or an order holds this stage",
+  drawings: "Accept the drawings this work waits on first",
+  work: "Post photos at 100%, or finish every task, first",
+  photos: "Post this stage's photos first",
+  note: "Say what was finished",
+};
+
+/** Why a stage once complete may not be reopened: not the Project Manager's, not complete, or the next letter is raised (or the next stage open). */
+export type ReopenProblem = "not-allowed" | "not-complete" | "too-late" | "note";
+
+export const REOPEN_STAGE_PROBLEM_WORDS: Record<ReopenProblem, string> = {
+  "not-allowed": "Only the house's Project Manager reopens a stage",
+  "not-complete": "This stage is not complete",
+  "too-late": "The next stage has moved on: it cannot be reopened now",
+  note: "Say why it is reopened",
 };
 
 /** One stage's screen. */
@@ -161,6 +179,8 @@ export type StageScreen = {
   /** The viewer may post the week's photos and videos for it. */
   mayPost: boolean;
   mayComplete: boolean;
+  /** The viewer may reopen this stage, marked complete by slip (F39): its Project Manager, before the next letter. */
+  mayReopen: boolean;
   completeProblem: CompleteProblem | null;
   /** The viewer may send an instruction to site for it (architects, the house's Project Manager, the admin). */
   maySend: boolean;
@@ -176,6 +196,10 @@ export type RoleScreenApi = {
   roleStages: (projectId: ProjectId) => RoleStageRow[];
   /** One stage's screen for a viewer; null for an unknown house or a number outside 1 to 10. */
   stageScreen: (projectId: ProjectId, n: number, personId: PersonId) => StageScreen | null;
+  /** Why `personId` may not mark stage n complete now (the button's checks, the store's too), or null. The note is the writer's own check. */
+  completeStageProblem: (projectId: ProjectId, n: number, personId: PersonId) => CompleteProblem | null;
+  /** Why `personId` may not reopen stage n (complete by slip), or null: the house's Project Manager (or the admin), before the next letter is raised. */
+  reopenStageProblem: (projectId: ProjectId, n: number, personId: PersonId) => ReopenProblem | null;
   /** The latest photos on a house (device photos, then drawn ones, then video frames), newest first. */
   latestPhotos: (projectId: ProjectId, count: number) => PhotoView[];
   /** The Drawings summary: the design sheets, then stage by stage. */
@@ -263,7 +287,9 @@ export function deriveRoleScreens(firmOf: () => Firm): RoleScreenApi {
           href: PROJECT_HREF.stage(projectId, n),
         };
       }
-      const held = s.onHold || s.paused;
+      // Held only while open: a change on a stage still to come holds it when it opens (F52).
+      const open = s.state === "open";
+      const held = open && (s.onHold || s.paused);
       return {
         n,
         key: `m${n}`,
@@ -273,12 +299,12 @@ export function deriveRoleScreens(firmOf: () => Firm): RoleScreenApi {
         state: s.state,
         words: s.siteStatusWords,
         clockWords: s.state === "locked" ? s.siteLockWords || s.siteStatusWords : s.clockWords,
-        icon: held && s.state !== "complete" ? "pause" : s.icon,
+        icon: held ? "pause" : s.icon,
         tone: s.state === "complete" ? "done" : held || s.late ? "late" : s.state === "open" ? "progress" : "locked",
         percent: s.percent,
         late: s.late,
-        onHold: s.onHold,
-        paused: s.paused,
+        onHold: open && s.onHold,
+        paused: open && s.paused,
         holdDays: s.holdDays,
         holdBy: s.holdBy,
         holdWords: s.holdWords,
@@ -339,6 +365,40 @@ export function deriveRoleScreens(firmOf: () => Firm): RoleScreenApi {
     };
   };
 
+  // The button's checks, in the order the site meets them; the store refuses on the same (F39).
+  const completeStageProblem = (projectId: ProjectId, n: number, personId: PersonId): CompleteProblem | null => {
+    const firm = firmOf();
+    if (!firm.mayActOnSite(projectId, personId)) return "not-allowed";
+    const stage = firm.stageOf(projectId, n);
+    if (!stage || stage.state !== "open") return "not-open";
+    if (stage.onHold || stage.paused) return "on-hold";
+    const open = firm.siteStage(projectId);
+    const tasks = open && open.n === n ? open.tasks.filter((t) => t.track !== "design") : [];
+    if (tasks.some((t) => t.gated)) return "drawings";
+    const tasksDone = tasks.length > 0 && tasks.every((t) => t.state === "done" || t.percent >= 100);
+    if (stage.percent < 100 && !tasksDone) return "work";
+    if (!firm.weeklyProgress(projectId).entries.some((e) => e.stage === n)) return "photos";
+    return null;
+  };
+  // A stage marked complete by slip: its Project Manager (or the admin) reopens it until the
+  // next instalment's letter is raised or anything is received for it, the next stage still
+  // locked; stage 10 until the final inspection is recorded (F39).
+  const reopenStageProblem = (projectId: ProjectId, n: number, personId: PersonId): ReopenProblem | null => {
+    const firm = firmOf();
+    const p = firm.project(projectId);
+    const me = firm.person(personId);
+    if (!p || !me?.active) return "not-allowed";
+    if (firm.projectManagerOf(projectId) !== personId && me.role !== "admin") return "not-allowed";
+    const stage = firm.stageOf(projectId, n);
+    if (!stage || stage.state !== "complete" || stage.beforePortal || !stage.completedBy || p.phase !== "building") return "not-complete";
+    const next = n < 10 ? firm.stageOf(projectId, n + 1) : null;
+    if (next && next.state !== "locked") return "too-late";
+    const instalment = p.milestones.find((m) => m.n === n + 1);
+    if (instalment && (instalment.raisedAt || instalment.received > 0)) return "too-late";
+    if (n === 10 && p.inspectedOn) return "too-late";
+    return null;
+  };
+
   const stageScreen = (projectId: ProjectId, n: number, personId: PersonId): StageScreen | null => {
     const firm = firmOf();
     const p = firm.project(projectId);
@@ -354,8 +414,8 @@ export function deriveRoleScreens(firmOf: () => Firm): RoleScreenApi {
     const open = stage?.state === "open";
     const mayAct = firm.mayActOnSite(projectId, personId);
     const changes = firm.siteChangesForStage(projectId, n);
-    // A pause order stops it being completed as a stop or hold order does.
-    const completeProblem: CompleteProblem | null = !mayAct ? "not-allowed" : !open ? "not-open" : stage?.onHold || stage?.paused ? "on-hold" : null;
+    // A pause order stops it being completed as a stop or hold order does; so do the button's checks.
+    const completeProblem: CompleteProblem | null = completeStageProblem(projectId, n, personId);
     const siteTasks = firm.siteStage(projectId);
     const clockWords = !stage
       ? row.clockWords
@@ -387,6 +447,7 @@ export function deriveRoleScreens(firmOf: () => Firm): RoleScreenApi {
       requests: firm.requests.filter((r) => r.projectId === projectId && r.n === n).sort((a, b) => b.at.localeCompare(a.at)),
       mayPost: mayAct && weekly.applies && weekly.stages.includes(n),
       mayComplete: completeProblem === null,
+      mayReopen: reopenStageProblem(projectId, n, personId) === null,
       completeProblem,
       maySend: firm.canSendInstruction(projectId, personId),
       customerDelay: firm.customerDelay(projectId, n),
@@ -395,7 +456,7 @@ export function deriveRoleScreens(firmOf: () => Firm): RoleScreenApi {
     };
   };
 
-  return { roleStages, stageScreen, latestPhotos, drawingsByStage, stageDrawingsLine };
+  return { roleStages, stageScreen, completeStageProblem, reopenStageProblem, latestPhotos, drawingsByStage, stageDrawingsLine };
 }
 
 /** A drawing's place on its stage screen: "/staff/projects/iyer/stage/4#drawing-dr-iyer-p201". */

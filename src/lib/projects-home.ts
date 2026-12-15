@@ -79,7 +79,7 @@ export type ProjectCard = {
   /** The picture: the one uploaded (the 3D elevation), else the drawn house of its category. */
   picture: ProjectThumbnail;
   phase: ProjectView["phase"];
-  /** The stage in a few words: "Stage 4 · FF block work", "Stage 5 · Payment due", "In design", "Handed over". */
+  /** The stage in a few words: "Stage 4 · First floor block work", "Stage 5 · Payment due", "In design", "Handed over". */
   stageWords: string;
   /** How far the whole job has got, 0 to 100 (firm.projectProgressView): the card's bar. */
   percent: number;
@@ -164,7 +164,7 @@ export type HomeApi = {
   projectsHome: (role: StaffRole, person: PersonId) => ProjectsHome;
 };
 
-/** A project's stage in a few words, for a card. The site's never name a payment: "Stage 5 · Waiting to open". */
+/** A project's stage in a few words, for a card. The site's never name a payment: "Stage 5 · Waiting on the office". */
 function cardStageWords(firm: Firm, p: ProjectView, role: StaffRole): string {
   if (p.phase === "handed-over") return "Handed over";
   if (p.phase === "draft") return "Onboarding";

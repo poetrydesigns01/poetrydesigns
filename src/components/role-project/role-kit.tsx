@@ -15,7 +15,7 @@ import type { NotificationView } from "@/lib/inboxes";
 import type { Tone } from "@/lib/portal";
 import { PROJECT_HREF, STAGE_SECTION } from "@/lib/project-routes";
 import type { ProjectSheet } from "@/lib/project-sheet";
-import type { PhotoView, RoleStageRow, StageDrawingsLine } from "@/lib/role-screen";
+import type { PhotoView, RoleStageRow } from "@/lib/role-screen";
 import "@/components/site/site.css";
 import "./role-project.css";
 
@@ -71,6 +71,7 @@ export const INSTRUCTION_ICON: Record<InstructionKind, IconName> = {
   hold: "pause",
   material: "box",
   change: "pencil",
+  question: "user",
 };
 
 // ---- The address's #part, for the row it opens ----
@@ -237,9 +238,49 @@ function StageRow({ row }: { row: RoleStageRow }) {
   );
 }
 
-/** The ten stages, one under another, each opening its stage screen. A house in design reads "In design" over them, greyed. */
+/** "Stages 1 to 3", "Stage 1". */
+function spanWords(rows: RoleStageRow[]): string {
+  const first = rows[0]?.n;
+  const last = rows[rows.length - 1]?.n;
+  return first === last ? `Stage ${first}` : `Stages ${first} to ${last}`;
+}
+
+/** A run of stages folded under one line ("Stages 1 to 3 done"); one tap opens them. */
+function FoldedStages({ rows, words }: { rows: RoleStageRow[]; words: string }) {
+  if (rows.length === 0) return null;
+  return (
+    <li>
+      <details className="role-fold">
+        <summary className="glass-row flex min-h-14 cursor-pointer items-center gap-3 px-3 py-2 text-15 font-semibold text-ink">
+          <Icon name="chevron" className="role-fold-mark size-5 text-ink-soft" />
+          <span className="min-w-0 flex-1">{words}</span>
+        </summary>
+        <ol className="grid gap-1 pt-1">
+          {rows.map((row) => (
+            <li key={row.n}>
+              <StageRow row={row} />
+            </li>
+          ))}
+        </ol>
+      </details>
+    </li>
+  );
+}
+
+/**
+ * The ten stages, each opening its stage screen (audit F47): the stages done folded under one
+ * line, the stage in hand and the one after it in full, the rest folded under "to come". A
+ * house in design reads "In design" over its ten, folded.
+ */
 export function StageList({ rows, design }: { rows: RoleStageRow[]; design: boolean }) {
   const id = useId();
+  const done = rows.filter((r) => r.state === "complete");
+  const rest = rows.filter((r) => r.state !== "complete");
+  // The stage in hand (open, else the first still to come) and the one after it stay in view.
+  const inHand = rest.findIndex((r) => r.state === "open");
+  const cut = design ? 0 : (inHand >= 0 ? inHand : 0) + 2;
+  const shown = rest.slice(0, cut);
+  const later = rest.slice(cut);
   return (
     <section className="grid content-start gap-2" aria-labelledby={id}>
       <div className="glass px-2 py-1 sm:px-3">
@@ -252,11 +293,13 @@ export function StageList({ rows, design }: { rows: RoleStageRow[]; design: bool
         </p>
       )}
       <ol className="glass grid gap-1 p-1.5">
-        {rows.map((row) => (
+        <FoldedStages rows={done} words={`${spanWords(done)} done`} />
+        {shown.map((row) => (
           <li key={row.n}>
             <StageRow row={row} />
           </li>
         ))}
+        <FoldedStages rows={later} words={`${spanWords(later)} to come`} />
       </ol>
     </section>
   );
@@ -390,7 +433,7 @@ export function PidCard({ projectId, sheet }: { projectId: string; sheet: Projec
       </PanelHead>
       {sheet.specName && (
         <p className="px-2 text-13 text-ink-soft">
-          PID · {sheet.specName}
+          Specification · {sheet.specName}
           {sheet.specCode ? ` · ${sheet.specCode}` : ""}
         </p>
       )}
@@ -410,29 +453,5 @@ export function PidCard({ projectId, sheet }: { projectId: string; sheet: Projec
         </dl>
       )}
     </section>
-  );
-}
-
-// ---- A stage's drawings line ----
-
-/** Red "2 of 5 drawings not issued", green "Drawings issued · 4 Dec", grey with none; a link to the drawings when given. */
-export function DrawingsLine({ line, href }: { line: StageDrawingsLine; href?: string }) {
-  const tone = line.state === "issued" ? "done" : line.state === "not-issued" ? "late" : "locked";
-  const icon: IconName = line.state === "issued" ? "check" : line.state === "not-issued" ? "alert" : "sheet";
-  const body = (
-    <>
-      <Icon name={icon} className="size-4.5" />
-      <span className="min-w-0 flex-1">{line.words}</span>
-      {line.flagged > 0 && <span className="text-13">{line.flagged} flagged</span>}
-    </>
-  );
-  return href ? (
-    <a href={href} className="role-line" data-tone={tone}>
-      {body}
-    </a>
-  ) : (
-    <p className="role-line" data-tone={tone}>
-      {body}
-    </p>
   );
 }

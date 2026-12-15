@@ -54,7 +54,7 @@ function OwnSheet({ project }: { project: ProjectView }) {
               {sheet.title}
             </h2>
             <p className="text-15 text-ink-soft">
-              {project.name} · {sheet.name} · {sheet.code}
+              {project.name} · {sheet.name}
             </p>
             {sheet.changed.length > 0 && (
               <p className="text-15 text-ink">

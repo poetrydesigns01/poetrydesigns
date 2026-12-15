@@ -13,7 +13,7 @@ import { initials, proofStamp, useBeforePortal, useDesignItem, type ItemView } f
 import { STAGE_ICON } from "@/components/designs/stage-table";
 import { StatusChip } from "@/components/register/status-chip";
 import { BEFORE_PORTAL_WORDS } from "@/lib/clean-start";
-import { useClientHouse, useDemo, useStoreReady } from "@/lib/demo-store";
+import { useClientHouse, useDemo, useFirm, useStoreReady } from "@/lib/demo-store";
 import { formatDate } from "@/lib/format";
 
 // One design item, view only: the sheet, a version switch, and her decision beside it.
@@ -168,6 +168,8 @@ export function DesignViewer({ id }: { id: string }) {
   // Opening the item marks its newest version seen, once, on the house she is looking at. The
   // store skips it if already seen.
   const { projectId } = useClientHouse();
+  // Her own house's name on the plan's title block, not the sample's (F68).
+  const houseName = useFirm().project(projectId ?? "")?.name ?? "";
   const recordView = useEffectEvent(() => {
     if (projectId) demo.viewDesignItem(projectId, id);
   });
@@ -212,7 +214,7 @@ export function DesignViewer({ id }: { id: string }) {
                   View only
                 </span>
               </div>
-              <DesignSheet item={item} version={shown} />
+              <DesignSheet item={item} version={shown} house={houseName} />
             </>
           ) : (
             <div className="glass-inner grid place-items-center px-4 py-16 text-ink-soft sm:py-24">

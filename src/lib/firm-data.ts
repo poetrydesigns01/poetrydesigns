@@ -312,11 +312,6 @@ export function isBusinessHead(person: PersonId | Pick<Person, "id"> | null | un
   return holds("businessHead", person);
 }
 
-/** A business executive: in business development, and not the Business Head. */
-export function isBusinessExecutive(person: Pick<Person, "id" | "role"> | null | undefined): boolean {
-  return !!person && person.role === "bd" && !isBusinessHead(person.id);
-}
-
 /** A senior architect (Vikram Desai, Lakshmi Narayan): an architect the admin marked senior. */
 function isSeniorArchitect(person: Pick<Person, "role" | "senior"> | null | undefined): boolean {
   return !!person && person.role === "architect" && person.senior;
@@ -962,7 +957,9 @@ export const projects: ProjectSeed[] = [
         doneOn: "2026-11-09",
         raisedAt: "2026-11-09T09:30",
         raisedBy: "lakshmi",
-        approvedAt: "2026-11-09T19:30",
+        // Part came in on 10 Nov (r-bhat-6a); that evening the client says she paid the balance.
+        // A claim after the receipt stands, waiting for finance (a claim before it is answered by it, F9).
+        approvedAt: "2026-11-10T19:30",
         letterNo: "PD/DL/2026-27/0033",
       },
     }),
@@ -1442,17 +1439,9 @@ type RegisterNote = {
   text: string;
 };
 
-export const registerNotes: RegisterNote[] = [
-  {
-    id: "note:iyer-split",
-    projectId: "iyer",
-    for: "vikram",
-    by: "rohan",
-    on: "2026-11-09",
-    n: 6,
-    text: "Rohan noted on {{2026-11-09}} that Meera's bank releases instalment 6 in two parts.",
-  },
-];
+// None in the sample: a split of an instalment has no screen to propose it yet, so a row asking
+// for one could never be done.
+export const registerNotes: RegisterNote[] = [];
 
 // ---- Tasks and the time log ----
 
@@ -1548,7 +1537,8 @@ export const seedTasks: TaskSeed[] = [
     title: "Concept plan",
     project: "Sharma Villa",
     deliverable: "PDF and images",
-    assignedBy: "lakshmi",
+    // Set by Sharma's Project Head, who reviews it (Lakshmi is not on Sharma).
+    assignedBy: "vikram",
     assignedOn: "2026-11-10",
     status: "planned",
     loggedHours: 0,
@@ -1663,9 +1653,6 @@ export const seedTime: TimeEntry[] = [
     topic: entry.topic,
   })),
 ];
-
-/** The working week shown as "this week". */
-export const WEEK = { from: "2026-11-09", to: "2026-11-14", previousFrom: "2026-11-02" };
 
 // ---- Performance (seniors and admin only) ----
 
@@ -1860,7 +1847,7 @@ export const seedPosts: Post[] = [
     projectId: "iyer",
     by: "rohan",
     at: "2026-10-31T10:15",
-    text: "Yes. Suresh will keep two samples at site from 10 am.",
+    text: "Yes. The site team will keep two samples at site from 10 am.",
     photos: [],
     storey: null,
     kind: "post",
@@ -1923,6 +1910,8 @@ export type LogEntry = {
   id: string;
   at: string;
   by: PersonId;
+  /** The admin, when she recorded it from this person's screen. */
+  via?: PersonId;
   projectId?: ProjectId;
   kind: "client" | "staff" | "deleted";
   action: string;
@@ -1940,6 +1929,9 @@ export const seedLog: LogEntry[] = [
   { id: "l9", at: "2026-07-10T21:00", by: "meera", projectId: "iyer", kind: "client", action: "Approved the revised pricing." },
   { id: "l8", at: "2026-07-13T18:40", by: "meera", projectId: "iyer", kind: "client", action: "Approved payment for Instalment 1, ₹15,64,680." },
   { id: "l10", at: "2026-09-01T21:02", by: "meera", projectId: "iyer", kind: "client", action: "Approved payment for Instalment 2, ₹15,41,670." },
+  { id: "l26", at: "2026-09-28T20:15", by: "meera", projectId: "iyer", kind: "client", action: "Approved payment for Instalment 3, ₹10,27,780." },
+  { id: "l27", at: "2026-10-13T19:40", by: "meera", projectId: "iyer", kind: "client", action: "Approved payment for Instalment 4, ₹10,27,780." },
+  { id: "l28", at: "2026-10-03T19:30", by: "meera", projectId: "iyer-cottage", kind: "client", action: "Approved the payment schedule, sign-up and 10 instalments." },
   {
     id: "l11",
     at: "2026-09-16T21:20",
@@ -2048,9 +2040,6 @@ export const designSummaries: DesignSummary[] = [
 
 /** A draft's id: the sample's ("kulkarni", "new-3") or a generated one (nextId). */
 export type DraftId = string;
-
-/** The blank onboarding drafts a prospect's sign-up fills, first free first. ("new-3" is Kavya's draft for Ritu Bhandari.) */
-export const BLANK_DRAFT_IDS: DraftId[] = ["new", "new-2"];
 
 export type DraftStep1 = {
   clients: string[];
@@ -2296,8 +2285,10 @@ type EventBody =
   | { kind: "request.sent"; no: string }
   | { kind: "request.seen"; no: string }
   | { kind: "po.linked"; po: PoSeed }
-  | { kind: "request.delivered"; no: string }
+  | { kind: "request.delivered"; no: string; /** The order received (audit F15); none in older records: every order written by then. */ po?: string }
   | ({ kind: "stage.done"; note: string; photos: PhotoKind[] } & At)
+  /** The Project Manager reopens a stage marked complete by slip, before the next letter is raised (audit F39): the stage.done before it no longer counts. */
+  | ({ kind: "stage.reopened"; note: string } & At)
   | ({ kind: "payment.raised"; letterNo: string } & At)
   | ({ kind: "stage.accepted" } & At)
   | ({ kind: "payment.approved"; note?: string } & At)
@@ -2367,6 +2358,8 @@ type EventBody =
   | { kind: "invite.reminded"; personId: PersonId; token: string; projectId?: ProjectId; via: "whatsapp" }
   /** The client says her name, phone, email and site address are right. */
   | { kind: "client.details-confirmed"; projectId: ProjectId; personId: PersonId }
+  /** BD or the admin adds the email of an owner the house opened without one; her sign-in and invite follow. */
+  | { kind: "owner.email-added"; projectId: ProjectId; owner: string; email: string }
   /** The client corrected her details; `from` keeps what they were. */
   | {
       kind: "client.details-changed";
@@ -2391,6 +2384,8 @@ type EventBody =
   | { kind: "invite.created"; token: string; personId: PersonId; signInId: string; projectId?: ProjectId }
   /** A new onboarding draft: "+ New client", or a lead's sign-up paid. */
   | { kind: "draft.created"; draftId: DraftId; prospectId?: string }
+  /** A new client's draft started by mistake or not going ahead, discarded before it opened. */
+  | { kind: "draft.discarded"; draftId: DraftId; reason: string }
   /**
    * A project already being built, brought into the portal with its opening balances: earlier
    * stages done and paid, instalments received, spend so far and drawings already issued.
@@ -2479,8 +2474,12 @@ type EventBody =
   // ---- After stage 10: the final inspection and the handover (close-out.ts) ----
   | CloseOutEventBody;
 
-/** One entry in the record. `id` is "e1", "e2", ... in order; `at` comes from stampNow(). */
-export type FirmEvent = EventBody & { id: string; at: string; by: PersonId };
+/**
+ * One entry in the record. `id` is "e1", "e2", ... in order; `at` comes from stampNow(). `via`
+ * is the admin when she recorded it from the screen of `by` ("Viewing Prakash's screen"), so the
+ * record says who really pressed (F53).
+ */
+export type FirmEvent = EventBody & { id: string; at: string; by: PersonId; via?: PersonId };
 
 /** What a writer passes: the event without its id and time, which the store adds. */
-export type NewEvent = EventBody & { by: PersonId };
+export type NewEvent = EventBody & { by: PersonId; via?: PersonId };

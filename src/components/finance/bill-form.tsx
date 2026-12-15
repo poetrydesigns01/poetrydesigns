@@ -8,7 +8,7 @@ import { field } from "@/components/register/chips";
 import { Field } from "@/components/register/field";
 import { usePause } from "@/components/register/recording-pause";
 import { useDemo, useFirm } from "@/lib/demo-store";
-import type { PoView } from "@/lib/firm";
+import type { BillView, PoView } from "@/lib/firm";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { addDays, formatShortDate, inr } from "@/lib/format";
 import { drawingGroupName, stageName } from "@/lib/words";
@@ -45,6 +45,18 @@ function draftFrom(po: PoView | undefined, projectId: ProjectId | ""): Draft {
   };
 }
 
+/** A bill number as the twin check compares it: no case, no spaces, no "-", "/" or "." ("GSL/ 0921" is "gsl0921"). */
+export function billKey(billNo: string): string {
+  return billNo.replace(/[\s./-]+/g, "").toLowerCase();
+}
+
+/** A bill this vendor already has under the same number (case, spaces and "-", "/", "." aside), not deleted: the same bill entered twice. */
+export function billTwin(bills: BillView[], vendor: { id: string; name: string }, billNo: string): BillView | undefined {
+  const no = billKey(billNo);
+  if (!no) return undefined;
+  return bills.find((b) => !b.deleted && !b.earlier && (b.vendorId ? b.vendorId === vendor.id : b.vendor === vendor.name) && billKey(b.billNo) === no);
+}
+
 export function BillForm({
   person,
   preset,
@@ -66,6 +78,8 @@ export function BillForm({
   const submitRef = useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = useState<Draft>(() => draftFrom(preset, projectId));
   const [errors, setErrors] = useState<Partial<Record<keyof Draft, string>>>({});
+  // A bill number this vendor already has is asked about once; pressing again enters it.
+  const [twinAsked, setTwinAsked] = useState("");
 
   const projects = firm.projects.filter((p) => p.phase !== "draft");
   const project = draft.projectId ? firm.project(draft.projectId) : undefined;
@@ -119,6 +133,14 @@ export function BillForm({
     if (!Number.isFinite(amount) || amount <= 0) next.amount = "Write the amount before GST, in rupees.";
     if (!Number.isFinite(gst) || gst < 0) next.gst = "Write the GST, in rupees. Write 0 if there is none.";
     if (!draft.on || draft.on > clockToday()) next.on = "The date cannot be after today.";
+    if (vendor && draft.billNo.trim() && Object.keys(next).length === 0) {
+      const twin = billTwin(firm.bills, vendor, draft.billNo);
+      const key = twin ? `${vendor.id}:${billKey(draft.billNo)}` : "";
+      if (twin && twinAsked !== key) {
+        setTwinAsked(key);
+        next.billNo = `${vendor.name} bill ${twin.billNo} is already entered: ${firm.project(twin.projectId)?.name ?? twin.projectId}, ${formatShortDate(twin.on)}, ${inr(twin.amount)}. Press ${submitLabel} again only if this is a different bill.`;
+      }
+    }
     setErrors(next);
     if (Object.keys(next).length > 0 || !project || !vendor) return;
 

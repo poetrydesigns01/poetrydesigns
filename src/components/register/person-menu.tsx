@@ -6,16 +6,18 @@
 import Link from "next/link";
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { SignOutButton } from "@/components/sign-out";
-import { useDemo, useFirm } from "@/lib/demo-store";
+import { sessionPersonOf, useDemo, useFirm } from "@/lib/demo-store";
 import type { Firm } from "@/lib/firm";
-import type { Person, StaffRole } from "@/lib/firm-data";
+import { isHeadArchitect, type Person, type StaffRole } from "@/lib/firm-data";
 import { viewerIdOf } from "./project-switch";
 
 // Who you are on this screen. In the rail it is the person block; on a phone, the initials
 // button in the board opens it, with the guide, signing out and the privacy note.
 
-/** "Senior architect, Project Head": the title, and the Project Head flag when it holds. */
+/** "Head Architect", or "Senior architect, Project Head": the title, and the Project Head flag when it holds. */
 function personTitle(person: Person, firm: Firm): string {
+  // The Head Architect is named as such, on his own menu too (F68).
+  if (isHeadArchitect(person.id)) return "Head Architect";
   const head = firm.projects.some((p) => p.phase !== "draft" && p.team.head === person.id);
   return head ? `${person.title}, Project Head` : person.title;
 }
@@ -43,7 +45,12 @@ export function PersonMenu({
   const firm = useFirm();
   const ref = useRef<HTMLDetailsElement>(null);
   const summaryRef = useRef<HTMLElement>(null);
-  const person = firm.person(viewerIdOf(role, demo.session));
+  const viewed = firm.person(viewerIdOf(role, demo.session));
+  // The admin may open another role's screens: she stays herself here, and the menu says whose
+  // screen she is viewing ("Viewing Prakash's screen"), not his name as if she were him.
+  const signedIn = firm.person(sessionPersonOf(demo.session) ?? "");
+  const viewing = signedIn && viewed && signedIn.id !== viewed.id ? viewed : null;
+  const person = viewing ? signedIn : viewed;
 
   // A menu is a passing thing: it is closed when this screen is hidden.
   useLayoutEffect(() => {
@@ -79,7 +86,7 @@ export function PersonMenu({
     >
       <p className="px-2.5 pt-1.5 text-15">
         <span className="block font-semibold">{person.name}</span>
-        <span className="block text-ink-soft">{personTitle(person, firm)}</span>
+        <span className="block text-ink-soft">{viewing ? `Viewing ${viewing.first}'s screen` : personTitle(person, firm)}</span>
       </p>
       <ul className="border-t border-ink/10 pt-1">
         <li>
@@ -111,7 +118,7 @@ export function PersonMenu({
           {initials(person.name)}
         </span>
         <span className="truncate text-15 font-semibold leading-snug">{person.name}</span>
-        <span className="line-clamp-2 text-13 leading-snug text-ink-soft">{personTitle(person, firm)}</span>
+        <span className="line-clamp-2 text-13 leading-snug text-ink-soft">{viewing ? `Viewing ${viewing.first}'s screen` : personTitle(person, firm)}</span>
       </div>
     );
   }

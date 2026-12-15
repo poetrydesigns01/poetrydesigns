@@ -1,42 +1,12 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode } from "react";
 
 // The frame of a client page. The table is rosewood and holds the house, its instrument
 // and the sentence under it. Paper holds sheets of words, stacked like a drawing set.
 // On a phone the order is head, table, paper. From 1024 px the table stands still at the
 // left and the head and the sheets scroll beside it. The layout is in globals.css.
-
-export function ClientPage({
-  head,
-  table,
-  tableRef,
-  children,
-}: {
-  /** The headline sentence, one line of status and the due action. */
-  head: ReactNode;
-  /** The house and what goes with it. Leave it out for a page with no table. */
-  table?: ReactNode;
-  /** Put on the table, so an approve control can make the house follow a hold. */
-  tableRef?: RefObject<HTMLDivElement | null>;
-  /** The sheets. */
-  children: ReactNode;
-}) {
-  return (
-    <div className={`client-page${table ? " client-split" : ""}`}>
-      <div className="client-head on-dark bg-rosewood text-lime">
-        <div className="client-inner">{head}</div>
-      </div>
-      {table && (
-        <div ref={tableRef} className="client-table on-dark bg-rosewood text-lime">
-          <div className="client-inner">{table}</div>
-        </div>
-      )}
-      <div className="client-paper">{children}</div>
-    </div>
-  );
-}
 
 const sheetTones = {
   lime: "bg-lime",

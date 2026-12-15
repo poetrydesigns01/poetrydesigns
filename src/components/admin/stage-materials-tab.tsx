@@ -13,6 +13,7 @@ import { formatStampShort } from "@/lib/format";
 import { SITE_MATERIAL_WORDS } from "@/lib/site-data";
 import { useIsAdmin } from "./get-ready";
 import { Count, Icon, Panel, ROW_ACTION } from "./glass-kit";
+import { unitWords } from "@/lib/words";
 
 // Setup > Stage materials (S9): for each project type, the materials each construction stage
 // orders. It is the list the Project Manager's order sheet offers when a stage opens. A change
@@ -147,7 +148,7 @@ function StageRow({
             {lines.map((l) => (
               <li key={lineKey(l)} className="glass-chip">
                 {materialName(item(l.material), l.material)}, {l.sub}
-                <span className="text-ink-soft"> · {l.unit}</span>
+                <span className="text-ink-soft"> · {unitWords(l.unit)}</span>
               </li>
             ))}
           </ul>
@@ -255,7 +256,7 @@ function MaterialsEditor({
               <li key={`${lineKey(l)}-${i}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto]">
                 <p className="col-span-2 self-center text-15 font-semibold text-ink sm:col-span-1">
                   {name}
-                  <span className="font-normal text-ink-soft"> · {l.unit}</span>
+                  <span className="font-normal text-ink-soft"> · {unitWords(l.unit)}</span>
                 </p>
                 <label className="block min-w-0">
                   <span className="sr-only">Size of {name}</span>

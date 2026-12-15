@@ -24,7 +24,7 @@ import {
   type ProjectId,
   type Receipt,
 } from "./firm-data";
-import { siteTaskTitle as planSiteTaskTitle } from "./portal-data";
+import { DESIGN_TITLES, siteTaskTitle as planSiteTaskTitle } from "./portal-data";
 import { fallsInMilestone, instalmentOf, milestoneStage, workflowTask } from "./workflow-template";
 import { deskLogWords } from "./desk-log";
 import { pricingLogWords, pricingSentToClient } from "./pricing-log";
@@ -50,6 +50,7 @@ import {
   listWords,
 } from "./format";
 import { adoptState, sampleDate, today } from "./clock";
+import { withoutReopenedStages } from "./stage-reopen";
 import type { Dataset } from "./dataset";
 import { seedRecords } from "./seed";
 
@@ -265,9 +266,17 @@ const MONEY: Record<Milestone["status"], MoneyState> = {
 };
 
 function lowerFirst(text: string): string {
-  // "FF roof slab", "BOM" and "UG sump" keep their capitals.
+  // Names that start with capitals ("RCC work") keep them.
   if (/^[A-Z]{2}/.test(text)) return text;
   return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+/**
+ * A design sheet's title inside a sentence: "the final draft floor plan", but a numbered one
+ * keeps its own name with no "the" ("Draft 1", "Option 2"), as its row says it (F12).
+ */
+export function designTitleInLine(title: string): string {
+  return /^[A-Z][a-z]* \d+$/.test(title.trim()) ? title.trim() : `the ${lowerFirst(title)}`;
 }
 
 function sum(values: number[]): number {
@@ -349,7 +358,13 @@ function designTitle(projectId: ProjectId, designId: string): string {
       seedRecords().designItems.find((d) => d.projectId === "iyer" && d.id === designId)?.title ??
       designId
     );
-  return seedRecords().designSummaries.find((d) => d.designId === designId)?.title ?? designId;
+  // Every other house: the title her Designs page reads ("Draft 1"), never the template code.
+  return (
+    seedRecords().designSummaries.find((d) => d.projectId === projectId && d.designId === designId)?.title ??
+    DESIGN_TITLES[designId] ??
+    workflowTask(designId)?.name ??
+    designId
+  );
 }
 
 /** One event as a line in the audit trail, or null for events that are not recorded there. */
@@ -359,6 +374,7 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
     id: `log-${event.id}`,
     at: event.at,
     by: event.by,
+    ...(event.via ? { via: event.via } : {}),
     kind: (isClientIn(event.by, events) ? "client" : "staff") as LogEntry["kind"],
   };
   const total = (projectId: ProjectId, n: number) => withGst(milestoneOf(projectId, n, events)?.amount ?? 0).total;
@@ -521,7 +537,7 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
       return {
         ...base,
         projectId: event.projectId,
-        action: `Uploaded the ${lowerFirst(designTitle(event.projectId, event.designId))}, version ${event.version}.`,
+        action: `Uploaded ${designTitleInLine(designTitle(event.projectId, event.designId))}, version ${event.version}.`,
       };
     case "design.decided":
       return {
@@ -529,8 +545,8 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
         projectId: event.projectId,
         action:
           event.status === "approved"
-            ? `Approved the ${lowerFirst(designTitle(event.projectId, event.designId))}, version ${event.version}.`
-            : `Asked for changes to the ${lowerFirst(designTitle(event.projectId, event.designId))}, version ${event.version}.`,
+            ? `Approved ${designTitleInLine(designTitle(event.projectId, event.designId))}, version ${event.version}.`
+            : `Asked for changes to ${designTitleInLine(designTitle(event.projectId, event.designId))}, version ${event.version}.`,
         detail: event.comment || undefined,
       };
     case "change.decided": {
@@ -543,7 +559,7 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
           event.status === "approved"
             ? `Approved ${short}, ${inrDelta(change?.cost ?? 0)} and ${dayCount(change?.delayDays ?? 0)}.`
             : event.status === "changes-asked"
-              ? `Asked for changes to the price of ${short}.`
+              ? `Asked a question about ${short}.`
               : `Declined ${short}.`,
         detail: event.comment || undefined,
       };
@@ -792,7 +808,8 @@ export function threadPosts(events: FirmEvent[]): Post[] {
           projectId: event.projectId,
           by,
           at,
-          text: `${designTitle(event.projectId, event.designId)} version ${event.version} is up. ${event.note}`.trim(),
+          // "Draft 1 is up."; a later version says its number: "Draft 1, version 2, is up."
+          text: `${designTitle(event.projectId, event.designId)}${event.version > 1 ? `, version ${event.version},` : ""} is up. ${event.note}`.trim(),
           photos: [],
           storey: event.projectId === "iyer" ? groupOf(`design:${event.designId}`) : null,
           kind: "version",
@@ -985,7 +1002,8 @@ const SEED_APPROVED: Record<string, string> = {
 export function derive(state: DeriveInput): Projection {
   // The clock and the seed tell this state's dataset and day.
   adoptState(state);
-  const events = state.events ?? [];
+  // A stage reopened by its Project Manager reads open again (audit F39).
+  const events = withoutReopenedStages(state.events ?? []);
   const iyerEvents = events.filter((e) => !("projectId" in e) || e.projectId === "iyer");
 
   // Addenda are numbered in the order she approved them, which is the order the decisions

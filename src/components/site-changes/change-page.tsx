@@ -132,7 +132,7 @@ function ChangeCard({
   const status = site ? c.siteWords : c.staffWords;
   const tone = site ? (c.engineerTone === "late" ? "late" : "done") : c.tone;
   // While the client holds the stage the hold line says the days; after, the counter stays as a chip.
-  const counter = c.holdDays > 0 && c.holdBy !== "customer" ? `Customer delay · ${c.holdDays === 1 ? "1 day" : `${c.holdDays} days`}` : "";
+  const counter = c.holdDays > 0 && c.holdBy !== "customer" ? `Client delay · ${c.holdDays === 1 ? "1 day" : `${c.holdDays} days`}` : "";
   const sheets = (c.revised?.drawingIds ?? []).map((id) => firm.drawing(id)?.sheet ?? id);
   const close = () => onForm(null);
   const formProps = { change: c, me, onClose: close };

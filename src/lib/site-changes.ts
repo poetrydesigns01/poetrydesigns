@@ -361,6 +361,8 @@ export type SiteChangeView = {
   holdDays: number;
   /** customer: held at the client's side. architect: the hold cleared, the revised drawing is awaited. null: done or closed. */
   holdBy: "customer" | "architect" | null;
+  /** Held at the client's side on a stage that is open now: the hold is running. A stage still to come is held only once it opens. */
+  holdRunning: boolean;
   /** "On hold · 3 days at the client's request", "Waiting for the revised drawing", "Holds stage 7 when it opens", "Work resumes"; "" when closed. */
   holdWords: string;
   /** The client's own line: "On hold 3 days at your request"; "" once the hold cleared. */
@@ -454,7 +456,7 @@ export type SiteChangeProblem =
 export const SITE_CHANGE_PROBLEM_WORDS: Record<SiteChangeProblem, string> = {
   "not-allowed": "This is not yours to do",
   "not-found": "This change is not here",
-  state: "This change has moved on. Look again",
+  state: "Someone else has moved this change on since you opened it. Open it again to see where it stands",
   stage: "Choose a stage still to be built",
   what: "Say what you want changed",
   where: "Say where in the house",
@@ -669,7 +671,7 @@ export function deriveSiteChanges(input: SiteChangesInput): SiteChangeApi {
     const declinedOrClosed = closed;
     const stepList: { key: SiteChangeStep["key"]; words: string; at?: string; by?: PersonId; skip: boolean }[] = [
       { key: "raised", words: `Asked by ${client.first}`, at: c.raisedAt, by: c.raisedBy, skip: false },
-      { key: "costed", words: `Summary and cost from ${c.costedBy ? firstOf(c.costedBy) : ownerFirst}`, at: c.costedAt, by: c.costedBy, skip: c.state === "withdrawn" && !c.costedAt },
+      { key: "costed", words: `Summary and cost from ${c.costedBy ? firstOf(c.costedBy) : ownerFirst}`, at: c.costedAt, by: c.costedBy, skip: closed && !c.costedAt },
       {
         key: "decided",
         words: !c.decidedAt ? `${client.first} to decide` : c.state === "declined" ? `Declined by ${client.first}` : `Approved by ${client.first}`,
@@ -690,7 +692,7 @@ export function deriveSiteChanges(input: SiteChangesInput): SiteChangeApi {
     });
     const siteList: { key: SiteChangeSiteStep["key"]; words: string; at?: string; skip: boolean }[] = [
       { key: "raised", words: "Client asked", at: c.raisedAt, skip: false },
-      { key: "reviewed", words: "Architect reviewed", at: c.costedAt, skip: c.state === "withdrawn" && !c.costedAt },
+      { key: "reviewed", words: "Architect reviewed", at: c.costedAt, skip: closed && !c.costedAt },
       { key: "decided", words: !c.decidedAt ? "Client to decide" : c.state === "declined" ? "Client declined" : "Client decided", at: c.decidedAt, skip: closed && !c.decidedAt },
       { key: "cleared", words: "Hold cleared", at: c.clearedAt, skip: false },
       { key: "revised", words: "Revised drawing ready", at: c.revised?.at, skip: closed },
@@ -761,6 +763,7 @@ export function deriveSiteChanges(input: SiteChangesInput): SiteChangeApi {
       reads: c.reads.map((r) => ({ ...r })),
       holdDays,
       holdBy,
+      holdRunning: customerHeld && stageOpen,
       holdWords,
       clientHoldWords,
       clearedAt: c.clearedAt,
@@ -792,7 +795,7 @@ export function deriveSiteChanges(input: SiteChangesInput): SiteChangeApi {
     const held = views.some((v) => v.projectId === projectId && (n === undefined || v.n === n) && v.holdBy === "customer" && stageOpen(v.n));
     return {
       days,
-      words: days > 0 ? `Customer delay · ${dayCount(days)}` : "No customer delay",
+      words: days > 0 ? `Client delay · ${dayCount(days)}` : "No client delay",
       clientWords: held && days > 0 ? `On hold ${dayCount(days)} at your request` : "",
       held,
       stages: stages.filter((s) => s.days > 0),
@@ -952,7 +955,7 @@ export function siteChangeChatWords(event: FirmEvent, events: FirmEvent[], name:
   const what = raised ? capital(raised.what).replace(/\.$/, "") : "The change";
   switch (event.kind) {
     case "site-change.raised":
-      return `${name(event.by)} asked for a change at stage ${event.n}: ${capital(event.what)}. Stage ${event.n} is on hold until it is settled.`;
+      return `${name(event.by)} asked for a change at stage ${event.n}: ${capital(event.what)}. It holds stage ${event.n} until it is settled.`;
     case "site-change.costed":
       return event.amount > 0
         ? `${name(event.by)} posted the revised cost of the change: ${inr(withGst(event.amount).total)} with GST. ${what}.`

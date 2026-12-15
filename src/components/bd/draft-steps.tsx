@@ -15,8 +15,9 @@ import { SpecCard } from "@/components/specs/spec-card";
 import { Chevron } from "@/components/specs/edit-lines";
 import { defaultTeam } from "@/lib/clean-start";
 import { isSeedDraft, suggestTeam } from "@/lib/onboard-suggest";
-import { useDemo, useFirm } from "@/lib/demo-store";
+import { draftCodeTaken, useDemo, useFirm } from "@/lib/demo-store";
 import { postHolder } from "@/lib/posts";
+import { heldByAnother, heldWords } from "@/lib/lead-guard";
 import {
   draftSigned,
   GST_PERCENT,
@@ -90,7 +91,7 @@ export function stepsDone(draft: DraftView): Record<StepNo, boolean> {
 
 /**
  * The name a draft goes by (draftName), reading the owner from the lead's enquiry while step 1 is
- * not saved yet, so a converted lead's draft is "Nair home" from the start, not "New project".
+ * not saved yet, so a converted lead's draft is "Nair Residence" from the start, not "New project".
  */
 export function draftTitle(d: Pick<DraftView, "id" | "step1" | "prefill">): string {
   return draftName({ id: d.id, step1: d.step1 ?? d.prefill?.step1 });
@@ -105,8 +106,9 @@ export function openedTitle(d: Pick<DraftView, "id" | "step1" | "prefill" | "pro
  * Where a draft stands, in a few words, for the onboarding lists: "Ready to open" once steps 1 to 3
  * are saved with an owner and the rate clear (the team is optional), else the next step to do.
  */
-export function draftNextWords(d: DraftView): string {
+export function draftNextWords(d: DraftView, firm?: Firm): string {
   if (d.opened) return "Opened";
+  if (d.canOpen && firm && draftCodeTaken(firm, d.id, d.step1 ?? {})) return "Code taken: check step 1";
   if (d.canOpen) return "Ready to open";
   if (d.nextStep && d.nextStep < 4) return `Next: ${STEP_NAMES[d.nextStep as StepNo]}`;
   if (!d.ownerNamed) return "Add the owner's name in step 1";
@@ -448,7 +450,7 @@ export function StepClient({ draft, locked, onSaved, primary }: StepProps) {
   const hints = lead?.hints ?? {};
   const ids = useId();
   const demo = useDemo();
-  // Filled in from the enquiry on a lead's sign-up; the header's name ("Kumar home") to start.
+  // Filled in from the enquiry on a lead's sign-up; the header's name ("Kumar Residence") to start.
   // Once step 1 is saved, the name as saved: none when it was left empty.
   const suggested = draftTitle(draft);
   const savedHere = demo.events.some((e) => e.kind === "draft.saved" && e.draftId === draft.id && e.step === 1);
@@ -470,6 +472,7 @@ export function StepClient({ draft, locked, onSaved, primary }: StepProps) {
   const [tried, setTried] = useState(false);
   const pin = parseMaps(maps);
   const firm = useFirm();
+  const actor = useActor();
   const milestones = templateIn(firm.templates, draft.step2?.category ?? "city-villa").milestones;
 
   const first = owners[0]?.name ?? "";
@@ -500,6 +503,13 @@ export function StepClient({ draft, locked, onSaved, primary }: StepProps) {
     const wrong = problems.flatMap((p) => [p.name, p.phone, p.email]).find(Boolean);
     if (wrong) return wrong;
     if (mapsError) return mapsError;
+    if (code && draftCodeTaken(firm, draft.id, { layout, plotNo, clients: kept.map((o) => o.name) }, null, true))
+      return `Another house already has the code ${code}. Check the layout and plot no.`;
+    // The duplicate rule, as the enquiry form runs it: another person's lead or client is theirs.
+    if (firm.person(actor)?.role !== "admin") {
+      const held = heldByAnother(firm, kept, draft.by, [`draft:${draft.id}`, draft.projectId, draft.fromProspect?.prospectId]);
+      if (held) return heldWords(held);
+    }
     return "";
   };
 
@@ -721,7 +731,7 @@ export function StepClient({ draft, locked, onSaved, primary }: StepProps) {
         check={check}
         onSaved={onSaved}
         data={() => ({
-          // Left empty, no name is saved, so every screen falls back to the owner's ("Nair home").
+          // Left empty, no name is saved, so every screen falls back to the owner's ("Nair Residence").
           name: name.trim() || undefined,
           clients: kept.map((o) => o.name),
           email: kept[0]?.email ?? "",
@@ -888,8 +898,9 @@ export function StepEstimate({ draft, locked, onSaved, primary, focus }: StepPro
     ),
   };
   const result = estimateOf(draft, step2, templates, perimeter, rack?.wall);
-  // The printable sheet reads the project the draft opens into, so it opens once there is one.
-  const estimateProject = saved ? draftProjectId(firm, draft) : undefined;
+  // The printable sheet reads the project the draft opens into, or the draft itself before the
+  // workspace opens, so BD can hand it to the client at once.
+  const estimateProject = saved ? (draftProjectId(firm, draft) ?? draft.id) : undefined;
   const wall = result.partB.items.find((item) => item.name === partB.find((p) => p.computed)?.name);
   // A rate below the sheet that is not approved keeps step 2 open after the save, where it is asked.
   // The person signed in: only the Business Head's own save approves the rate (never the admin's).
@@ -991,7 +1002,10 @@ export function StepEstimate({ draft, locked, onSaved, primary, focus }: StepPro
         draft={draft}
         specId={specId}
         rate={rate}
-        sheetRate={sheet?.rate ?? null}
+        sheetRate={
+          // The rate as saved keeps the sheet it was set on; a new spec or rate meets the sheet as it stands.
+          (draft.rateApproval?.specId === specId && draft.step2?.rate === rate ? draft.rateApproval.sheetRate : null) ?? sheet?.rate ?? null
+        }
         locked={locked}
         check={check}
         payload={() => step2}
@@ -1208,7 +1222,8 @@ export function StepAgreement({ draft, locked, onSaved, primary, onOpen }: StepP
   const step2 = draft.step2;
   const result = step2 ? estimateOf(draft, step2, templates) : null;
   const value = result?.partA.amount ?? 0;
-  const [signUpAmount, setSignUpAmount] = useState(saved?.signUp?.amount ?? result?.schedule[0]?.total ?? 0);
+  // Nothing counts as received until it is typed (a converted lead's sign-up comes with it).
+  const [signUpAmount, setSignUpAmount] = useState(saved?.signUp?.amount ?? 0);
   const [signUpOn, setSignUpOn] = useState(saved?.signUp?.on ?? today());
   const [reference, setReference] = useState(saved?.signUp?.reference ?? "");
   const [showSchedule, setShowSchedule] = useState(false);
@@ -1226,6 +1241,7 @@ export function StepAgreement({ draft, locked, onSaved, primary, onOpen }: StepP
     // A draft agreement is the usual slip: the workspace must open on the signed one.
     if (files.some((f) => /unsigned/i.test(f))) return "That is the unsigned draft";
     if (!signedOn) return "Add the signed date";
+    if (signUpAmount > 0 && !reference.trim()) return "Add the UTR or cheque number for the sign-up";
     return "";
   };
 
@@ -1272,7 +1288,7 @@ export function StepAgreement({ draft, locked, onSaved, primary, onOpen }: StepP
           Sign-up received
           {signUpHint && <span className="ml-2 text-13 font-normal text-ink-soft">{signUpHint}</span>}
         </legend>
-        <Field label="Amount with GST">
+        <Field label="Amount with GST" hint={result?.schedule[0] ? `Due ${inr(result.schedule[0].total)}. Leave 0 until it comes in.` : undefined}>
           <NumberInput value={signUpAmount} onChange={setSignUpAmount} step={1000} wide rupees />
         </Field>
         <Field label="Received on">

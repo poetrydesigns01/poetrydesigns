@@ -12,6 +12,7 @@ import { templateOf, type PersonId, type ProjectId } from "@/lib/firm-data";
 import { datePart, formatShortDate } from "@/lib/format";
 import { ProjectSiteTeam } from "./site-team";
 import { useProjectViewer } from "./viewer";
+import { daysText } from "@/lib/words";
 
 // The people on one project. First the architects: the Project Head, the juniors assigned or invited, and (for
 // the head and the admin) the juniors who fit this project best, ranked on the kind of house
@@ -22,12 +23,12 @@ import { useProjectViewer } from "./viewer";
 // passes) is for the Project Head, the senior architects and the admin only; everyone else reads
 // the names (Poetry, 12 Dec: scores for seniors and the Project Head).
 
-/** Two or three facts that say why someone fits: "4 city villas · 3.2 d turnaround · 80% first time". */
+/** Two or three facts that say why someone fits: "4 city villas · 3.2 days turnaround · 80% first time". */
 export function fitFacts(s: ArchitectStrengths, suggestion?: ArchitectSuggestion): string[] {
   const kind = suggestion?.reasons.find((r) => !/%| live$/.test(r));
   const facts = [
     kind,
-    s.avgTurnaroundDays !== null ? `${s.avgTurnaroundDays.toFixed(1)} d turnaround` : null,
+    s.avgTurnaroundDays !== null ? `${daysText(Number(s.avgTurnaroundDays.toFixed(1)))} turnaround` : null,
     s.firstTimePercent !== null ? `${s.firstTimePercent}% first time` : s.onTimePercent !== null ? `${s.onTimePercent}% on time` : null,
     s.liveProjects > 0 ? `${s.liveProjects} live` : null,
   ].filter((f): f is string => Boolean(f));

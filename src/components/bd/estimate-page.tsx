@@ -40,7 +40,7 @@ function Estimate({ id, given }: { id: ProjectId; given: EstimateInput }) {
   // Whoever signed in (an admin on a BD screen is not the Business Head), else the BD viewer.
   const me = useActor();
   // The onboarding draft the project opens from: its figures can be tried until it is opened.
-  const draft = firm.draftOfProject(id);
+  const draft = firm.draftOfProject(id) ?? firm.drafts.find((d) => d.id === id);
   const editable = !!draft && !draft.opened;
   const [tried, setTried] = useState<EstimateInput | null>(null);
   useOnHidden(() => setTried(null));
@@ -52,7 +52,8 @@ function Estimate({ id, given }: { id: ProjectId; given: EstimateInput }) {
   // The draft's rate (tried or saved) against its sheet as it stands: the last request or
   // decision at this very rate on this spec decides, as on step 2. The Business Head may issue it.
   const specId = editable ? draft?.step2?.specId : undefined;
-  const sheetRate = specId ? firm.spec(specId).rate : null;
+  // The sheet the draft's rate is held to: as it stood when the rate was set (a later rise does not hold it).
+  const sheetRate = specId ? (draft?.rateApproval?.specId === specId ? draft.rateApproval.sheetRate : null) ?? firm.spec(specId).rate : null;
   const rate = input?.rate ?? 0;
   const last = draft?.rateApproval?.steps.findLast((s) => s.specId === specId && s.rate === rate);
   const held = sheetRate !== null && rate > 0 && rate < sheetRate && last?.kind !== "approved" && !firm.isBusinessHead(me);

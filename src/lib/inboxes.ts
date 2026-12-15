@@ -2,7 +2,6 @@
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
 import type { InstructionKind } from "./change-data";
-import { DESK_HREF } from "./desk";
 import type { DrawingView } from "./drawings";
 import type { Firm, RequestView } from "./firm";
 import type { FirmEvent, PersonId, ProjectId, StaffRole } from "./firm-data";
@@ -14,6 +13,7 @@ import { drawingStageHref } from "./role-screen";
 import { ARCHITECT_PLACE_HREF, instructionAnchor, SITE_PLACE_HREF } from "./staff-routes";
 import { todayItems } from "./today-count";
 import { seedRecords } from "./seed";
+import { requestShortName } from "./words";
 
 // The site's and the architect's inboxes (Poetry, 12 Dec, D14 to D17): the drawings that need
 // someone (late, due within five days, to accept, flagged, asked about), my requests (material
@@ -153,7 +153,7 @@ export type DelayRow = {
   tone: Tone;
 };
 
-export type DelayTotals = Record<"customer" | "architect" | "office" | "site", { count: number; days: number }> & { words: string };
+export type DelayTotals = Record<"customer" | "architect" | "office" | "site", { count: number; days: number; longest: number }> & { words: string };
 
 export type Delays = { rows: DelayRow[]; totals: DelayTotals };
 
@@ -180,6 +180,7 @@ const ORDER_WORDS: Record<InstructionKind, string> = {
   hold: "a hold order",
   material: "a material change",
   change: "a client change's hold",
+  question: "a question",
 };
 const lower = (text: string) => (text ? `${text.charAt(0).toLowerCase()}${text.slice(1)}` : text);
 
@@ -239,9 +240,11 @@ export function deriveInboxes(firmOf: () => Firm, events: FirmEvent[]): InboxApi
         for (const d of firm.drawings) {
           if (!houses.has(d.projectId)) continue;
           const chase = firm.canChaseDrawing(d.id, personId);
-          if (d.state === "pending" && d.overdue)
+          // Late or due soon: followed on a house being built only (audit F17).
+          const building = firm.project(d.projectId)?.phase === "building";
+          if (building && d.state === "pending" && d.overdue)
             items.push({ ...base(d), id: `late:${d.id}`, kind: "late", what: `${d.sheet} is ${lateWords(d.daysLate)}`, detail: `${d.title} · ${d.byName}`, since: d.dueOn ?? firmOf().today, due: d.dueOn ?? undefined, days: d.daysLate, tone: "late", chase });
-          else if (d.state === "pending" && d.alert)
+          else if (building && d.state === "pending" && d.alert)
             items.push({ ...base(d), id: `soon:${d.id}`, kind: "due-soon", what: `${d.sheet} ${lower(d.dueWords)}`, detail: `${d.title} · ${d.byName}`, since: d.startedOn ?? firmOf().today, due: d.dueOn ?? undefined, days: d.daysLeft ?? 0, tone: "waiting", chase });
           if (firm.canReceiveDrawing(d.id, personId)) {
             const replied = d.openFlag?.state === "with-pm" && d.openFlag.rectifiedRev === undefined;
@@ -249,7 +252,7 @@ export function deriveInboxes(firmOf: () => Firm, events: FirmEvent[]): InboxApi
               ...base(d),
               id: `accept:${d.id}:${d.rev}`,
               kind: "to-accept",
-              what: replied ? `Check ${firstOf(d.openFlag?.reply?.by ?? d.by)}'s reply on ${d.sheet}` : `Accept ${d.sheet} rev ${d.rev}`,
+              what: replied ? `Check ${firstOf(d.openFlag?.reply?.by ?? d.by)}'s reply on ${d.sheet}` : `Accept ${d.sheet} revision ${d.rev}`,
               detail: replied ? (d.openFlag?.reply?.note ?? d.title) : d.title,
               since: (replied ? d.openFlag?.reply?.at : d.uploadedAt) ?? firmOf().today,
               days: d.waitingDays,
@@ -538,11 +541,11 @@ export function deriveInboxes(firmOf: () => Firm, events: FirmEvent[]): InboxApi
             const href = drawingStageHref(d);
             const words =
               e.kind === "drawing.uploaded"
-                ? `${who} uploaded ${d.sheet} rev ${e.rev}`
+                ? `${who} uploaded ${d.sheet} revision ${e.rev}`
                 : e.kind === "drawing.rectified"
-                  ? `${who} uploaded corrected ${d.sheet} rev ${e.rev}`
+                  ? `${who} uploaded corrected ${d.sheet} revision ${e.rev}`
                   : e.kind === "drawing.received"
-                    ? `${who} accepted ${d.sheet} rev ${e.rev}`
+                    ? `${who} accepted ${d.sheet} revision ${e.rev}`
                     : e.kind === "drawing.flagged"
                       ? `${who} flagged ${d.sheet}`
                       : e.kind === "drawing.flag-replied"
@@ -588,20 +591,28 @@ export function deriveInboxes(firmOf: () => Firm, events: FirmEvent[]): InboxApi
           }
           case "instruction.sent":
           case "instruction.state":
-          case "instruction.lifted": {
+          case "instruction.lifted":
+          case "instruction.answered": {
             const x = firm.instruction(e.instructionId);
             if (!x) break;
             // The site's Tasks; the architect's "Sent to site" for one he sent, else its line on the stage screen.
+            // A question to the architect reads on its stage, for both sides.
             const href =
-              role !== "architect"
+              x.kind === "question"
+                ? PROJECT_HREF.stage(x.projectId, x.n, instructionAnchor(x.id))
+                : role !== "architect"
                 ? `${SITE_PLACE_HREF.tasks}#${instructionAnchor(x.id)}`
                 : x.from === personId
                   ? `${ARCHITECT_PLACE_HREF.tasks}#${instructionAnchor(x.id)}`
                   : PROJECT_HREF.stage(x.projectId, x.n, instructionAnchor(x.id));
             const what = ORDER_WORDS[x.kind];
             const words =
-              e.kind === "instruction.sent"
-                ? `${who} sent ${what} for stage ${x.n}`
+              e.kind === "instruction.answered"
+                ? `${who} answered ${what} on stage ${x.n}`
+                : e.kind === "instruction.sent"
+                ? x.kind === "question"
+                  ? `${who} asked a question on stage ${x.n}`
+                  : `${who} sent ${what} for stage ${x.n}`
                 : e.kind === "instruction.lifted"
                   ? `${who} lifted ${what} on stage ${x.n}`
                   : e.state === "doing"
@@ -609,7 +620,7 @@ export function deriveInboxes(firmOf: () => Firm, events: FirmEvent[]): InboxApi
                     : e.state === "paused"
                       ? `${who} paused an instruction`
                       : `${who} finished an instruction`;
-            push(e.at, pid, "instruction", words, href, e.kind === "instruction.state" && e.state === "paused" ? "waiting" : "progress", e.kind === "instruction.state" && e.note ? e.note : x.text, `ev:${e.id}`);
+            push(e.at, pid, "instruction", words, href, e.kind === "instruction.state" && e.state === "paused" ? "waiting" : "progress", (e.kind === "instruction.state" || e.kind === "instruction.answered") && e.note ? e.note : x.text, `ev:${e.id}`);
             break;
           }
           default:
@@ -620,10 +631,12 @@ export function deriveInboxes(firmOf: () => Firm, events: FirmEvent[]): InboxApi
       for (const r of firm.requests) {
         if (!houses.has(r.projectId)) continue;
         const href = role === "site" ? `${SITE_PLACE_HREF.requests}/${r.no}` : PROJECT_HREF.sheet(r.projectId);
-        push(r.at, r.projectId, "material", `${firstOf(r.by)} asked for ${r.no}`, href, "progress", r.lineWords[0], `mr:${r.no}:raised`);
-        if (r.seenAt) push(r.seenAt, r.projectId, "material", `${r.no} accepted`, href, "progress", r.lineWords[0], `mr:${r.no}:seen`);
-        for (const po of r.pos) push(po.at, r.projectId, "material", `${r.no} dispatched`, href, "progress", r.lineWords[0], `mr:${r.no}:${po.no}`);
-        if (r.deliveredAt) push(r.deliveredAt, r.projectId, "material", `${r.no} received`, href, "done", r.lineWords[0], `mr:${r.no}:delivered`);
+        // The site reads "Request 0141"; the office keeps the full number.
+        const no = role === "site" ? requestShortName(r.no) : r.no;
+        push(r.at, r.projectId, "material", `${firstOf(r.by)} asked for ${no}`, href, "progress", r.lineWords[0], `mr:${r.no}:raised`);
+        if (r.seenAt) push(r.seenAt, r.projectId, "material", `${no} accepted`, href, "progress", r.lineWords[0], `mr:${r.no}:seen`);
+        for (const po of r.pos) push(po.at, r.projectId, "material", `${no} dispatched`, href, "progress", r.lineWords[0], `mr:${r.no}:${po.no}`);
+        if (r.deliveredAt) push(r.deliveredAt, r.projectId, "material", `${no} received`, href, "done", r.lineWords[0], `mr:${r.no}:delivered`);
       }
       // Photos posted, stages opened and completed.
       for (const pid of houses) {
@@ -634,6 +647,10 @@ export function deriveInboxes(firmOf: () => Firm, events: FirmEvent[]): InboxApi
           if (s.completedOn) push(s.completedOn, pid, "stage", `Stage ${s.n} complete`, PROJECT_HREF.stage(pid, s.n), "done", s.work, `stage:${pid}:${s.n}:done`);
         }
       }
+      // A stage reopened by its Project Manager (F39), with his reason.
+      for (const e of events)
+        if (e.kind === "stage.reopened" && houses.has(e.projectId))
+          push(e.at, e.projectId, "stage", `${firstOf(e.by)} reopened stage ${e.n}`, PROJECT_HREF.stage(e.projectId, e.n), "late", e.note, `stage:${e.projectId}:${e.n}:reopened:${e.id}`);
       // The live drawing alerts stand first (late before due soon), whatever was stamped today
       // after them, so the "due within 5 days" alert never drops below the fold; then newest first.
       const rank = { alert: 0, row: 1, event: 2 } as const;
@@ -766,7 +783,8 @@ export function deriveInboxes(firmOf: () => Firm, events: FirmEvent[]): InboxApi
         // Saturday that is last week's, so a site a week behind still shows here.
         const weekly = firm.weeklyProgress(pid);
         const owed = weekly.weeks.find((w) => w.state !== "due");
-        if (owed && owed.entryId === null) {
+        // Weeks with no stage open are not owed (F16), so an older miss is not "last week's".
+        if (owed && owed.entryId === null && daysBetween(owed.week, firmOf().today) < 14) {
           const days = Math.max(0, daysBetween(owed.week, firmOf().today));
           rows.push({
             id: `site:photos:${pid}`,
@@ -786,14 +804,15 @@ export function deriveInboxes(firmOf: () => Firm, events: FirmEvent[]): InboxApi
       rows.sort((a, b) => b.days - a.days || a.who.localeCompare(b.who) || a.id.localeCompare(b.id));
       const total = (who: DelayRow["who"]) => {
         const mine = rows.filter((r) => r.who === who);
-        return { count: mine.length, days: mine.reduce((s, r) => s + r.days, 0) };
+        // The longest single wait, not a sum: four waits of 5, 5, 2 and 1 days are not "13 days" (F68).
+        return { count: mine.length, days: mine.reduce((s, r) => s + r.days, 0), longest: mine.reduce((m, r) => Math.max(m, r.days), 0) };
       };
       const customer = total("customer");
       const architect = total("architect");
       const office = total("office");
       const site = total("site");
       const words =
-        [customer.count ? `Customer ${customer.count}` : "", architect.count ? `Architect ${architect.count}` : "", office.count ? `Office ${office.count}` : "", site.count ? `Site ${site.count}` : ""]
+        [customer.count ? `Client ${customer.count}` : "", architect.count ? `Architect ${architect.count}` : "", office.count ? `Office ${office.count}` : "", site.count ? `Site ${site.count}` : ""]
           .filter(Boolean)
           .join(" · ") || "Nothing holding things up";
       return { rows, totals: { customer, architect, office, site, words } };
@@ -806,6 +825,3 @@ export function deriveInboxes(firmOf: () => Firm, events: FirmEvent[]): InboxApi
 export function siteRequestHref(no: string): string {
   return `${SITE_PLACE_HREF.requests}/${no}`;
 }
-
-/** The architect's design shelf (the client's design sheets), reached from Drawings. */
-export const DESIGN_SHELF_HREF = DESK_HREF.architectDesigns;

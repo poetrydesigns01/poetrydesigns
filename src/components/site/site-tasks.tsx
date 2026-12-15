@@ -19,7 +19,7 @@ import "./site.css";
 
 // The site's Tasks (Poetry, 12 Dec, D13, D14): what the architects (and the Project Manager)
 // sent for a stage, and the holds a client's change puts on one. On top, the summary: new, on
-// hold, paused, doing, material changes. Then one card each, with its state as a word and an
+// hold, paused, doing, to come (one chip a state). Then one card each, with its state as a word and an
 // icon and the buttons its person may press (Start, Pause with a reason, Resume, Done); a hold
 // is red until the revised drawing is up, then green ("Work resumes"). Each card opens its
 // stage. A Project Manager sees every house he manages and sends his own instructions to his
@@ -102,7 +102,10 @@ function SiteTasksBody({ ask }: { ask: SendAsk | null }) {
           { icon: "stop", value: s.onHold, words: "on hold", tone: "late" },
           { icon: "pause", value: s.paused, words: "paused", tone: "waiting" },
           { icon: "hammer", value: s.doing, words: "doing", tone: "progress" },
-          { icon: "box", value: s.material, words: s.material === 1 ? "material change" : "material changes", tone: "progress" },
+          // A change's hold on a stage still to come: holds nothing yet, so not "on hold" (F52).
+          { icon: "lock", value: s.toCome, words: "to come", tone: "waiting" },
+          // One chip a state, so the chips add up to the cards: a material change is a kind of
+          // instruction, already counted under its state, so it has no chip of its own (F68).
         ]}
       />
 

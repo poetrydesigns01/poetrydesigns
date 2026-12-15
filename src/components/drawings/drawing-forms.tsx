@@ -66,8 +66,8 @@ export function useMayAnswer(d: DrawingView, me: PersonId): boolean {
 export function drawingChip(d: DrawingView): { tone: Tone; words: string } {
   const f = d.openFlag;
   if (f?.state === "with-architect" && f.kind !== "late") return { tone: "late", words: f.kind === "missing" ? "Detail missing" : "Flagged back" };
-  if (f?.state === "with-pm") return { tone: "progress", words: f.rectifiedRev !== undefined ? `Rev ${f.rectifiedRev} to accept` : "Answered, to check" };
-  if (d.state === "received") return { tone: "done", words: d.rev > 1 ? `Rev ${d.rev} accepted` : "Accepted" };
+  if (f?.state === "with-pm") return { tone: "progress", words: f.rectifiedRev !== undefined ? `Revision ${f.rectifiedRev} to accept` : "Answered, to check" };
+  if (d.state === "received") return { tone: "done", words: d.rev > 1 ? `Revision ${d.rev} accepted` : "Accepted" };
   if (d.state === "uploaded") return { tone: "progress", words: "To accept" };
   if (d.overdue) return { tone: "late", words: d.daysLate === 1 ? "1 day late" : `${d.daysLate} days late` };
   if (d.clock === "waiting") return { tone: "locked", words: "Not started" };
@@ -154,7 +154,7 @@ export function UploadForm({ d, by, onDone }: { d: DrawingView; by: PersonId; on
     const chosen = file;
     const words = note.trim();
     pause.start({
-      what: `${d.sheet} rev ${rev} uploaded`,
+      what: `${d.sheet} revision ${rev} uploaded`,
       origin,
       commit: () => {
         if (uploadDrawing(d.id, { file: chosen, note: words || undefined }, by) !== null) onDone();
@@ -186,7 +186,7 @@ export function UploadForm({ d, by, onDone }: { d: DrawingView; by: PersonId; on
         <button type="button" className="btn btn-glass min-h-11 gap-1.5 px-4 text-15" onClick={() => input.current?.click()}>
           <IconFile /> {file ? "Change file" : "Choose file"}
         </button>
-        <span className="min-w-0 truncate text-15 text-ink">{file || <span className="text-ink-soft">{`${d.sheet} rev ${rev}`}</span>}</span>
+        <span className="min-w-0 truncate text-15 text-ink">{file || <span className="text-ink-soft">{`${d.sheet} revision ${rev}`}</span>}</span>
       </div>
       <label className="grid gap-1">
         <span className="text-15 text-ink-soft">{rev > 1 ? "What changed" : "Note (optional)"}</span>
@@ -195,7 +195,7 @@ export function UploadForm({ d, by, onDone }: { d: DrawingView; by: PersonId; on
       <Status error={error} />
       <div className="flex flex-wrap gap-2">
         <button type="button" className={rowPrimary} aria-disabled={waiting} onClick={(e) => send(e.currentTarget)}>
-          <IconUpload /> {`Upload rev ${rev}`}
+          <IconUpload /> {`Upload revision ${rev}`}
         </button>
         <button type="button" className={rowBtn} onClick={onDone}>
           Cancel
@@ -235,7 +235,7 @@ export function AcceptForm({ d, by, onDone }: { d: DrawingView; by: PersonId; on
             if (pause.pending !== null) return;
             const { receiveDrawing } = demo;
             pause.start({
-              what: `${d.sheet} rev ${d.rev}, accepted`,
+              what: `${d.sheet} revision ${d.rev}, accepted`,
               origin: e.currentTarget,
               commit: () => {
                 if (receiveDrawing(d.id, by)) onDone();
@@ -243,7 +243,7 @@ export function AcceptForm({ d, by, onDone }: { d: DrawingView; by: PersonId; on
             });
           }}
         >
-          <IconCheck /> {onlyReply ? "Accept the answer" : `Accept rev ${d.rev}`}
+          <IconCheck /> {onlyReply ? "Accept the answer" : `Accept revision ${d.rev}`}
         </button>
         <button type="button" className={rowBtn} onClick={onDone}>
           Cancel
@@ -501,8 +501,8 @@ export function History({ d }: { d: DrawingView }) {
   const name = (id: PersonId | undefined) => (id ? (firm.person(id)?.first ?? id) : "");
   const steps: Step[] = [];
   for (const r of d.revisions) {
-    steps.push({ at: r.at, key: `u${r.rev}`, words: `Rev ${r.rev} uploaded · ${first(r.byName)}`, note: r.note ? `${r.file} · ${r.note}` : r.file });
-    if (r.receivedAt) steps.push({ at: r.receivedAt, key: `r${r.rev}`, words: `Rev ${r.rev} accepted · ${name(r.receivedBy)}`, tone: "done" });
+    steps.push({ at: r.at, key: `u${r.rev}`, words: `Revision ${r.rev} uploaded · ${first(r.byName)}`, note: r.note ? `${r.file} · ${r.note}` : r.file });
+    if (r.receivedAt) steps.push({ at: r.receivedAt, key: `r${r.rev}`, words: `Revision ${r.rev} accepted · ${name(r.receivedBy)}`, tone: "done" });
   }
   for (const f of d.flags) {
     steps.push({ at: f.at, key: `f${f.id}`, words: `${f.kindWords} · flagged by ${first(f.byName)}`, note: f.note, tone: "late" });

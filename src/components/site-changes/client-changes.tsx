@@ -59,8 +59,11 @@ export function ClientChangeChip({ changes }: { changes: SiteChangeView[] }) {
   if (changes.length === 0) return null;
   if (changes.some((c) => c.state === "with-client")) return <span className="glass-chip chip-waiting">Your decision</span>;
   if (changes.some((c) => c.state === "to-pay")) return <span className="glass-chip chip-waiting">To pay</span>;
-  if (changes.some((c) => c.holdBy === "customer")) return <span className="glass-chip chip-late">On hold</span>;
-  const n = changes.length;
+  // On hold only while the hold runs: a change on a stage still to come holds it when it opens (F52).
+  if (changes.some((c) => c.holdRunning)) return <span className="glass-chip chip-late">On hold</span>;
+  // Only changes still under way are counted; closed ones (withdrawn, declined, no change) are not (F68).
+  const n = changes.filter((c) => !c.closed).length;
+  if (n === 0) return null;
   return <span className="glass-chip">{`${n} ${n === 1 ? "change" : "changes"}`}</span>;
 }
 
@@ -233,7 +236,7 @@ function MarkPaid({ change: c, me }: { change: SiteChangeView; me: PersonId }) {
       </label>
       <div>
         <button type="submit" className="btn btn-primary min-h-11" aria-disabled={busy || undefined}>
-          Mark paid
+          I have paid
         </button>
       </div>
       {error && (
@@ -507,22 +510,6 @@ export function SiteChangeAsk({
         </button>
       </div>
     </form>
-  );
-}
-
-/**
- * Her open changes on one stage of the home's timeline rail: the shortest card, with the hold's
- * day counter and her next step. Nothing once they are settled (her Changes page keeps them).
- */
-export function RailStageChanges({ projectId, n }: { projectId: ProjectId; n: number }) {
-  const site = useClientChanges(projectId);
-  const mayAct = useMayActAsClient();
-  const open = site.forStage(n).filter((c) => c.open);
-  if (open.length === 0) return null;
-  return (
-    <div className="col-span-full pt-1 pb-1">
-      <ClientChangeList changes={open} me={site.me} mayAct={mayAct} variant="rail" label={`Your changes at stage ${n}`} />
-    </div>
   );
 }
 

@@ -18,7 +18,7 @@ import {
   type PersonId,
   type ProjectId,
 } from "./firm-data";
-import { datePart, formatShortDate, listWords } from "./format";
+import { datePart, listWords } from "./format";
 import type { Tone } from "./portal";
 import { PROJECT_HREF } from "./project-routes";
 import { isOpenChange, type SiteChangeRecord } from "./site-changes";
@@ -59,7 +59,7 @@ const STATE_TONE: Record<InstructionState, Tone> = {
 };
 
 /** An order: holds or pauses the stage while in force. */
-const ORDERS = new Set<InstructionKind>(["stop", "pause", "hold"]);
+export const ORDERS = new Set<InstructionKind>(["stop", "pause", "hold"]);
 
 /** An instruction as the record has it. */
 export type InstructionRecord = {
@@ -73,8 +73,10 @@ export type InstructionRecord = {
   from: PersonId;
   at: string;
   /** Each state set on it, oldest first. */
-  history: { state: "doing" | "paused" | "done"; note?: string; at: string; by: PersonId }[];
+  history: { state: "doing" | "paused" | "done"; note?: string; at: string; by: PersonId; answersBefore?: number }[];
   lifted?: { note?: string; at: string; by: PersonId };
+  /** Answers: the sender's to a pause reason (F40), the architect's to the site's question (F41). */
+  answers: { note: string; at: string; by: PersonId }[];
 };
 
 type InstructionEvent = Extract<FirmEvent, { kind: InstructionEventKind }>;
@@ -99,7 +101,7 @@ export function instructionRecords(events: FirmEvent[]): { records: InstructionR
     if (!isInstructionEvent(e)) continue;
     if (e.kind === "instruction.sent") {
       if (records.some((r) => r.id === e.instructionId)) continue;
-      records.push({ id: e.instructionId, projectId: e.projectId, n: e.n, kind: e.type, text: e.text, material: e.material, to: [...e.to], from: e.by, at: e.at, history: [] });
+      records.push({ id: e.instructionId, projectId: e.projectId, n: e.n, kind: e.type, text: e.text, material: e.material, to: [...e.to], from: e.by, at: e.at, history: [], answers: [] });
       continue;
     }
     if (e.instructionId.startsWith("hold:")) {
@@ -109,7 +111,10 @@ export function instructionRecords(events: FirmEvent[]): { records: InstructionR
     const r = records.find((x) => x.id === e.instructionId);
     if (!r || r.lifted) continue;
     if (e.kind === "instruction.lifted") r.lifted = { note: e.note, at: e.at, by: e.by };
-    else if (!ORDERS.has(r.kind) && r.history[r.history.length - 1]?.state !== "done") r.history.push({ state: e.state, note: e.note, at: e.at, by: e.by });
+    else if (e.kind === "instruction.answered") r.answers.push({ note: e.note, at: e.at, by: e.by });
+    else if (r.kind === "question") continue;
+    // How many answers came before this state, so an answer stands only for the pause after it (by order, not the clock's minute).
+    else if (!ORDERS.has(r.kind) && r.history[r.history.length - 1]?.state !== "done") r.history.push({ state: e.state, note: e.note, at: e.at, by: e.by, answersBefore: r.answers.length });
   }
   return { records, holdStates };
 }
@@ -166,6 +171,15 @@ export type InstructionView = {
   since: string;
   /** The reason given with the latest pause, or the note it was lifted with. */
   note?: string;
+  /**
+   * The answer that stands: the sender's to the latest pause (F40), the architect's to a
+   * question (F41). Undefined until one is given (after the latest pause, for a pause).
+   */
+  answer?: { note: string; at: string; by: PersonId; byFirst: string };
+  /** Paused by a recipient with a reason the sender has not answered yet (F40). */
+  awaitsAnswer: boolean;
+  /** Who answers that pause now: the sender while on the house, else its Project Head (an architect's) or Project Manager (the site's). */
+  answerBy: PersonId[];
   history: { state: InstructionState; note?: string; at: string; by: PersonId; byName: string }[];
   /** A client change's hold. */
   changeId?: string;
@@ -181,13 +195,16 @@ export type InstructionView = {
   stageHref: string;
 };
 
-/** The top of a Tasks page: "2 new · 1 on hold · 1 paused · 1 material change". */
-export type TasksSummary = { new: number; doing: number; paused: number; onHold: number; material: number; words: string };
+/**
+ * The top of a Tasks page: "2 new · 1 on hold · 1 paused · 1 to come · 1 material change". A
+ * change's hold on a stage still to come counts as "to come", not on hold (F52).
+ */
+export type TasksSummary = { new: number; doing: number; paused: number; onHold: number; toCome: number; material: number; words: string };
 
 export type TasksInbox = { summary: TasksSummary; items: InstructionView[] };
 
 /** Why an instruction writer refused. */
-export type InstructionProblem = "not-allowed" | "not-found" | "stage" | "kind" | "text" | "people" | "material" | "state" | "note";
+export type InstructionProblem = "not-allowed" | "not-found" | "stage" | "kind" | "text" | "people" | "material" | "state" | "note" | "finished" | "not-building";
 
 export const INSTRUCTION_PROBLEM_WORDS: Record<InstructionProblem, string> = {
   "not-allowed": "This is not yours to do",
@@ -197,8 +214,10 @@ export const INSTRUCTION_PROBLEM_WORDS: Record<InstructionProblem, string> = {
   text: "Write the instruction",
   people: "Choose who it is for",
   material: "Choose the material",
-  state: "It has moved on. Look again",
+  state: "Someone else has changed this instruction since you opened it. Open it again to see where it stands",
   note: "Say why you are pausing it",
+  finished: "This stage is complete: there is no work to stop",
+  "not-building": "The site has not started: there is no work to stop",
 };
 
 /** The longest instruction or note, in characters. */
@@ -219,8 +238,14 @@ export type InstructionApi = {
   instructionRecipients: (projectId: ProjectId, by: PersonId) => PersonId[];
   /** May `by` set this state on it (a recipient, on a task to do or a hold that turned green). */
   canSetInstructionState: (id: string, state: "doing" | "paused" | "done", by: PersonId) => boolean;
-  /** May `by` lift it (an order, or withdraw an instruction): the sender, the house's architects, its Project Manager, the admin. */
+  /** May `by` lift it (an order, or withdraw an instruction): the sender, the house's architects, its Project Manager, the admin. A question: its asker (withdraw it, or close it once answered). */
   canLiftInstruction: (id: string, by: PersonId) => boolean;
+  /** May `by` answer it: the sender, to a recipient's pause reason (F40); an architect on the house, to the site's question (F41). */
+  canAnswerInstruction: (id: string, by: PersonId) => boolean;
+  /** May `by` ask the architect a question on this house (F41): its Project Manager or one of its project engineers, while it is being built. */
+  canAskArchitect: (projectId: ProjectId, by: PersonId) => boolean;
+  /** Who the site's question goes to: the house's Project Head, else the Head Architect. */
+  questionRecipients: (projectId: ProjectId) => PersonId[];
   nextInstructionId: string;
 };
 
@@ -237,6 +262,8 @@ type InstructionsInput = {
   projectManagerOf: (projectId: ProjectId) => PersonId | null;
   /** The client who raised a change, by name, when she is not a person here. */
   clientName: (projectId: ProjectId, by: PersonId) => { name: string; first: string };
+  /** Is this stage open now: a client change holds a stage only while it is (F52). */
+  stageOpen: (projectId: ProjectId, n: number) => boolean;
 };
 
 export function deriveInstructions(input: InstructionsInput): InstructionApi {
@@ -271,11 +298,60 @@ export function deriveInstructions(input: InstructionsInput): InstructionApi {
     };
   };
 
+  const isAdmin = (by: PersonId) => personOf(by)?.role === "admin" && !!personOf(by)?.active;
+  const architectOn = (projectId: ProjectId, by: PersonId) => {
+    const p = projectOf(projectId);
+    const me = personOf(by);
+    return !!p && !!me && me.active && me.role === "architect" && (p.team.head === by || p.team.architects.includes(by) || isHeadArchitect(by));
+  };
+  const pmOf = (projectId: ProjectId, by: PersonId) => input.projectManagerOf(projectId) === by;
+  /** The house's Project Head, else the Head Architect: who answers the site's questions. */
+  const questionTo = (projectId: ProjectId): PersonId[] => {
+    const head = projectOf(projectId)?.team.head;
+    if (head && personOf(head)?.active) return [head];
+    const chief = people.find((x) => x.active && isHeadArchitect(x.id));
+    return chief ? [chief.id] : [];
+  };
+  /**
+   * Who answers a pause on an instruction (F40): its sender while they still hold the house; once
+   * they are off it (or switched off), the house's Project Head for an architect's instruction,
+   * its Project Manager for the site's, so the question never waits on someone who cannot see it.
+   */
+  const pauseAnswerer = (projectId: ProjectId, from: PersonId): PersonId[] => {
+    const sender = personOf(from);
+    if (sender?.role === "architect" && architectOn(projectId, from)) return [from];
+    if (sender?.role === "site" && sender.active && sitePeopleOf(projectId).includes(from)) return [from];
+    if (sender?.role === "admin" && sender.active) return [from];
+    if (sender?.role === "site") {
+      const pm = input.projectManagerOf(projectId);
+      return pm && personOf(pm)?.active ? [pm] : [];
+    }
+    return questionTo(projectId);
+  };
+  /**
+   * Who an open instruction is with now: those it was sent to who are still on the house; when
+   * none are left, the house's site people as they stand (as a client change's hold goes). A
+   * question goes to the house's Project Head as it stands (F41), not the one asked at the time.
+   */
+  const recipientsNow = (r: InstructionRecord, open: boolean): PersonId[] => {
+    if (!open) return [...r.to];
+    if (r.kind === "question") return questionTo(r.projectId);
+    const onHouse = sitePeopleOf(r.projectId);
+    const still = r.to.filter((id) => onHouse.includes(id));
+    return still.length > 0 ? still : onHouse.filter((id) => id !== r.from);
+  };
+
   const sent: InstructionView[] = records.map((r) => {
     const order = ORDERS.has(r.kind);
+    const question = r.kind === "question";
     const last = r.history.at(-1);
-    const state: InstructionState = r.lifted ? "lifted" : order ? (r.kind === "pause" ? "paused" : "on-hold") : (last?.state ?? "new");
+    // A question is asked (new) until the architect answers it (done); its asker closes it (lifted).
+    const state: InstructionState = r.lifted ? "lifted" : question ? (r.answers.length > 0 ? "done" : "new") : order ? (r.kind === "pause" ? "paused" : "on-hold") : (last?.state ?? "new");
+    // The answer that stands: a question's latest; a pause's, given after that pause.
+    const latest = r.answers.at(-1);
+    const standing = latest && (question || (state === "paused" && last && r.answers.length > (last.answersBefore ?? 0))) ? latest : undefined;
     const since = r.lifted?.at ?? (order ? r.at : (last?.at ?? r.at));
+    const to = recipientsNow(r, state !== "done" && state !== "lifted");
     const history: InstructionView["history"] = [
       ...r.history.map((h) => ({ ...h, byName: nameOf(h.by) })),
       ...(r.lifted ? [{ state: "lifted" as const, note: r.lifted.note, at: r.lifted.at, by: r.lifted.by, byName: nameOf(r.lifted.by) }] : []),
@@ -291,14 +367,18 @@ export function deriveInstructions(input: InstructionsInput): InstructionApi {
       from: r.from,
       fromName: nameOf(r.from),
       fromFirst: firstOf(r.from),
-      to: [...r.to],
-      toWords: listWords(r.to.map(firstOf)),
+      to,
+      toWords: listWords(to.map(firstOf)),
       at: r.at,
       state,
-      stateWords: STATE_WORDS[state],
-      tone: STATE_TONE[state],
-      since,
+      stateWords: question ? (state === "new" ? "Asked" : state === "done" ? "Answered" : "Closed") : STATE_WORDS[state],
+      tone: question && state === "new" ? "waiting" : STATE_TONE[state],
+      since: question && standing ? standing.at : since,
       note: r.lifted?.note ?? (state === "paused" ? last?.note : undefined),
+      answer: standing ? { ...standing, byFirst: firstOf(standing.by) } : undefined,
+      // Paused by someone it was sent to, or by whoever it fell to once they all left the house.
+      awaitsAnswer: !question && state === "paused" && !!last?.note && !standing && (r.to.includes(last.by) || to.includes(last.by)),
+      answerBy: !question && state === "paused" ? pauseAnswerer(r.projectId, r.from) : [],
       history,
       order,
       inForce: order && !r.lifted,
@@ -309,6 +389,8 @@ export function deriveInstructions(input: InstructionsInput): InstructionApi {
 
   // A hold task for every client change: red (on hold) while it is open, green ("Work resumes")
   // once the revised drawing is up, then the site's own states; lifted when the change closed.
+  // A change on a stage still to come holds nothing yet: its card reads "Stage to come", is not
+  // counted on hold, and turns red when the stage opens (F52).
   const holds: InstructionView[] = changes.map((c) => {
     const id = `hold:${c.id}`;
     const own = input.holdStates.get(id) ?? [];
@@ -316,6 +398,8 @@ export function deriveInstructions(input: InstructionsInput): InstructionApi {
     const last = after.at(-1);
     const closed = c.state === "withdrawn" || c.state === "no-change" || c.state === "declined" || c.state === "cancelled";
     const state: InstructionState = closed ? "lifted" : isOpenChange(c.state) ? "on-hold" : (last?.state ?? "new");
+    const holding = state === "on-hold" && input.stageOpen(c.projectId, c.n);
+    const waiting = state === "on-hold" && !holding;
     const client = input.clientName(c.projectId, c.raisedBy);
     const since = closed ? (c.closed?.at ?? c.raisedAt) : state === "on-hold" ? c.raisedAt : (last?.at ?? c.revised?.at ?? c.raisedAt);
     return {
@@ -332,14 +416,16 @@ export function deriveInstructions(input: InstructionsInput): InstructionApi {
       toWords: listWords(sitePeopleOf(c.projectId).map(firstOf)),
       at: c.raisedAt,
       state,
-      stateWords: state === "new" ? "Work resumes" : state === "lifted" ? "No change · work goes on" : STATE_WORDS[state],
-      tone: state === "new" ? "done" : STATE_TONE[state],
+      stateWords: waiting ? "Stage to come" : state === "new" ? "Work resumes" : state === "lifted" ? "No change · work goes on" : STATE_WORDS[state],
+      tone: waiting ? "waiting" : state === "new" ? "done" : STATE_TONE[state],
       since,
       note: closed ? c.closed?.note : undefined,
+      awaitsAnswer: false,
+      answerBy: [],
       history: after.map((h) => ({ ...h, byName: nameOf(h.by) })),
       changeId: c.id,
       order: false,
-      inForce: isOpenChange(c.state),
+      inForce: holding,
       open: state !== "done" && state !== "lifted",
       href: `${SITE_PLACE_HREF.tasks}#${instructionAnchor(id)}`,
     };
@@ -347,7 +433,9 @@ export function deriveInstructions(input: InstructionsInput): InstructionApi {
 
   const all = [...sent, ...holds];
   const rank: Record<InstructionState, number> = { "on-hold": 0, new: 1, paused: 2, doing: 3, done: 4, lifted: 5 };
-  const ordered = [...all].sort((a, b) => Number(b.open) - Number(a.open) || (a.open ? rank[a.state] - rank[b.state] : 0) || b.at.localeCompare(a.at));
+  // A change's hold on a stage still to come sits below the work to do now.
+  const rankOf = (x: InstructionView) => (x.kind === "change" && x.state === "on-hold" && !x.inForce ? 3.5 : rank[x.state]);
+  const ordered = [...all].sort((a, b) => Number(b.open) - Number(a.open) || (a.open ? rankOf(a) - rankOf(b) : 0) || b.at.localeCompare(a.at));
   const instructionOf = (id: string) => all.find((x) => x.id === id);
 
   const summaryOf = (items: InstructionView[]): TasksSummary => {
@@ -356,7 +444,10 @@ export function deriveInstructions(input: InstructionsInput): InstructionApi {
       new: open.filter((x) => x.state === "new").length,
       doing: open.filter((x) => x.state === "doing").length,
       paused: open.filter((x) => x.state === "paused").length,
-      onHold: open.filter((x) => x.state === "on-hold").length,
+      // Holding work now: an order in force, or a change on its open stage (not one still to come).
+      onHold: open.filter((x) => x.state === "on-hold" && x.inForce).length,
+      // A change's hold on a stage still to come: on no other chip, so the chips add up to the cards.
+      toCome: open.filter((x) => x.state === "on-hold" && !x.inForce).length,
       material: open.filter((x) => x.kind === "material").length,
     };
     const parts = [
@@ -364,18 +455,12 @@ export function deriveInstructions(input: InstructionsInput): InstructionApi {
       s.onHold ? `${s.onHold} on hold` : "",
       s.paused ? `${s.paused} paused` : "",
       s.doing ? `${s.doing} doing` : "",
+      s.toCome ? `${s.toCome} to come` : "",
       s.material ? `${s.material} material ${s.material === 1 ? "change" : "changes"}` : "",
     ].filter(Boolean);
     return { ...s, words: parts.length > 0 ? parts.join(" · ") : "Nothing new" };
   };
 
-  const isAdmin = (by: PersonId) => personOf(by)?.role === "admin" && !!personOf(by)?.active;
-  const architectOn = (projectId: ProjectId, by: PersonId) => {
-    const p = projectOf(projectId);
-    const me = personOf(by);
-    return !!p && !!me && me.active && me.role === "architect" && (p.team.head === by || p.team.architects.includes(by) || isHeadArchitect(by));
-  };
-  const pmOf = (projectId: ProjectId, by: PersonId) => input.projectManagerOf(projectId) === by;
   const canSendInstruction = (projectId: ProjectId, by: PersonId) => {
     const p = projectOf(projectId);
     if (!p || p.phase === "draft" || p.phase === "handed-over") return false;
@@ -387,7 +472,14 @@ export function deriveInstructions(input: InstructionsInput): InstructionApi {
     if (!me) return { summary: summaryOf([]), items: [] };
     // The Project Manager sees everything on the houses he manages; anyone else what reached them.
     const managed = new Set(isProjectManager(personId) ? projects.filter((p) => input.projectManagerOf(p.id) === personId).map((p) => p.id) : []);
-    const items = ordered.filter((x) => x.to.includes(personId) || (me.role === "site" && managed.has(x.projectId)));
+    // The site's own questions to the architect read on their stage, not here (F41).
+    // A site person taken off a house no longer has its instructions here, done ones included.
+    const items = ordered.filter(
+      (x) =>
+        x.kind !== "question" &&
+        (x.to.includes(personId) || (me.role === "site" && managed.has(x.projectId))) &&
+        (me.role !== "site" || sitePeopleOf(x.projectId).includes(personId)),
+    );
     return { summary: summaryOf(items), items };
   };
 
@@ -407,7 +499,8 @@ export function deriveInstructions(input: InstructionsInput): InstructionApi {
     instructionRecipients: (projectId, by) => sitePeopleOf(projectId).filter((id) => id !== by),
     canSetInstructionState: (id, state, by) => {
       const x = instructionOf(id);
-      if (!x || !x.to.includes(by) || x.order) return false;
+      // Only someone it is with now, still on the house (a person taken off it no longer acts on it).
+      if (!x || !x.to.includes(by) || !sitePeopleOf(x.projectId).includes(by) || x.order || x.kind === "question") return false;
       if (x.kind === "change" && (x.state === "on-hold" || x.state === "lifted")) return false;
       if (x.state === "done" || x.state === "lifted") return false;
       if (state === "paused") return x.state === "doing" || x.state === "new";
@@ -416,9 +509,23 @@ export function deriveInstructions(input: InstructionsInput): InstructionApi {
     },
     canLiftInstruction: (id, by) => {
       const x = instructionOf(id);
+      if (x?.kind === "question") return x.state !== "lifted" && (x.from === by || isAdmin(by));
       if (!x || x.kind === "change" || x.state === "lifted" || x.state === "done") return false;
       return x.from === by || architectOn(x.projectId, by) || pmOf(x.projectId, by) || isAdmin(by);
     },
+    canAnswerInstruction: (id, by) => {
+      const x = instructionOf(id);
+      if (!x || x.state === "lifted") return false;
+      if (x.kind === "question") return x.state === "new" && (architectOn(x.projectId, by) || isAdmin(by));
+      return x.awaitsAnswer && (x.answerBy.includes(by) || isAdmin(by));
+    },
+    canAskArchitect: (projectId, by) => {
+      const p = projectOf(projectId);
+      const me = personOf(by);
+      if (!p || p.phase !== "building" || !me?.active || me.role !== "site") return false;
+      return (pmOf(projectId, by) || p.team.engineers.includes(by)) && questionTo(projectId).length > 0;
+    },
+    questionRecipients: (projectId) => questionTo(projectId),
     nextInstructionId: `in-e${events.length + 1}`,
   };
 }
@@ -455,10 +562,7 @@ export function instructionLogWords(event: FirmEvent, events: FirmEvent[], proje
       };
     case "instruction.lifted":
       return { projectId: event.projectId, action: `Lifted ${what} on ${on}.`, reason: event.note || undefined };
+    case "instruction.answered":
+      return { projectId: event.projectId, action: `Answered ${what} on ${on}.`, detail: event.note };
   }
-}
-
-/** "Sent 12 Dec". */
-export function sentWords(at: string): string {
-  return `Sent ${formatShortDate(datePart(at))}`;
 }

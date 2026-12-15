@@ -61,7 +61,7 @@ function drawingWhen(d: DrawingView): ReactNode {
     const words = timelineLine(d);
     return d.clock === "late" ? <span className="late-text">{words}</span> : words;
   }
-  const rev = d.state === "received" ? `Rev ${d.rev} · accepted ${day(d.receivedAt)}` : `Rev ${d.rev} · sent ${day(d.uploadedAt)}`;
+  const rev = d.state === "received" ? `Revision ${d.rev} · accepted ${day(d.receivedAt)}` : `Revision ${d.rev} · sent ${day(d.uploadedAt)}`;
   const late = d.uploadDaysLate ?? 0;
   if (late <= 0) return rev;
   return (
@@ -272,8 +272,8 @@ export function DrawingRow({
                 type="button"
                 className={`${rowBtn} size-11 p-0`}
                 aria-expanded={false}
-                aria-label={`Upload ${d.sheet} rev ${d.rev + 1}`}
-                title={`Upload rev ${d.rev + 1}`}
+                aria-label={`Upload ${d.sheet} revision ${d.rev + 1}`}
+                title={`Upload revision ${d.rev + 1}`}
                 onClick={() => toggle("upload")}
               >
                 <IconUpload />
@@ -299,26 +299,26 @@ export function DrawingRow({
           {showTalk && (
             <button
               type="button"
-              className={answerDue && open !== "talk" ? rowPrimary : `${rowBtn} ${talks > 0 ? "" : "size-11 p-0"}`}
+              className={answerDue && open !== "talk" ? rowPrimary : rowBtn}
               aria-expanded={open === "talk"}
               aria-label={answerDue ? `Answer the question on ${d.sheet}` : `Questions on ${d.sheet}${talks > 0 ? `, ${talks}` : ""}`}
-              title="Questions"
               onClick={() => toggle("talk")}
             >
               <IconChat />
-              {answerDue && open !== "talk" ? " Answer" : talks > 0 ? <span className="figure">{talks}</span> : null}
+              {/* The word beside the icon, not the icon alone (F68). */}
+              {answerDue && open !== "talk" ? " Answer" : " Questions"}
+              {!(answerDue && open !== "talk") && talks > 0 ? <span className="figure"> {talks}</span> : null}
             </button>
           )}
           {hasHistory && (
             <button
               type="button"
-              className={`${rowBtn} size-11 p-0`}
+              className={rowBtn}
               aria-expanded={open === "history"}
               aria-label={`History of ${d.sheet}`}
-              title="History"
               onClick={() => toggle("history")}
             >
-              <IconHistory />
+              <IconHistory /> History
             </button>
           )}
           {stageHref && (

@@ -15,7 +15,7 @@ import { requestAnchor, stageAnchor } from "@/lib/project-routes";
 import type { ClientWeek } from "@/lib/site-stages";
 import type { SiteChangeView } from "@/lib/site-changes";
 import type { StageKey, StageRequests } from "@/lib/stage-requests";
-import { dateRangeWords, instalmentName, stageFigure } from "@/lib/words";
+import { dateRangeWords, instalmentName, stageFigure, daysText } from "@/lib/words";
 import { CheckIcon } from "./icons";
 import { StageWeeks } from "./stage-weeks";
 import {
@@ -32,11 +32,11 @@ import {
 import { today } from "@/lib/clock";
 
 // Her stage list: one row per workflow stage with its dates, the instalment that opens it (a
-// brick pill with its due week's date until the project reaches that week, plain after; phones only,
-// the week chart above shows them from 768 px), and its expected finish. A stage opens on tap:
-// the weeks the site posted while it was built (photos, how far, remarks), the requests she
-// raised inside it with where each stands (and a cost to approve), and "Request change"
-// while the stage is not finished. On a house being built, a construction stage's change is a
+// brick pill with its due week's date until the project reaches that week, plain after; at every
+// width, as the week chart is closed until she opens it), and its expected finish. A stage opens
+// on tap: "Request change" first while the stage is not finished, the requests she raised inside
+// it with where each stands (and a cost to approve), then the weeks the site posted while it was
+// built (photos, how far, remarks). On a house being built, a construction stage's change is a
 // change on site: her changes there show where they stand, the days the stage has been on hold
 // at her request and her next step (components/site-changes). The stage in hand starts open.
 // What is already finished folds into one line each (before construction, stages done) and
@@ -62,7 +62,7 @@ function when(iso: string): string {
 function Pins({ list }: { list: TimelineInstalment[] }) {
   if (list.length === 0) return null;
   return (
-    <span className="inline-flex items-center gap-2 md:hidden">
+    <span className="inline-flex items-center gap-2">
       {list.map((i) => {
         const short = instalmentName(i.n);
         return instalmentAhead(i) ? (
@@ -184,7 +184,7 @@ function Row({
         )}
         {added > 0 && (
           <span className="late-text text-13">
-            +{added}d<span className="sr-only"> from your changes</span>
+            +{daysText(added)}<span className="sr-only"> from your changes</span>
           </span>
         )}
         {lockedFirst && stage.milestone && <span className="text-13 text-ink-soft">After instalment {stage.milestone}</span>}
@@ -235,14 +235,15 @@ function Row({
       )}
       {openable && open && (
         <div id={panelId} className="grid gap-3 pt-1 sm:pl-[34px]">
-          <StageWeeks weeks={weeks} stageName={stage.short} />
+          {/* "Request change" first, then what she asked here, then the site's weeks of photos. */}
           {asking && (
             <div className="grid gap-2">
+              {canAsk && <StageChangeAsk projectId={asking.projectId} stage={stage.id} stageName={stage.short} />}
               <ClientChangeList changes={changes} me={asking.site.me} mayAct={asking.mayAsk} label={`Your changes in ${stage.short}`} />
               {group && <RequestRows requests={group.requests} label={`Your requests in ${stage.short}`} focusId={asking.focusId} />}
-              {canAsk && <StageChangeAsk projectId={asking.projectId} stage={stage.id} stageName={stage.short} />}
             </div>
           )}
+          <StageWeeks weeks={weeks} stageName={stage.short} />
         </div>
       )}
     </li>
@@ -382,7 +383,7 @@ export function TimelineList({
             <span className="text-13 text-ink-soft">Open a stage to ask for a change</span>
           )}
           {anyAhead && (
-            <span className="flex items-center gap-1.5 text-13 text-ink-soft md:hidden" aria-hidden="true">
+            <span className="flex items-center gap-1.5 text-13 text-ink-soft" aria-hidden="true">
               <span className="wk-key" data-kind="due" />
               Due ahead
             </span>

@@ -82,6 +82,8 @@ export function WeeklyUploadForm({
   const [problem, setProblem] = useState<ProgressProblem | null>(null);
   const [fileProblems, setFileProblems] = useState<FileProblem[]>([]);
   const [preparing, setPreparing] = useState(false);
+  // A figure lower than the one posted before is asked about once (a slip of the slider).
+  const [lowerAsked, setLowerAsked] = useState("");
   // Videos in the form and not posted: their files are let go of when the form goes away.
   const unposted = useRef(new Set<string>());
   useEffect(() => {
@@ -99,6 +101,9 @@ export function WeeklyUploadForm({
   const complete = firm.stageOf(projectId, stage)?.state === "complete";
   // The open stage starts from its figure so far.
   const percent = complete ? 100 : (pickedPercent ?? (weekly.suggest && weekly.suggest.stage === stage ? weekly.suggest.percent : 100));
+  // The figure last posted for the stage (none yet: nothing to compare with).
+  const shown = firm.stageOf(projectId, stage);
+  const before = !complete && shown?.reported ? shown.percent : null;
   const busy = pause.pending !== null;
   const need = Math.max(0, weekly.minPhotos - images.length);
   const full = images.length >= weekly.maxPhotos;
@@ -157,6 +162,7 @@ export function WeeklyUploadForm({
     const input: ProgressInput = { stage, percent, remarks: remarks.trim(), images, videos };
     const wrong = firm.checkProgress(projectId, input, person);
     if (wrong) return setProblem(wrong);
+    if (before !== null && percent < before && lowerAsked !== `${stage}:${percent}`) return setLowerAsked(`${stage}:${percent}`);
     const snapshot = getDemoSnapshot();
     if (!progressFits(snapshot.events, JSON.stringify(snapshot).length, images, videos)) return setProblem("full");
     setProblem(null);
@@ -376,6 +382,12 @@ export function WeeklyUploadForm({
       {problem && !photoProblem && problem !== "stage" && problem !== "remarks" && problem !== "remarks-long" && (
         <p className="late-text text-15" role="alert">
           {PROGRESS_PROBLEM_WORDS[problem]}
+        </p>
+      )}
+
+      {before !== null && lowerAsked === `${stage}:${percent}` && (
+        <p className="late-text text-15" role="alert">
+          {percent}% is lower than the {before}% posted before. Press Post again if it is right.
         </p>
       )}
 

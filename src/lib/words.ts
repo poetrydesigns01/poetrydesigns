@@ -29,12 +29,12 @@ export function stageName(n: number): string {
   return `Stage ${n}`;
 }
 
-/** A stage's work in two or three words, from the board: "FF block work". "" for a number outside 1 to 10. */
+/** A stage's work by its one name: "First floor block work". "" for a number outside 1 to 10. */
 function stageWork(n: number): string {
   return STAGE_LABELS[n] ?? "";
 }
 
-/** "Stage 4 · FF block work", or "Stage 4" when the work has no label. */
+/** "Stage 4 · First floor block work", or "Stage 4" when the work has no label. */
 export function stageTitle(n: number, work: string = stageWork(n)): string {
   return work ? `${stageName(n)} · ${work}` : stageName(n);
 }
@@ -86,11 +86,17 @@ export function drawingGroupName(stage: number): string {
   return `Before stage ${stage}`;
 }
 
-/** Dates instead of week codes: "16 Nov – 13 Dec", or one date when both ends are the same day. */
+/**
+ * Dates instead of week codes: "16 Nov – 13 Dec", or one date when both ends are the same day.
+ * A range that runs into another year names both years ("16 Aug 2026 – 17 Jul 2027"), so it never
+ * reads backwards (F68).
+ */
 export function dateRangeWords(from: string, to: string): string {
   const a = formatShortDate(from);
   const b = formatShortDate(to);
-  return a === b ? a : `${a} – ${b}`;
+  if (a === b) return a;
+  if (from.slice(0, 4) !== to.slice(0, 4)) return `${a} ${from.slice(0, 4)} – ${b} ${to.slice(0, 4)}`;
+  return `${a} – ${b}`;
 }
 
 /**
@@ -168,6 +174,39 @@ export function approvalsFoldLine(counts: { waiting: number; approved: number; d
     counts.approved > 0 ? `${counts.approved} approved` : "",
   ];
   return parts.filter(Boolean).join(" · ");
+}
+
+// ---- Days and hours ----
+// Always the word, never "4 d" or "12 h" (audit F48): "1 day", "4 days", "2.5 days", "1 hour".
+
+/** A figure with at most one decimal, no trailing ".0": "2.5", "3". */
+function figure(n: number): string {
+  return Number.isInteger(n) ? String(n) : (Math.round(n * 10) / 10).toString();
+}
+
+/** "1 day", "4 days", "2.5 days". */
+export function daysText(days: number): string {
+  return `${figure(days)} ${Math.abs(days) === 1 ? "day" : "days"}`;
+}
+
+/** "1 hour", "12 hours", "2.5 hours". */
+export function hoursText(hours: number): string {
+  return `${figure(hours)} ${Math.abs(hours) === 1 ? "hour" : "hours"}`;
+}
+
+/** "4 days late". */
+export function daysLateText(days: number): string {
+  return `${daysText(days)} late`;
+}
+
+/** A catalogue unit as it is read: the catalogue's "nos" (numbers) reads "pieces"; every other unit as it is. */
+export function unitWords(unit: string): string {
+  return unit === "nos" ? "pieces" : unit;
+}
+
+/** A material request's number as the site reads it: "Request 0141" for "MR-2026-0141" (F48, F54). */
+export function requestShortName(no: string): string {
+  return no.replace(/^MR-\d{4}-/, "Request ");
 }
 
 // ---- Progress ----

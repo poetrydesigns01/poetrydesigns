@@ -52,10 +52,11 @@ export function clientStatus(r: ClientRequestView, name: (id: string) => string)
       return { words: "Declined", tone: "locked", line: r.declineReason };
     case "fee-declined":
       return { words: "Cost declined", tone: "locked", line: `With ${name(r.head)}` };
+    // What she will pay, and when, in the row itself (F68): not only "Invoice to come".
     case "to-bill":
-      return { words: "Approved", tone: "progress", line: "Invoice to come" };
+      return { words: "Approved", tone: "progress", line: r.fee ? `${inr(r.fee.total)} with GST, to pay once the invoice comes` : "Invoice to come" };
     case "billed":
-      return { words: "Invoiced", tone: "progress", line: r.fee?.invoiceNo };
+      return { words: "Invoiced", tone: "progress", line: r.fee ? `${inr(r.fee.total)} with GST to pay · ${r.fee.invoiceNo ?? "Invoice sent"}` : undefined };
     case "paid":
       return { words: "Paid", tone: "done", line: r.type === "hours" && r.fee ? `+${h(r.fee.hours)} added` : undefined };
     case "waived":

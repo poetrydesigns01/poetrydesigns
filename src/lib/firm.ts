@@ -63,6 +63,7 @@ import {
   listWords,
   percent,
 } from "./format";
+import { POST_ROLE } from "./posts";
 import {
   derivePortal,
   designTaskState,
@@ -77,6 +78,7 @@ import {
 import {
   allReceipts,
   derive,
+  designTitleInLine,
   letterShort,
   newestFirst,
   recordLog,
@@ -119,11 +121,13 @@ import { contractValue as contractOf, perimeterFromArea, type Priced } from "./e
 import { derivePricing, type PricingApi } from "./pricing";
 import { deriveRateApprovals, draftRateApproval, type RateApi, type RateApprovalView } from "./rate-approval";
 import { deriveDrawings, type DrawingsApi } from "./drawings";
-import { deriveSite, progressEntries, reportedPercent, stageMaterialsOfType, type SiteApi } from "./site-stages";
-import { instalmentName, receivedLeftWords, requestStatusWords, stageName } from "./words";
+import { deriveSite, progressEntries, reportedEntry, stageMaterialsOfType, type SiteApi } from "./site-stages";
+import { instalmentName, receivedLeftWords, requestShortName, requestStatusWords, stageName, unitWords } from "./words";
 import { REGISTER_PLAN_TASKS } from "./drawing-schedule";
 import { SPEC_FOR_CATEGORY, type SpecId } from "./spec-sheets";
 import { adoptState, sampleDate, today as clockToday, thisWeek } from "./clock";
+import { withoutReopenedStages } from "./stage-reopen";
+import { orderKey, recordOrder } from "./record-order";
 import { financialYear, nextUnder, numbersInOrder, yearPrefix } from "./doc-numbers";
 import { activeDataset, type Dataset } from "./dataset";
 import { sampleWords, seedRecords, type SeedSet } from "./seed";
@@ -288,6 +292,9 @@ type TurnItem = {
 
 export type PoView = PoSeed & {
   vendor: string;
+  /** The day the site marked this order received (audit F15: order by order); undefined while it is on its way. */
+  receivedAt?: string;
+  receivedBy?: PersonId;
   /** Before GST. */
   amount: number;
   gst: number;
@@ -445,6 +452,8 @@ export type TaskView = TaskSeed & {
   overdue: boolean;
   /** The words for the row: "Due today", "With Vikram", "Sent back", "Accepted". */
   statusWords: string;
+  /** The files of the latest hand-in ("window-detail.pdf"), for the reviewer; [] when none were sent. */
+  files: string[];
 };
 
 type CreditView = {
@@ -730,7 +739,7 @@ function sum(values: number[]): number {
 }
 
 function lowerFirst(text: string): string {
-  // "FF roof slab", "BOM" and "UG sump" keep their capitals.
+  // Names that start with capitals ("RCC work") keep them.
   if (/^[A-Z]{2}/.test(text)) return text;
   return text.charAt(0).toLowerCase() + text.slice(1);
 }
@@ -803,7 +812,7 @@ function catalogueName(id: string, catalogue: CatalogueItem[]): string {
 
 /** "Cement, OPC 53 grade, 50 bags". */
 function lineWords(line: RequestLine, catalogue: CatalogueItem[] = firmCatalogue): string {
-  return `${catalogueName(line.material, catalogue)}, ${line.sub}, ${line.qty.toLocaleString("en-IN")} ${line.unit}`;
+  return `${catalogueName(line.material, catalogue)}, ${line.sub}, ${line.qty.toLocaleString("en-IN")} ${unitWords(line.unit)}`;
 }
 
 // ---- The admin's changes, read back ----
@@ -946,6 +955,13 @@ function draftPrefillOf(p: ProspectView): DraftPrefill {
   };
 }
 
+/** The construction milestone in hand on a house whose plan is done through `doneThrough` (the stage after it), or null when that is not a construction stage. */
+function inHandAtPortal(doneThrough: WorkflowStageId | null): number | null {
+  const stages = WORKFLOW_TEMPLATE.stages;
+  const next = doneThrough ? stages.findIndex((s) => s.id === doneThrough) + 1 : 0;
+  return stages[next]?.milestone ?? null;
+}
+
 /** The workflow stage finished when instalments up to `paidUpTo` are in: the construction stage before it, or design. */
 function doneThroughFor(paidUpTo: number): WorkflowStageId | null {
   if (paidUpTo >= 2) return (milestoneStage(paidUpTo - 1)?.id as WorkflowStageId | undefined) ?? null;
@@ -1008,7 +1024,8 @@ function blankProject(id: ProjectId, by: PersonId, category: CategoryId): Projec
 export function deriveFirm(state: DemoState, given?: Projection): Firm {
   // The clock and the seed tell this state's dataset and day (lib/clock.ts, lib/seed.ts).
   adoptState(state);
-  const events: FirmEvent[] = state.events ?? [];
+  // A stage reopened by its Project Manager reads open again (audit F39).
+  const events: FirmEvent[] = withoutReopenedStages(state.events ?? []);
   const projection = given ?? derive(state);
   const of = <K extends FirmEvent["kind"]>(kind: K) => events.filter((e): e is Ev<K> => e.kind === kind);
   // Client changes on site and instructions to site, as recorded (site-changes.ts, instructions.ts):
@@ -1059,6 +1076,15 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
   const postHolders = {} as Record<PostId, PersonId[]>;
   for (const post of POST_IDS) postHolders[post] = DEFAULT_POSTS[post].filter((id) => people.some((p) => p.id === id));
   for (const e of of("posts.set")) postHolders[e.post] = e.people.filter((id) => people.some((p) => p.id === id));
+  // A post is held only by someone in the role it needs (an older state may have moved the holder).
+  for (const post of POST_IDS) postHolders[post] = postHolders[post].filter((id) => people.find((p) => p.id === id)?.role === POST_ROLE[post]);
+  // The accountant's work (Money in, confirming, letters, bills) follows the Accountant post and
+  // nothing else: its holder has the finance access, and nobody else does.
+  for (const p of people) {
+    const accountant = p.role === "finance" && postHolders.accountant.includes(p.id);
+    if (accountant && !p.access.includes("finance")) p.access = [...p.access, "finance"];
+    else if (!accountant && p.access.includes("finance")) p.access = p.access.filter((a) => a !== "finance");
+  }
   setLivePosts(postHolders);
   const postFirstOr = (post: PostId, words: string) => {
     const id = postHolderId(post);
@@ -1092,10 +1118,12 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
   // paid the sign-up (prospect.converted) fills in the sign-up money; the rest of what the lead
   // told us waits in `prefill` for BD to review and save, step by step (nothing counts as saved).
   const converted = deriveProspects(events).filter((p) => p.status === "converted" && p.draftId);
+  // A draft discarded before it opened (F51) is gone from every list; its record line stays.
+  const discarded = new Set(of("draft.discarded").map((e) => e.draftId));
   const draftSeeds: Draft[] = [
     ...seedRecords().drafts,
     ...of("draft.created").map((e): Draft => ({ id: e.draftId, startedAt: e.at, by: e.by })),
-  ];
+  ].filter((d) => !discarded.has(d.id));
   const activeId = (id: PersonId | undefined) => !!id && !!people.find((x) => x.id === id)?.active;
   const drafts: DraftView[] = draftSeeds.map((seed) => {
     const draft: Draft = { ...seed };
@@ -1356,6 +1384,15 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       if (move.patch.address && p.id === move.projectId) p.address = move.patch.address;
     }
   }
+  // An owner the house opened without an email, given one later (BD or the admin): she signs in for it.
+  for (const e of of("owner.email-added")) {
+    const p = seeds.find((x) => x.id === e.projectId);
+    if (!p) continue;
+    const owners = p.owners?.length ? p.owners : p.clients.map((name, i) => ({ name, phone: "", email: i === 0 ? p.clientEmail : "" }));
+    if (!owners.some((o) => o.name === e.owner)) owners.push({ name: e.owner, phone: "", email: "" });
+    p.owners = owners.map((o) => (o.name === e.owner && !o.email.trim() ? { ...o, email: e.email } : o));
+    if (!p.clientEmail.trim() && e.owner === p.clients[0]) p.clientEmail = e.email;
+  }
   // Specs and revised pricing: an approved revised pricing becomes the next addendum, sets the
   // final area and re-spreads the instalments not yet billed (pricing.ts).
   const pricing = derivePricing({ events, seeds, drafts, people });
@@ -1502,7 +1539,11 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       fromStage: e.fromStage,
     })),
   ];
-  for (const e of events) {
+  // Received order by order (audit F15): a receipt names its order, or (older records) takes in
+  // every order written by then. The request is delivered once every line is ordered in full
+  // and every order is in.
+  const orderReceipts: { no: string; po?: string; at: string; by: PersonId; index: number }[] = [];
+  for (const [index, e] of events.entries()) {
     const r = "no" in e ? rawRequests.find((x) => x.no === e.no) : undefined;
     if (!r) continue;
     if (e.kind === "request.sent") {
@@ -1512,9 +1553,22 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       r.seenAt = e.at;
       r.seenBy = e.by;
     } else if (e.kind === "request.delivered" && !r.deliveredAt) {
-      r.deliveredAt = e.at;
-      r.deliveredBy = e.by;
+      orderReceipts.push({ no: r.no, po: e.po, at: e.at, by: e.by, index });
     }
+  }
+  const rawPos: PoSeed[] = [...seedRecords().pos, ...of("po.linked").map((e) => e.po)];
+  // An older receipt with no order named takes in the orders recorded before it (the seed's are before every event).
+  const poIndex = new Map(of("po.linked").map((e) => [e.po.no, events.indexOf(e)]));
+  const receiptOf = (po: PoSeed) => orderReceipts.find((x) => x.no === po.requestNo && (x.po ? x.po === po.no : (poIndex.get(po.no) ?? -1) < x.index));
+  for (const r of rawRequests) {
+    const mine = rawPos.filter((po) => po.requestNo === r.no);
+    if (r.deliveredAt || mine.length === 0) continue;
+    const full = r.lines.every((line) => sum(mine.flatMap((po) => po.lines.filter((l) => l.lineId === line.id).map((l) => l.qty))) >= line.qty);
+    const ins = mine.map(receiptOf);
+    if (!full || ins.some((x) => !x)) continue;
+    const lastIn = ins.reduce((a, b) => (b && a && b.at > a.at ? b : a));
+    r.deliveredAt = lastIn?.at;
+    r.deliveredBy = lastIn?.by;
   }
 
   // A linked PO sets its vendor's last rate for each material and size it bought.
@@ -1587,8 +1641,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
   }
   const liveBills = bills.filter((b) => !b.deleted);
 
-  const deliveredOn = (requestNo: string) => rawRequests.find((r) => r.no === requestNo)?.deliveredAt;
-  const pos: PoView[] = [...seedRecords().pos, ...of("po.linked").map((e) => e.po)].map((po) => {
+  const pos: PoView[] = rawPos.map((po) => {
     const amount = sum(po.lines.map((l) => l.qty * l.rate));
     const gst = Math.round(sum(po.lines.map((l) => (l.qty * l.rate * l.gstPercent) / 100)));
     const request = rawRequests.find((r) => r.no === po.requestNo);
@@ -1596,10 +1649,16 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     const billed =
       liveBills.some((b) => b.poNo === po.no) || (!!po.billNo && !bills.some((b) => b.poNo === po.no && b.deleted));
     const isSeed = seedRecords().pos.some((s) => s.no === po.no);
+    // The day this order came in: its own receipt, or a seeded request's delivery.
+    const got = receiptOf(po);
+    const receivedAt = got?.at ?? (request?.deliveredAt && request.deliveredAt >= po.at ? request.deliveredAt : undefined);
+    const receivedBy = got?.by ?? (receivedAt ? request?.deliveredBy : undefined);
     // A live order's bill comes with the goods.
-    const billIn = po.billIn ?? (!isSeed ? deliveredOn(po.requestNo) : undefined);
+    const billIn = po.billIn ?? (!isSeed ? receivedAt : undefined);
     return {
       ...po,
+      receivedAt,
+      receivedBy,
       billIn,
       vendor: vendorName(po.vendorId),
       amount,
@@ -1609,7 +1668,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       lineWords: po.lines.map((l) => {
         const line = request?.lines.find((x) => x.id === l.lineId);
         return line
-          ? `${catalogueName(line.material, catalogueAll)}, ${line.sub}, ${l.qty.toLocaleString("en-IN")} ${line.unit} at ${inr(l.rate)}`
+          ? `${catalogueName(line.material, catalogueAll)}, ${line.sub}, ${l.qty.toLocaleString("en-IN")} ${unitWords(line.unit)} at ${inr(l.rate)}`
           : `${l.qty} at ${inr(l.rate)}`;
       }),
     };
@@ -1652,7 +1711,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       ordered,
       stillToOrder:
         mine.length > 0 && short.length > 0
-          ? `${listWords(short.map((line) => `${(line.qty - ordered[line.id]).toLocaleString("en-IN")} ${line.unit}`))} still to order`
+          ? `${listWords(short.map((line) => `${(line.qty - ordered[line.id]).toLocaleString("en-IN")} ${unitWords(line.unit)}`))} still to order`
           : null,
       pos: mine,
       days: daysSince(since),
@@ -1670,17 +1729,33 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     if (!opened) continue;
     const signUp = d.step3?.signUp;
     const signUpIn = !!signUp && signUp.amount > 0 && !!signUp.on;
+    // What the sign-up money paid, per instalment: a token larger than the sign-up instalment
+    // pays the rest of it towards instalment 1 (and on), so paid and left always add up to the
+    // total and nothing is asked for twice.
+    const applied = new Map<number, number>();
     if (signUp && signUpIn) {
-      onboardingReceipts.push({
-        id: `r-${opened.projectId}-0-onboarding`,
-        projectId: opened.projectId,
-        n: 0,
-        amount: signUp.amount,
-        source: "client",
-        reference: signUp.reference || "Sign-up",
-        on: signUp.on,
-        by: opened.by,
+      const rows = [...(seedOf(opened.projectId)?.milestones ?? [])].sort((a, b) => a.n - b.n);
+      let left = signUp.amount;
+      rows.forEach((m, i) => {
+        if (left <= 0) return;
+        const total = withGst(m.amount).total;
+        const part = i === rows.length - 1 || total <= 0 ? left : Math.min(left, total);
+        if (part <= 0) return;
+        applied.set(m.n, part);
+        left -= part;
       });
+      if (rows.length === 0) applied.set(0, signUp.amount);
+      for (const [n, amount] of applied)
+        onboardingReceipts.push({
+          id: n === 0 ? `r-${opened.projectId}-0-onboarding` : `r-${opened.projectId}-${n}-onboarding`,
+          projectId: opened.projectId,
+          n,
+          amount,
+          source: "client",
+          reference: signUp.reference || "Sign-up",
+          on: signUp.on,
+          by: opened.by,
+        });
     }
     // "Already being built": each instalment up to the one paid before the portal is received in
     // full, "Before the portal", on the day its row was marked paid (what step 3's sign-up money
@@ -1689,7 +1764,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     const paidUpTo = Number(d.step1.paidUpTo ?? 0);
     for (const m of seedOf(opened.projectId)?.milestones ?? []) {
       if (m.n > paidUpTo) continue;
-      const already = m.n === 0 && signUp && signUpIn ? signUp.amount : 0;
+      const already = applied.get(m.n) ?? 0;
       const owed = withGst(m.amount).total - already;
       if (owed <= 0) continue;
       onboardingReceipts.push({
@@ -1758,6 +1833,11 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
   const planViews = new Map<ProjectId, PlanView>();
   // The weekly site uploads: a stage's newest one gives its percent.
   const weeklyEntries = progressEntries(events);
+  // Where each live event stands in the record (from 1; the sample's own, before it, are 0):
+  // "newer" between a week's upload and a task's update goes by this order, not by the stamp's
+  // minute, so an update and an upload in the same minute still read in the order made (F11).
+  const eventIndex = new Map(events.map((e, i) => [e.id, i + 1]));
+  const weekIndex = (entryId: string) => (entryId.startsWith("wk-") ? (eventIndex.get(entryId.slice(3)) ?? 0) : 0);
 
   const projectViews: ProjectView[] = seeds.map((p) => {
     const amountOf = (n: number) =>
@@ -1784,16 +1864,31 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       ? planProgress(rawPlan, p.plan && p.portalFrom ? { ...p.plan.progress, finishedBy: addDays(p.portalFrom, -1) } : p.plan?.progress, {
           today: clockToday(),
           paidOn,
+          // A house brought in while being built (F29): the stage in hand was opened before the
+          // portal, even when its own instalment is entered as owed or part paid.
+          openedBefore: (n) => (p.portalFrom && n === inHandAtPortal(p.plan?.progress.doneThrough ?? null) ? p.portalFrom : null),
           stageDoneOn: (n) => {
             const done = of("stage.done").find((e) => e.projectId === p.id && e.n === n);
             return done ? datePart(done.at) : null;
           },
-          stagePercent: (n) => reportedPercent(weeklyEntries, p.id, n),
+          // One figure per stage (audit F11): the site's newest word on it, a week's upload, or a
+          // task moved after that upload (then the tasks' own figures).
+          stagePercent: (n) => {
+            const week = reportedEntry(weeklyEntries, p.id, n);
+            if (!week) return null;
+            const moved = of("site-task.progress").some((e) => e.projectId === p.id && (eventIndex.get(e.id) ?? 0) > weekIndex(week.id) && rawPlan.tasks.find((t) => t.id === e.taskId)?.milestone === n);
+            return moved ? null : week.percent;
+          },
           taskUpdate: (taskId) => {
             // After stage 10: the final inspection and the handover close the plan's two close-out tasks.
             const closed = closeOutTaskUpdate(events, p.id, taskId);
             if (closed) return closed;
             const update = [...of("site-task.progress")].reverse().find((e) => e.taskId === taskId);
+            // A stage of one site task: a week's upload after the task's own update is its figure too.
+            const task = rawPlan.tasks.find((t) => t.id === taskId);
+            const only = task?.milestone != null && task.track === "engineering" && rawPlan.tasks.filter((t) => t.milestone === task.milestone && t.track === "engineering").length === 1;
+            const week = only && task.milestone != null ? reportedEntry(weeklyEntries, p.id, task.milestone) : null;
+            if (week && (!update || weekIndex(week.id) > (eventIndex.get(update.id) ?? 0))) return { percent: week.percent, at: week.at };
             return update ? { percent: update.percent, at: update.at } : null;
           },
           designOf: (templateId) => {
@@ -2208,6 +2303,8 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
   const rawTasks: TaskSeed[] = [...seedRecords().tasks, ...of("task.assigned").map((e) => e.task)].map((t) => ({ ...t }));
   // Who did a task before it was handed on (work.passed): their logged hours stay on it.
   const earlierDoers = new Map<string, PersonId[]>();
+  // The files each hand-in sent (its note), the latest hand-in's.
+  const handedFiles = new Map<string, string[]>();
   for (const e of events) {
     if (e.kind === "work.passed") {
       for (const t of rawTasks) {
@@ -2225,6 +2322,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     if (e.kind === "task.submitted") {
       t.status = "submitted";
       t.submittedAt = e.at;
+      handedFiles.set(t.id, (e.note ?? "").split(",").map((x) => x.trim()).filter(Boolean));
     } else if (e.kind === "task.accepted") {
       t.status = "accepted";
       t.acceptedAt = e.at;
@@ -2243,6 +2341,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     );
     return {
       ...t,
+      files: handedFiles.get(t.id) ?? [],
       personName: nameOf(t.person),
       assignedByName: nameOf(t.assignedBy),
       projectName: projectName(t.projectId),
@@ -2694,7 +2793,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       overdue: t.overdue,
       days: t.dueAt ? Math.max(0, -daysBetween(clockToday(), datePart(t.dueAt))) : 0,
       href: pageFor(t.person, people, "tasks"),
-      action: { label: t.status === "planned" ? "Start" : "Log time" },
+      action: { label: t.status === "planned" ? "Start" : "Hand in" },
       status: t.status === "revision" ? ["Sent back"] : undefined,
       personal: true,
     });
@@ -2708,7 +2807,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     return withStamps({
       id: `mr:${r.no}`,
       projectId: r.projectId,
-      title: `${r.no}, ${r.lineWords[0]}${r.lines.length > 1 ? ` and ${r.lines.length - 1} more` : ""}`,
+      title: `${forProcurement ? r.no : requestShortName(r.no)}, ${r.lineWords[0]}${r.lines.length > 1 ? ` and ${r.lines.length - 1} more` : ""}`,
       sentence: forProcurement
         ? `${r.projectCode ? `${r.projectCode} · ` : ""}${r.projectName}, stage ${r.n}. ${raiser?.name ?? r.by}, ${raiser?.phone ?? ""}. Needed by ${formatShortDate(r.neededBy)}.${
             r.stillToOrder ? ` ${r.stillToOrder.charAt(0).toUpperCase()}${r.stillToOrder.slice(1)}.` : ""
@@ -2804,7 +2903,9 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       // A request whose engineer was deactivated is the house's engineers' to receive now.
       const siteOwns = (r: RequestView) =>
         r.by === person || (!personOf(r.by)?.active && !!projectViews.find((p) => p.id === r.projectId)?.team.engineers.includes(person));
-      for (const r of requests) if (siteOwns(r) && r.status === "PO uploaded") items.push(requestRow(r, false));
+      // An order on its way, even while the rest is still to order (F15: received order by order).
+      for (const r of requests)
+        if (siteOwns(r) && !r.deliveredAt && !r.queued && r.pos.some((po) => !po.receivedAt)) items.push(requestRow(r, false));
     }
 
     if (me.role === "architect") {
@@ -2889,7 +2990,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
           withStamps({
             id: `design:iyer:${d.design.id}`,
             projectId: "iyer",
-            title: `${clientWord("iyer")} asked for changes to the ${lowerFirst(d.design.title)}, version ${d.latest.version}`,
+            title: `${clientWord("iyer")} asked for changes to ${designTitleInLine(d.design.title)}, version ${d.latest.version}`,
             sentence: d.latest.comment ?? "Upload the next version.",
             margin: "Today",
             days: 0,
@@ -3061,7 +3162,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       withStamps({
         id: `ex:client:${d.projectId}:${d.designId}`,
         projectId: d.projectId,
-        title: `${p?.name}: the ${lowerFirst(d.title)}, version ${d.version}, has waited ${dayCount(d.days)} for ${
+        title: `${p?.name}: ${designTitleInLine(d.title)}, version ${d.version}, has waited ${dayCount(d.days)} for ${
           p?.clientWord && p.clientWord !== "client" ? p.clientWord : "the client"
         }.`,
         sentence: `${d.by} sent it on ${formatShortDate(datePart(d.sentAt))}.`,
@@ -3080,7 +3181,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       withStamps({
         id: `ex:client:pay:${l.projectId}:${l.n}`,
         projectId: l.projectId,
-        title: `${l.projectName}: the payment for milestone ${l.n} has waited ${dayCount(l.days)} for ${
+        title: `${l.projectName}: the payment for instalment ${l.n} has waited ${dayCount(l.days)} for ${
           p?.clientWord && p.clientWord !== "client" ? p.clientWord : "the client"
         }.`,
         sentence: `Letter ${l.short}, ${inr(l.total)}.`,
@@ -3143,10 +3244,13 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     plans: planViews,
     drawings: drawingsApi,
   });
+  // Reads and posts compare in the order they were recorded (record-order.ts): stamps are to the
+  // minute, so a reply in the minute she opened the chat is still unread.
+  const chatOrder = recordOrder(events);
   const lastRead = (id: ProjectId, side: "client" | "team") =>
     [
-      ...seedThreadReadsFor(id),
-      ...events.filter((e) => e.kind === "thread.read" && e.projectId === id).map((e) => ({ by: e.by, at: e.at })),
+      ...seedThreadReadsFor(id).map((r) => ({ by: r.by, at: orderKey(r.at, 0) })),
+      ...events.filter((e) => e.kind === "thread.read" && e.projectId === id).map((e) => ({ by: e.by, at: chatOrder(`p-${e.id}`, e.at) })),
     ]
       .filter((r) => (side === "client") === (people.find((x) => x.id === r.by)?.role === "client"))
       .reduce((latest, r) => (r.at > latest ? r.at : latest), "");
@@ -3192,6 +3296,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     catalogue,
     projectManagerOf: drawingsApi.projectManagerOf,
     clientName: clientPersonOf,
+    stageOpen: (projectId, n) => siteApi.stageOf(projectId, n)?.state === "open",
   });
   // ---- After stage 10: the final inspection and the handover ----
   const closeOutApi = deriveCloseOut({
@@ -3378,7 +3483,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     chat: clientChat,
     unread: (id, side) => {
       const since = lastRead(id, side);
-      return clientChat(id).filter((p) => p.side !== "system" && p.side !== side && p.at > since).length;
+      return clientChat(id).filter((p) => p.side !== "system" && p.side !== side && chatOrder(p.id, p.at) > since).length;
     },
     siteStage: (id) => portal.sites.get(id) ?? null,
     siteFeed,

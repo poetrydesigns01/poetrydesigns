@@ -18,6 +18,7 @@ import { budgetWords, idleWords } from "./bd-words";
 import { Segmented } from "./bd-ui";
 import { SourceChip } from "./lead-source";
 import { capToToday, today } from "@/lib/clock";
+import { daysText } from "@/lib/words";
 
 // A prospect under discussion: the card on the pipeline and the actions that move it (set
 // the level, sign-up paid, drop with a reason). Each action waits in the pause bar first.
@@ -52,7 +53,7 @@ export function IdleChip({ p }: { p: ProspectView }) {
   if (p.followUpDue)
     return (
       <span className="glass-chip chip-late figure shrink-0" title={label} aria-label={`Follow up, quiet ${p.quietDays} days, ${label}`}>
-        Quiet {p.quietDays} d
+        Quiet {daysText(p.quietDays)}
       </span>
     );
   return (
@@ -80,6 +81,8 @@ export function ProspectActions({ p, className = "" }: { p: ProspectView; classN
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<SignUpErrors>({});
   const [dropError, setDropError] = useState("");
+  // Why the lead moved (optional): kept with the move in its history.
+  const [levelNote, setLevelNote] = useState("");
   const waiting = pause.pending !== null;
 
   const setLevel = (level: ProspectLevel, origin: HTMLElement) => {
@@ -88,7 +91,9 @@ export function ProspectActions({ p, className = "" }: { p: ProspectView; classN
     pause.start({
       what: `${p.owner} to ${PROSPECT_LEVELS[level].label}`,
       origin,
-      commit: () => setProspectLevel(p.id, level, actor),
+      commit: () => {
+        if (setProspectLevel(p.id, level, actor, levelNote)) setLevelNote("");
+      },
     });
   };
 
@@ -142,6 +147,19 @@ export function ProspectActions({ p, className = "" }: { p: ProspectView; classN
         value={p.level}
         onChange={setLevel}
       />
+      <div>
+        <label htmlFor={`${ids}-level-note`} className="text-15 font-semibold text-ink">
+          Note for the move <span className="font-normal text-ink-soft">(optional)</span>
+        </label>
+        <input
+          id={`${ids}-level-note`}
+          type="text"
+          autoComplete="off"
+          className={`${field} mt-1`}
+          value={levelNote}
+          onChange={(e) => setLevelNote(e.target.value)}
+        />
+      </div>
 
       {mode === "idle" && (
         <div className="flex flex-wrap gap-2">

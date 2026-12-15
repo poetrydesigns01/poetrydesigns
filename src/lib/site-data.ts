@@ -10,18 +10,22 @@ import type { CatalogueUnit, ChatImage, PersonId, PhotoKind, ProjectId } from ".
 
 // ---- The ten stages ----
 
-/** Each construction stage in two or three words, for a tile on the board. The plan's own name ("First floor block work") is the longer one. */
+/**
+ * Each construction stage by its one name, the plan's own (workflow-template.ts): "First floor
+ * block work". Every screen uses this one name, the client's included; there is no shorter
+ * site form ("FF block work"), so nobody has to learn two (audit F48).
+ */
 export const STAGE_LABELS: Record<number, string> = {
-  1: "Foundation",
-  2: "GF block work",
-  3: "GF slab",
-  4: "FF block work",
-  5: "FF slab",
-  6: "SF blocks and roof",
+  1: "Footing and plinth",
+  2: "Ground floor block work",
+  3: "Ground floor roof slab",
+  4: "First floor block work",
+  5: "First floor roof slab",
+  6: "Second floor block work and roof slab",
   7: "Plumbing and electrical",
   8: "Plastering",
   9: "Flooring and doors",
-  10: "Finishes",
+  10: "Windows, painting and finishes",
 };
 
 /** A stage's days late count in full up to this many: a week late and the timeline part of a score is gone. */

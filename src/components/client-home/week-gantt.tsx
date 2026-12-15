@@ -4,7 +4,7 @@
 import { Fragment } from "react";
 import { addDays, daysBetween, formatDate, formatShortDate } from "@/lib/format";
 import type { TimelineInstalment, TimelineStage, TimelineView } from "@/lib/portal";
-import { dateRangeWords, instalmentName, stageFigure, stageName as stageWord } from "@/lib/words";
+import { dateRangeWords, instalmentName, stageFigure, stageName as stageWord, daysText } from "@/lib/words";
 import { CheckIcon, LockIcon } from "./icons";
 import { today as clockToday } from "@/lib/clock";
 
@@ -303,7 +303,7 @@ export function WeekGantt({ timeline }: { timeline: TimelineView }) {
                     </span>
                     {label > 0 && (
                       <span className="late-text flex-none text-13">
-                        +{label}d<span className="sr-only"> from your changes</span>
+                        +{daysText(label)}<span className="sr-only"> from your changes</span>
                       </span>
                     )}
                     <span className="sr-only">

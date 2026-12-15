@@ -257,7 +257,8 @@ export function ReviseForm({ change: c, me, onClose }: FormProps) {
         onClose();
       }}
       onSubmit={(origin) => {
-        if (files.length === 0 && drawingIds.length === 0) return p.setError(SITE_CHANGE_PROBLEM_WORDS.files);
+        // The file itself is needed; each drawing ticked gets it as a new revision for the site to accept (audit F20).
+        if (files.length === 0) return p.setError(SITE_CHANGE_PROBLEM_WORDS.files);
         if (!note.trim()) return p.setError(SITE_CHANGE_PROBLEM_WORDS.note);
         const input = { files, note, drawingIds };
         p.run(`The revised drawing for ${c.what}`, origin, () => demo.reviseSiteChange(c.id, input, me));

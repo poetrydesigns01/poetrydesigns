@@ -3,13 +3,14 @@
  */
 "use client";
 
-import { useMemo, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { adoptState, followRealDay, kolkataToday, stampNow, today } from "./clock";
 import { DEFAULT_DATASET, isDataset, SAMPLE_DAY, type Dataset } from "./dataset";
 import { accountForId, normaliseId, type DemoAccount } from "./demo-accounts";
 import { type ChangeStatus, type DesignStatus } from "./demo-data";
 import type { FirmEvent, NewEvent, PersonId, ProjectId, StaffRole } from "./firm-data";
 import { derive, latestVersionOf, threadPosts, type Projection } from "./projection";
+import { orderKey, recordOrder } from "./record-order";
 import { seedRecords } from "./seed";
 
 // Demo-only state: what the viewer does is kept for the browser tab, so approving
@@ -41,7 +42,16 @@ export type TabAccount = {
   createdAt: string;
 };
 
+/**
+ * The shape of the saved record. Raise it when a build changes an event's shape so that an older
+ * record would break the screens: a record saved under another number is dropped, and the tab
+ * starts again signed out (F62). A record with no number is taken as this one.
+ */
+export const STATE_VERSION = 1;
+
 export type DemoState = {
+  /** STATE_VERSION when it was saved. */
+  version?: number;
   /** The records the tab started from (lib/dataset.ts): the sample, or empty data. */
   dataset: Dataset;
   /** The day the tab tells, "2026-12-12" (lib/clock.ts today()): the real day in Bengaluru when the state started, on both datasets. */
@@ -91,6 +101,7 @@ export type DemoSession = { id: string; role: DemoAccount["role"]; name: string 
 /** A fresh state on a dataset: nothing done, nobody signed in, on the real day in Bengaluru (the sample told around it) unless a day is given. */
 function initialFor(dataset: Dataset, day: string = kolkataToday()): DemoState {
   return {
+    version: STATE_VERSION,
     dataset,
     day,
     realDay: day,
@@ -164,10 +175,40 @@ function normalised(saved: Partial<DemoState>): DemoState {
     realDay,
     sampleFrom,
     clientProject: typeof saved.clientProject === "string" ? saved.clientProject : base.clientProject,
+    // A session that is not one (no string id, role and name) is dropped, so the gate signs the tab
+    // out instead of every screen failing on it; likewise a last role that is no staff role.
+    session: isSessionLike(saved.session) ? saved.session : null,
+    lastRole: isStaffRoleLike(saved.lastRole) ? saved.lastRole : base.lastRole,
+    version: STATE_VERSION,
     accounts: Array.isArray(saved.accounts) ? saved.accounts : [],
     signedIn: saved.signedIn && typeof saved.signedIn === "object" ? saved.signedIn : {},
-    events: Array.isArray(saved.events) ? saved.events : [],
+    scope: isRecord(saved.scope) ? saved.scope : base.scope,
+    taught: isRecord(saved.taught) ? { ...base.taught, ...saved.taught } : base.taught,
+    designDecisions: isRecord(saved.designDecisions) ? saved.designDecisions : base.designDecisions,
+    changeDecisions: isRecord(saved.changeDecisions) ? saved.changeDecisions : base.changeDecisions,
+    trying: Array.isArray(saved.trying) ? saved.trying : base.trying,
+    // An entry that is not an event at all (null, or with no kind or id) is left out.
+    events: Array.isArray(saved.events) ? saved.events.filter(isEventLike) : [],
   };
+}
+
+const isRecord = (value: unknown): value is Record<string, never> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+const STAFF_ROLE_NAMES: readonly StaffRole[] = ["bd", "architect", "site", "finance", "admin"];
+const isStaffRoleLike = (value: unknown): value is StaffRole => typeof value === "string" && (STAFF_ROLE_NAMES as readonly string[]).includes(value);
+
+/** A saved session that can be read: a record whose id and name are strings and whose role is the client's or a staff role. */
+function isSessionLike(value: unknown): value is DemoSession {
+  if (!isRecord(value)) return false;
+  const s = value as { id?: unknown; role?: unknown; name?: unknown };
+  return typeof s.id === "string" && typeof s.name === "string" && (s.role === "client" || isStaffRoleLike(s.role));
+}
+
+/** An entry of the saved record that can be read as an event: an object with a kind and an id. */
+function isEventLike(value: unknown): value is FirmEvent {
+  if (!isRecord(value)) return false;
+  const e = value as { kind?: unknown; id?: unknown };
+  return typeof e.kind === "string" && typeof e.id === "string";
 }
 
 function read(): DemoState {
@@ -208,7 +249,11 @@ function read(): DemoState {
 function parsed(raw: string): Partial<DemoState> | null {
   try {
     const value: unknown = JSON.parse(raw);
-    return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Partial<DemoState>) : null;
+    if (!isRecord(value)) return null;
+    const saved = value as Partial<DemoState>;
+    // Saved by a build whose events this one cannot read.
+    if (saved.version !== undefined && saved.version !== STATE_VERSION) return null;
+    return saved;
   } catch {
     return null;
   }
@@ -218,17 +263,23 @@ function notify() {
   listeners.forEach((listener) => listener());
 }
 
+/** True while the tab's last write could not be kept in its storage (full, or none): the screens say so (F37). */
+let notSaved = false;
+
 function write(next: DemoState) {
   const raw = JSON.stringify(next);
   let stored: string | null = raw;
   try {
     window.sessionStorage.setItem(storageKey, raw);
+    notSaved = false;
   } catch {
-    // Unavailable (see read()) or full: the state lives on in memory. The cache keeps the record
-    // as storage still has it, so read() does not take the older copy for a change and drop
-    // this state and every event after it.
+    // Unavailable (see read()) or full: the state lives on in memory, and the pause bar says it
+    // is not being saved. The cache keeps the record as storage still has it, so read() does not
+    // take the older copy for a change and drop this state and every event after it.
+    notSaved = true;
     try {
       stored = window.sessionStorage.getItem(storageKey);
+      stored = keepSession(stored, next.session);
     } catch {
       stored = cache.raw;
     }
@@ -236,6 +287,28 @@ function write(next: DemoState) {
   cache = { raw: stored, value: next };
   adoptState(next);
   notify();
+}
+
+/**
+ * When the tab is full, who is signed in still follows the screen: the copy in storage takes the
+ * new session (it is no bigger), so signing out is never undone by a reload. Returns what storage
+ * now holds.
+ */
+function keepSession(stored: string | null, session: DemoSession | null): string | null {
+  const saved = stored ? parsed(stored) : null;
+  if (!saved || JSON.stringify(saved.session ?? null) === JSON.stringify(session)) return stored;
+  const patched = JSON.stringify({ ...saved, session });
+  window.sessionStorage.setItem(storageKey, patched);
+  return patched;
+}
+
+/** Whether the tab has stopped saving (its storage is full): the pause bar's dock says so. */
+export function useNotSaved(): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => notSaved,
+    () => false,
+  );
 }
 
 function subscribe(listener: () => void) {
@@ -263,6 +336,19 @@ function applyEvent(state: DemoState, event: NewEvent, at: string): DemoState {
 
 // ---- Who is signed in ----
 
+/**
+ * The tab as the next person finds it (F69): what the last person chose on their screens (the
+ * project filter, the row they tapped, the house a client was looking at, and the hints they were
+ * shown) is theirs, so it goes when they sign out or someone else signs in. The record, the
+ * dataset, the sign-ins made here and each new client's own welcome stay.
+ */
+function forNextPerson(state: DemoState, nextId: string | null): DemoState {
+  if (state.session && nextId !== null && normaliseId(state.session.id) === normaliseId(nextId)) return state;
+  const welcomes = Object.fromEntries(Object.entries(state.taught ?? {}).filter(([key]) => key.startsWith("welcome:")));
+  const base = initialFor(state.dataset, state.day);
+  return { ...state, scope: {}, focusRow: null, clientProject: base.clientProject, taught: { ...welcomes, legend: false, hold: false } };
+}
+
 /** The account an ID names: the sample's own (demo-accounts.ts) or one made in this tab from an invite. */
 export function accountForSignIn(id: string, state: DemoState = getDemoSnapshot()): DemoAccount | TabAccount | undefined {
   const key = normaliseId(id);
@@ -271,7 +357,7 @@ export function accountForSignIn(id: string, state: DemoState = getDemoSnapshot(
 
 /** The account a session signed in to, or undefined. */
 export function sessionAccount(session: DemoSession | null, state: DemoState = getDemoSnapshot()): DemoAccount | TabAccount | undefined {
-  return session ? accountForSignIn(session.id, state) : undefined;
+  return session && typeof session.id === "string" ? accountForSignIn(session.id, state) : undefined;
 }
 
 /** The person signed in, or null. */
@@ -297,8 +383,10 @@ export function isClientPerson(id: PersonId, state: DemoState = getDemoSnapshot(
  * is not hers.
  */
 function clientActor(state: DemoState, projectId: ProjectId | null | undefined): { projectId: ProjectId; by: PersonId } | null {
-  const me = sessionPersonIn(state);
-  const by = me && state.session?.role === "client" ? me : !state.session ? seedRecords().people.find((p) => p.role === "client")?.id : undefined;
+  // The client who pressed (runAsPresser), not whoever is signed in when the pause ends.
+  const session = actingSession(state);
+  const me = sessionAccount(session, state)?.person ?? null;
+  const by = me && session?.role === "client" ? me : !session ? seedRecords().people.find((p) => p.role === "client")?.id : undefined;
   if (!by || !projectId) return null;
   return { projectId, by };
 }
@@ -489,12 +577,14 @@ export function useDemo() {
     readThread: (projectId: ProjectId, by: PersonId) => {
       const now = read();
       const client = isClientPerson(by, now);
+      // In the order recorded, not by the minute: a post in the same minute as the last read is new.
+      const order = recordOrder(now.events);
       const last = [
-        ...seedRecords().threadReads.filter((r) => r.projectId === projectId && r.by === by).map((r) => r.at),
-        ...now.events.filter((e) => e.kind === "thread.read" && e.projectId === projectId && e.by === by).map((e) => e.at),
+        ...seedRecords().threadReads.filter((r) => r.projectId === projectId && r.by === by).map((r) => orderKey(r.at, 0)),
+        ...now.events.filter((e) => e.kind === "thread.read" && e.projectId === projectId && e.by === by).map((e) => order(`p-${e.id}`, e.at)),
       ].reduce((latest, at) => (at > latest ? at : latest), "");
       const fresh = threadPosts(now.events).some(
-        (p) => p.projectId === projectId && p.kind === "post" && isClientPerson(p.by, now) !== client && p.at > last,
+        (p) => p.projectId === projectId && p.kind === "post" && isClientPerson(p.by, now) !== client && order(p.id, p.at) > last,
       );
       if (!fresh) return;
       write(append(now, { kind: "thread.read", projectId, by }, stampNow()));
@@ -512,7 +602,7 @@ export function useDemo() {
      * the record began, so signing in with one stamps nothing.
      */
     signIn: (account: DemoAccount | TabAccount) => {
-      const now = read();
+      const now = forNextPerson(read(), account.id);
       const { role } = account;
       const fromInvite = "hash" in account;
       write({
@@ -524,15 +614,16 @@ export function useDemo() {
     },
     /** Closes the portal. Everything done in the tab is kept for the next person to sign in. */
     signOut: () => {
-      if (read().session) write({ ...read(), session: null });
+      const now = read();
+      if (now.session) write({ ...forNextPerson(now, null), session: null });
     },
     /**
      * Saves a sign-in made from an invite and signs it in: the account's salted hash (from
      * prepareSecret), never the password. One sign-in an ID: a second replaces the first.
      */
     saveTabAccount: (account: Omit<TabAccount, "createdAt">) => {
-      const now = read();
       const full: TabAccount = { ...account, id: normaliseId(account.id), createdAt: stampNow() };
+      const now = forNextPerson(read(), full.id);
       write({
         ...now,
         accounts: [...now.accounts.filter((a) => a.id !== full.id), full],
@@ -587,9 +678,42 @@ export function useDemo() {
   };
 }
 
-/** The whole demo state as it stands. */
+// ---- Who pressed ----
+// A write waits five seconds in the pause bar (components/register/recording-pause.tsx) before it
+// runs. The person who pressed is taken at the press, and the write runs as them: a sign-out (or
+// anyone else signing in) inside the five seconds cannot drop it or give it to someone else.
+
+/** The session a running commit acts for; undefined while no commit runs. */
+let pressed: DemoSession | null | undefined;
+let pressedView: { base: DemoState; session: DemoSession | null; value: DemoState } | null = null;
+
+const sameSession = (a: DemoSession | null, b: DemoSession | null) => a?.id === b?.id && a?.role === b?.role;
+
+/** Runs `commit` (one synchronous store write) as `session`, the person who pressed. */
+export function runAsPresser(session: DemoSession | null, commit: () => void): void {
+  const outer = pressed;
+  pressed = session;
+  try {
+    commit();
+  } finally {
+    pressed = outer;
+    pressedView = null;
+  }
+}
+
+/** The session the writers act for: the presser while a commit runs, else the one signed in. */
+function actingSession(state: DemoState): DemoSession | null {
+  return pressed === undefined ? state.session : pressed;
+}
+
+/** The whole demo state as it stands (while a pause's commit runs, with the presser's session). */
 export function getDemoSnapshot(): DemoState {
-  return typeof window === "undefined" ? serverSnapshot() : read();
+  if (typeof window === "undefined") return serverSnapshot();
+  const state = read();
+  if (pressed === undefined || sameSession(pressed, state.session)) return state;
+  // Kept per record, so a commit that reads the state many times derives the firm once.
+  if (pressedView?.base !== state || pressedView.session !== pressed) pressedView = { base: state, session: pressed, value: { ...state, session: pressed } };
+  return pressedView.value;
 }
 
 /**
@@ -621,12 +745,34 @@ export function setStorageKey(key: string): void {
   notify();
 }
 
-// Every screen reads the same projection, so it is worked out once per state.
+/**
+ * Whether two states hold the same record: the parts the projection and the firm are worked out
+ * from (F55). A tap that only moves the screen (the row tapped, the project filter, a hint shown,
+ * the role last used, the no-signal toggle, who is signed in) keeps every one of them, so nothing
+ * is worked out again for it. Writers keep a part's object when they leave it alone.
+ */
+export function sameRecord(a: DemoState, b: DemoState): boolean {
+  return (
+    a === b ||
+    (a.events === b.events &&
+      a.dataset === b.dataset &&
+      a.day === b.day &&
+      a.sampleFrom === b.sampleFrom &&
+      a.signedIn === b.signedIn &&
+      a.designDecisions === b.designDecisions &&
+      a.changeDecisions === b.changeDecisions &&
+      a.paymentApproved === b.paymentApproved &&
+      a.creditsRequested === b.creditsRequested &&
+      a.trying === b.trying)
+  );
+}
+
+// Every screen reads the same projection, so it is worked out once per record.
 let projected: { state: DemoState; value: Projection } | null = null;
 
-/** The projection of a state, worked out once per state. For lib/demo-store.tsx. */
+/** The projection of a state, worked out once per record (sameRecord). For lib/demo-store.tsx. */
 export function projectionOf(state: DemoState): Projection {
-  if (projected?.state !== state) {
+  if (!projected || !sameRecord(projected.state, state)) {
     projected = { state, value: derive(state) };
   }
   return projected.value;
@@ -635,5 +781,5 @@ export function projectionOf(state: DemoState): Projection {
 /** Everything the client screens show, derived from what was done in this tab. */
 export function useProjection(): Projection {
   const state = useDemoState();
-  return useMemo(() => projectionOf(state), [state]);
+  return projectionOf(state);
 }

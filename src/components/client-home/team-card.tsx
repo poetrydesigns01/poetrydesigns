@@ -29,12 +29,13 @@ export function TeamCard({ title = "Your team" }: { title?: string } = {}) {
   const { projectId } = useClientHouse();
   const project = projectId ? firm.project(projectId) : undefined;
   const head = project?.team.head;
-  const person = (id: PersonId | undefined, level: string, role: string): Contact[] => {
+  const person = (id: PersonId | undefined, level: string, role?: string): Contact[] => {
     const p = id ? firm.person(id) : undefined;
-    return p ? [{ level, name: p.name, role, phone: p.phone }] : [];
+    return p ? [{ level, name: p.name, role: role ?? p.title, phone: p.phone }] : [];
   };
   const contacts: Contact[] = [
-    ...person(projectId ? firm.advisorOf(projectId) : undefined, "Your point of contact", "Client relations"),
+    // Her contact by the same title the chat shows ("Business Head"), not a second name for it (F68).
+    ...person(projectId ? firm.advisorOf(projectId) : undefined, "Your point of contact"),
     ...person(head, "If that does not settle it", "Project Head"),
     office,
   ];

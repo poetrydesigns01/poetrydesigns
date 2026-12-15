@@ -104,7 +104,7 @@ export const milestones: Milestone[] = [
   {
     id: 1,
     name: "Footing and plinth",
-    covers: "Earthwork & site mobilisation, Footing, Pedestal, Plinth, UG sump",
+    covers: "Earthwork & site mobilisation, Footing, Pedestal, Plinth, Underground sump",
     percent: 15,
     amount: 1326000,
     status: "paid",
@@ -134,7 +134,7 @@ export const milestones: Milestone[] = [
   {
     id: 3,
     name: "Ground floor roof slab",
-    covers: "GF roof slab",
+    covers: "Ground floor roof slab",
     percent: 10,
     amount: 871000,
     status: "paid",
@@ -149,7 +149,7 @@ export const milestones: Milestone[] = [
   {
     id: 4,
     name: "First floor block work",
-    covers: "FF block work",
+    covers: "First floor block work",
     percent: 10,
     amount: 871000,
     status: "paid",
@@ -164,7 +164,7 @@ export const milestones: Milestone[] = [
   {
     id: 5,
     name: "First floor roof slab",
-    covers: "FF roof slab",
+    covers: "First floor roof slab",
     percent: 10,
     amount: 871000,
     status: "awaiting-approval",
@@ -177,7 +177,7 @@ export const milestones: Milestone[] = [
   {
     id: 6,
     name: "Second floor block work and roof slab",
-    covers: "SF block work, Roof slab",
+    covers: "Second floor block work, Roof slab",
     percent: 8,
     amount: 696800,
     status: "upcoming",

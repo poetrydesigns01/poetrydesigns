@@ -12,7 +12,7 @@ import type { ProjectView } from "@/lib/firm";
 import type { PersonId } from "@/lib/firm-data";
 import { datePart, shortWeekdayDate } from "@/lib/format";
 import type { SiteTaskView } from "@/lib/portal";
-import { COMPLETE_STAGE_PROBLEM_WORDS, type CompleteProblem } from "@/lib/role-screen";
+import { COMPLETE_STAGE_PROBLEM_WORDS, REOPEN_STAGE_PROBLEM_WORDS, type CompleteProblem, type ReopenProblem } from "@/lib/role-screen";
 import type { StageView } from "@/lib/site-stages";
 import { GateBlock } from "./drawings";
 import { Icon, PanelHead, type IconName } from "./site-kit";
@@ -108,15 +108,15 @@ export function CompleteStage({
       : []),
   ];
   const ready = !held && checks.every((c) => c.met);
-  // The first check not met says why the button is shut.
+  // The first check not met says what to do next (audit F11), as a plain line above the button.
   const reason = held
     ? "On hold"
     : gated.length > 0
-      ? "Waiting on drawings"
+      ? COMPLETE_STAGE_PROBLEM_WORDS.drawings
       : !worked
-        ? `${stageFigure(stage.n, stage.percent)} done`
+        ? `${stageFigure(stage.n, stage.percent)} done. ${COMPLETE_STAGE_PROBLEM_WORDS.work}`
         : !week
-          ? "Post this stage's photos first"
+          ? COMPLETE_STAGE_PROBLEM_WORDS.photos
           : null;
   const canPick = worked && gated.length === 0;
 
@@ -251,10 +251,109 @@ export function CompleteStage({
           </div>
         </div>
       ) : (
-        <button type="button" className="btn btn-primary w-full gap-2" aria-disabled={!ready || busy ? true : undefined} onClick={ask}>
-          <Icon name={held ? "pause" : gated.length > 0 ? "lock" : "flag"} />
-          {reason ?? `Mark stage ${n} complete`}
+        <>
+          {reason && !held && (
+            <p className="text-15 font-semibold text-ink" id={`${ids}-why`}>
+              {reason}
+            </p>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary w-full gap-2"
+            aria-disabled={!ready || busy ? true : undefined}
+            aria-describedby={reason && !held ? `${ids}-why` : undefined}
+            onClick={ask}
+          >
+            <Icon name={held ? "pause" : gated.length > 0 ? "lock" : "flag"} />
+            {held ? "On hold" : `Mark stage ${n} complete`}
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Reopen a stage marked complete by slip (audit F39): for its Project Manager, with a reason,
+ * until the next instalment's letter is raised (the stage screen shows it only then). One
+ * press, a confirm, then the pause bar.
+ */
+export function ReopenStage({ projectId, projectName, n, person }: { projectId: string; projectName: string; n: number; person: PersonId }) {
+  const demo = useDemo();
+  const pause = usePause();
+  const ids = useId();
+  const [asking, setAsking] = useState(false);
+  const [note, setNote] = useState("");
+  const [problem, setProblem] = useState<ReopenProblem | null>(null);
+  const busy = pause.pending !== null;
+
+  const reopen = (event: MouseEvent<HTMLButtonElement>) => {
+    if (busy) return;
+    if (!note.trim()) return setProblem("note");
+    setProblem(null);
+    const { reopenStage } = demo;
+    const reason = note.trim();
+    pause.start({
+      what: `Stage ${n} at ${projectName}, reopened`,
+      origin: event.currentTarget,
+      commit: () => {
+        const result = reopenStage(projectId, n, reason, person);
+        if (!result.ok) return setProblem(result.problem);
+        setAsking(false);
+        setNote("");
+      },
+    });
+  };
+
+  return (
+    <section className="glass grid gap-3 p-3 sm:p-4" aria-labelledby={`${ids}-title`}>
+      <PanelHead id={`${ids}-title`} title={`Reopen stage ${n}`} icon="back" />
+      <p className="text-15 text-ink-soft">Marked complete by mistake? Reopen it before the next stage moves on.</p>
+      {asking ? (
+        <div className="grid gap-2">
+          <label htmlFor={`${ids}-note`} className="text-15 font-semibold text-ink">
+            Why reopen it?
+          </label>
+          <input
+            id={`${ids}-note`}
+            value={note}
+            maxLength={400}
+            onChange={(event) => {
+              setNote(event.target.value);
+              setProblem(null);
+            }}
+            placeholder="Plastering not finished on the north wall"
+            className={field}
+            aria-invalid={problem === "note" ? true : undefined}
+            aria-describedby={problem ? `${ids}-problem` : undefined}
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              className="btn btn-glass btn-sm"
+              onClick={() => {
+                if (busy) pause.cancel();
+                setAsking(false);
+                setProblem(null);
+              }}
+            >
+              Not now
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" aria-disabled={busy ? true : undefined} onClick={reopen}>
+              Reopen stage {n}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className="btn btn-glass min-h-12 gap-2 justify-self-start" onClick={() => setAsking(true)}>
+          <Icon name="back" />
+          Reopen stage {n}
         </button>
+      )}
+      {problem && (
+        <p id={`${ids}-problem`} className="late-text text-15" role="alert">
+          {REOPEN_STAGE_PROBLEM_WORDS[problem]}
+        </p>
       )}
     </section>
   );

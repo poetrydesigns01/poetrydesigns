@@ -273,7 +273,7 @@ function SheetPaper({
     <PaperSheet title={`${sheet.tierLabel}, ${forName}`}>
       <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-ink/10 pb-3 print:border-ink">
         <p className="display text-22">Poetry Designs</p>
-        <p className="lettering text-ink-soft">{sheet.code}</p>
+        {staff && <p className="lettering text-ink-soft">{sheet.code}</p>}
       </header>
 
       <p className="lettering mt-6 text-ink-soft">{sheet.title}</p>

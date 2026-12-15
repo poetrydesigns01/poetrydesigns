@@ -15,8 +15,9 @@ import { emptyPlace } from "@/lib/empty-words";
 import type { RequestView } from "@/lib/firm";
 import { formatShortDate } from "@/lib/format";
 import { siteRequestHref } from "@/lib/inboxes";
+import { PROJECT_HREF, STAGE_SECTION } from "@/lib/project-routes";
 import { SITE_PLACE_HREF } from "@/lib/staff-routes";
-import { DeliveredButton } from "./rows";
+import { DeliveredButton, ordersToReceive } from "./rows";
 import { Segmented, requestTitle } from "./site-kit";
 import "./site.css";
 
@@ -30,7 +31,7 @@ type Filter = "open" | "closed";
 /** One request: what it is, where it is for, its status and its four steps; a delivery to mark at the right. */
 function RequestRow({ r, showWho, action, waiting = false }: { r: RequestView; showWho: boolean; action?: ReactNode; waiting?: boolean }) {
   const firm = useFirm();
-  const sub = [r.no.replace(/^MR-\d{4}-/, "MR "), r.projectName, r.stageName, showWho ? r.raisedByName.split(" ")[0] : null].filter(Boolean).join(" · ");
+  const sub = [r.no.replace(/^MR-\d{4}-/, "Request "), r.projectName, r.stageName, showWho ? r.raisedByName.split(" ")[0] : null].filter(Boolean).join(" · ");
   const when = r.deliveredAt ? `In ${formatShortDate(r.deliveredAt)}` : `Need ${formatShortDate(r.neededBy)}`;
   return (
     <li data-waiting={waiting ? "" : undefined} className="glass-row grid gap-2 p-1">
@@ -65,18 +66,25 @@ export function MyRequests() {
   const lists: Record<Filter, RequestView[]> = { open, closed: mine.closed };
   const shown = lists[filter];
   const total = mine.open.length + mine.closed.length;
+  // His first house being built with a stage open: its Materials part.
+  const openStage = firm.projects
+    .filter((p) => p.phase === "building" && (p.team.engineers.includes(me.id) || firm.isLineHead(me.id)))
+    .map((p) => firm.stageBoard(p.id)?.open)
+    .find((stage) => !!stage);
+  const requestHere = openStage ? PROJECT_HREF.stage(openStage.projectId, openStage.n, STAGE_SECTION.order) : null;
 
   return (
     <div className="site-screen">
       <StaffBoard
         place="My requests"
         headline={total === 0 ? "No requests yet" : mine.open.length === 0 ? "All received" : `${mine.open.length} open`}
-        state="Order material from the stage's own screen"
+        state="Request materials from the stage's own screen"
         chip={false}
       />
 
       {total === 0 && rows.length === 0 ? (
-        <EmptyCard {...emptyPlace(firm, SITE_PLACE_HREF.requests)} />
+        // Nothing yet: the way to the stage where materials are requested (F68).
+        <EmptyCard {...emptyPlace(firm, SITE_PLACE_HREF.requests)} action={requestHere ? { label: "Request materials", href: requestHere } : null} />
       ) : (
         <>
           {rows.length > 0 && (
@@ -86,7 +94,7 @@ export function MyRequests() {
               count={rows.length}
               rows={rows.map((item) => {
                 const r = firm.requests.find((x) => `mr:${x.no}` === item.id);
-                const action = r && r.pos.length > 0 && !r.deliveredAt ? <DeliveredButton request={r} person={me.id} /> : undefined;
+                const action = r && ordersToReceive(r).length > 0 ? <DeliveredButton request={r} person={me.id} /> : undefined;
                 return r ? <RequestRow key={item.id} r={r} showWho={showWho} action={action} waiting /> : <WaitingRow key={item.id} item={item} />;
               })}
             />

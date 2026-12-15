@@ -236,7 +236,8 @@ const FACTS: Partial<Record<ProjectId, Fact[]>> = {
   ],
 };
 
-const FLAGS: FlagSeed[] = [
+// A null keeps a removed flag's place, so the flags after it keep their ids (fl-seed-5, -6).
+const FLAGS: (FlagSeed | null)[] = [
   {
     projectId: "fernandes",
     item: "d11",
@@ -265,14 +266,9 @@ const FLAGS: FlagSeed[] = [
     by: "suresh",
     answer: { answer: "close", note: "The drop is on sheet 2 of S-06. Shown to Suresh on site.", at: "2026-10-01T11:00" },
   },
-  {
-    projectId: "iyer",
-    item: "dr-iyer-p201",
-    flag: "late",
-    note: "The slab steel goes up on {{2026-11-23}}. We need the plumbing sleeves.",
-    at: "2026-11-10T10:00",
-    by: "suresh",
-  },
+  // P-201 is chased by its own late row ("5 days late") and Manjunath's question on it: a late
+  // flag on top read as a fresh, ordinary row, so the sample has none.
+  null,
   {
     projectId: "bhat",
     item: "d13",
@@ -337,6 +333,7 @@ export const seedDrawingEvents: SeedDrawingEvent[] = (() => {
     }
   }
   FLAGS.forEach((f, i) => {
+    if (!f) return;
     const drawingId = projectDrawingId(f.projectId, f.item);
     const flagId = `fl-seed-${i + 1}`;
     const uploaded = FACTS[f.projectId]?.some(([item]) => item === f.item);

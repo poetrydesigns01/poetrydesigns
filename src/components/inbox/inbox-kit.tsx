@@ -132,7 +132,7 @@ export function InboxRow({
         </span>
         {chip ? <span className="justify-self-end">{chip}</span> : <span />}
       </Link>
-      {action && <span className="ml-auto flex shrink-0 items-center gap-2 pb-2 pl-[3.25rem] sm:pb-0 sm:pl-0">{action}</span>}
+      {action && <span className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2 pb-2 pl-[3.25rem] sm:pb-0 sm:pl-0">{action}</span>}
     </li>
   );
 }

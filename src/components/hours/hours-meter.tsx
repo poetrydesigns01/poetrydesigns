@@ -4,10 +4,10 @@
 // Advisory hours as a row of cells, one per hour: filled for what is used, part filled for
 // a half hour, open for what is left. Hours used beyond the pool show as brick cells.
 
-/** "2.5 h", "12 h". */
+/** "2.5 hours", "12 hours", "1 hour". */
 export function h(value: number): string {
   const text = Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/0$/, "");
-  return `${text} h`;
+  return `${text} ${value === 1 ? "hour" : "hours"}`;
 }
 
 export function HoursMeter({

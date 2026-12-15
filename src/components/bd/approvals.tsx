@@ -551,7 +551,7 @@ export function DraftsPanel({
                   <span className="block truncate text-15 font-semibold text-ink">{draftName(d)}</span>
                   <span className="block text-13 text-ink-soft">
                     {owners ? `${firm.person(d.by)?.first ?? d.by} · ` : ""}
-                    {draftNextWords(d)}
+                    {draftNextWords(d, firm)}
                   </span>
                 </span>
                 {rate && <StatusChip tone={rate.tone}>Rate · {rateWords(rate)}</StatusChip>}

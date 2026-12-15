@@ -10,7 +10,7 @@ import { Brand } from "@/components/brand";
 import { Settle } from "@/components/settle";
 import { SignOutButton } from "@/components/sign-out";
 import { Icon } from "@/components/admin/glass-kit";
-import { sessionAccount, useDemo, useFirm, type DemoSession } from "@/lib/demo-store";
+import { sessionAccount, useDemo, useFirm, useStoreReady, type DemoSession } from "@/lib/demo-store";
 import type { Person, StaffRole } from "@/lib/firm-data";
 import { countWord } from "@/lib/format";
 import { financeThirdPlace } from "@/lib/posts";
@@ -22,8 +22,9 @@ import { PauseBar, PauseProvider } from "./recording-pause";
 
 // Poetry's site office. From 1024 px a rail of places at the left: the wordmark, the person,
 // the places and a foot. On a phone the rail goes; each page's board is the top of the
-// screen and a tab bar of at most four places runs along the bottom. The shell also holds
-// the one pause provider for every staff screen.
+// screen and a tab bar of five tabs with icons runs along the bottom (14 Dec): the first four
+// places and More, or all five when a role has five. The shell also holds the one pause
+// provider for every staff screen.
 //
 // Every role's first place is Projects (the page signing in opens: the projects the person
 // holds, as pictures) and its second is Today. The addresses are lib/staff-routes.ts'. Never read
@@ -35,8 +36,81 @@ import { PauseBar, PauseProvider } from "./recording-pause";
 // holds at once, so they count every house too; the architect's Today and Tasks follow the
 // project switch.
 
+/** The tab bar's line icons (20 px grid, drawn in the tab's colour). */
+type TabIcon =
+  | "home"
+  | "today"
+  | "tasks"
+  | "drawings"
+  | "requests"
+  | "team"
+  | "talk"
+  | "onboard"
+  | "alert"
+  | "box"
+  | "rupee"
+  | "truck"
+  | "users"
+  | "phone"
+  | "setup"
+  | "log"
+  | "chart"
+  | "more";
+
+const TAB_PATHS: Record<TabIcon, string> = {
+  home: "M3 9 10 3.5 17 9v8H3zM8 17v-5h4v5",
+  today: "M3.5 5h13v12h-13zM3.5 8.5h13M7 3v4M13 3v4",
+  tasks: "M9 5.5h8M9 10h8M9 14.5h8M3 5.5l1.2 1.2L6.5 4.5M3 10l1.2 1.2L6.5 9M3 14.5l1.2 1.2 2.3-2.2",
+  drawings: "M3.5 16.5V3.5l13 13zM7 13v-3l3 3z",
+  requests: "M4 7h11.5M12.5 4l3 3-3 3M16 13H4.5M7.5 10l-3 3 3 3",
+  team: "M7.5 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 17c0-3 2.5-5 5.5-5s5.5 2 5.5 5M13.5 3.5a3 3 0 0 1 0 5.5M15 12c2 .6 3 2.4 3 5",
+  talk: "M3.5 4.5h13v9H8l-4.5 3.5z",
+  onboard: "M5 2.5h6.5L15 6v11.5H5zM11.5 2.5V6H15M10 9v5M7.5 11.5h5",
+  alert: "M10 3 18 17H2zM10 8v4M10 14.5v.01",
+  box: "M3 7.5 10 4l7 3.5v7L10 18l-7-3.5zM3 7.5l7 3.5 7-3.5M10 11v7",
+  rupee: "M6 4h8M6 7.5h8M6 4h2.5a3.5 3.5 0 0 1 0 7H6l6 6",
+  truck: "M2 5h10v8H2zM12 8h3.5L18 10.5V13h-6M5 15.5a1.5 1.5 0 1 0 0-.01M14.5 15.5a1.5 1.5 0 1 0 0-.01",
+  users: "M7.5 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 17c0-3 2.5-5 5.5-5s5.5 2 5.5 5M13.5 3.5a3 3 0 0 1 0 5.5M15 12c2 .6 3 2.4 3 5",
+  phone: "M5 3h3l1.5 4-2 1.2a9 9 0 0 0 4.3 4.3L13 10.5l4 1.5v3a2 2 0 0 1-2 2A12 12 0 0 1 3 5a2 2 0 0 1 2-2z",
+  setup: "M4 6h12M4 14h12M8 4v4M13 12v4",
+  log: "M5 2.5h6.5L15 6v11.5H5zM11.5 2.5V6H15M7.5 10h5M7.5 13h5",
+  chart: "M3 17h14M5.5 14V9M10 14V5M14.5 14v-6",
+  more: "M5 10h.01M10 10h.01M15 10h.01",
+};
+
+/** A tab's icon, with its count on its corner so the word keeps the tab's width. */
+function TabMark({ icon, n }: { icon: TabIcon; n: number }) {
+  return (
+    <span className="relative inline-grid">
+      <svg
+        viewBox="0 0 20 20"
+        className="size-5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={icon === "more" ? 2.6 : 1.6}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path d={TAB_PATHS[icon]} />
+      </svg>
+      {n > 0 && (
+        <span className="tab-count absolute -top-1.5 left-[calc(100%-6px)]" aria-hidden="true">
+          {n}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** What a tab's count says to a screen reader, after the tab's word: ", four waiting". */
+function SaidCount({ n }: { n: number }) {
+  return n > 0 ? <span className="sr-only">, {countWord(n)} waiting</span> : null;
+}
+
 /**
- * `short` is the tab bar's word on phones under 430 px, where four tabs share the width.
+ * `short` is the tab bar's word on phones under 430 px, where five tabs share the width.
  * `everyProject`: the page lists every project whatever the project switch says, so its
  * count does too. `home` marks the role's Projects page (it carries no count) and `today` its
  * Today (it counts the rows its board lists).
@@ -44,6 +118,7 @@ import { PauseBar, PauseProvider } from "./recording-pause";
 type Place = {
   label: string;
   href: string;
+  icon: TabIcon;
   leads?: boolean;
   short?: string;
   everyProject?: boolean;
@@ -53,52 +128,52 @@ type Place = {
 
 const ROOT = STAFF_ROOT;
 
-const home = (role: StaffRole): Place => ({ label: HOME_LABEL, href: HOME_HREF[role], everyProject: true, home: true });
-const today = (role: StaffRole): Place => ({ label: TODAY_LABEL, href: TODAY_HREF[role], today: true });
+const home = (role: StaffRole): Place => ({ label: HOME_LABEL, href: HOME_HREF[role], icon: "home", everyProject: true, home: true });
+const today = (role: StaffRole): Place => ({ label: TODAY_LABEL, href: TODAY_HREF[role], icon: "today", today: true });
 
 /** The places in each role's rail, in order: Projects, Today, then the role's lists. `leads` places show to seniors only. */
 const PLACES: Record<StaffRole, Place[]> = {
   bd: [
     home("bd"),
     today("bd"),
-    { label: "Under discussion", href: "/staff/bd/prospects", everyProject: true },
-    { label: "Onboarding", href: "/staff/bd/onboard", everyProject: true },
-    { label: "Escalations", href: "/staff/bd/hours" },
+    { label: "Under discussion", short: "Discussion", href: "/staff/bd/prospects", icon: "talk", everyProject: true },
+    { label: "Onboarding", href: "/staff/bd/onboard", icon: "onboard", everyProject: true },
+    { label: "Escalations", href: "/staff/bd/hours", icon: "alert" },
   ],
   architect: [
     home("architect"),
     today("architect"),
-    { label: "Tasks", href: ARCHITECT_PLACE_HREF.tasks },
+    { label: "Tasks", href: ARCHITECT_PLACE_HREF.tasks, icon: "tasks" },
     // Drawings to upload, flags and questions to answer; the design drawing shelf belongs to it.
-    { label: "Drawings", href: ARCHITECT_PLACE_HREF.drawings, everyProject: true },
-    { label: "My requests", href: ARCHITECT_PLACE_HREF.requests, everyProject: true },
-    { label: "Team", href: "/staff/architect/team", leads: true, everyProject: true },
+    { label: "Drawings", href: ARCHITECT_PLACE_HREF.drawings, icon: "drawings", everyProject: true },
+    { label: "My requests", short: "Requests", href: ARCHITECT_PLACE_HREF.requests, icon: "requests", everyProject: true },
+    { label: "Team", href: "/staff/architect/team", icon: "team", leads: true, everyProject: true },
   ],
   site: [
     home("site"),
     today("site"),
     // Material is ordered inside the open stage, on the stage's own screen; My requests follows it.
-    { label: "Tasks", href: SITE_PLACE_HREF.tasks, everyProject: true },
-    { label: "Drawings", href: SITE_PLACE_HREF.drawings, everyProject: true },
-    { label: "My requests", href: SITE_PLACE_HREF.requests, everyProject: true },
+    { label: "Tasks", href: SITE_PLACE_HREF.tasks, icon: "tasks", everyProject: true },
+    { label: "Drawings", href: SITE_PLACE_HREF.drawings, icon: "drawings", everyProject: true },
+    { label: "My requests", short: "Requests", href: SITE_PLACE_HREF.requests, icon: "requests", everyProject: true },
   ],
   finance: [
     home("finance"),
     today("finance"),
-    { label: "Requests", href: "/staff/finance/requests" },
-    { label: "Money in", href: "/staff/finance/money" },
-    { label: "Money out", href: "/staff/finance/costs" },
-    { label: "Vendors", href: "/staff/finance/vendors", everyProject: true },
-    { label: "Team", href: "/staff/finance/team", leads: true, everyProject: true },
+    { label: "Requests", href: "/staff/finance/requests", icon: "box" },
+    { label: "Money in", href: "/staff/finance/money", icon: "rupee" },
+    { label: "Money out", href: "/staff/finance/costs", icon: "rupee" },
+    { label: "Vendors", href: "/staff/finance/vendors", icon: "truck", everyProject: true },
+    { label: "Team", href: "/staff/finance/team", icon: "team", leads: true, everyProject: true },
   ],
   admin: [
     home("admin"),
     today("admin"),
-    { label: "People", href: "/staff/admin/people", everyProject: true },
-    { label: "Leads", href: "/staff/admin/leads", everyProject: true },
-    { label: "Setup", href: "/staff/admin/setup", everyProject: true },
-    { label: "Log", href: "/staff/admin/log", everyProject: true },
-    { label: "Performance", href: "/staff/admin/performance", everyProject: true },
+    { label: "People", href: "/staff/admin/people", icon: "users", everyProject: true },
+    { label: "Leads", href: "/staff/admin/leads", icon: "phone", everyProject: true },
+    { label: "Setup", href: "/staff/admin/setup", icon: "setup", everyProject: true },
+    { label: "Log", href: "/staff/admin/log", icon: "log", everyProject: true },
+    { label: "Performance", short: "Scores", href: "/staff/admin/performance", icon: "chart", everyProject: true },
   ],
 };
 
@@ -170,19 +245,20 @@ function activeHref(pathname: string, role: StaffRole, places: Place[]): string 
 }
 
 /**
- * The phone's tab bar: Projects, Today and one more place, then More for the rest, in rail
- * order. A role with only four places shows all four. In finance the third place follows the
- * person's side (step 1, D7): Money in for the accountant, Requests for procurement.
+ * The phone's tab bar, five tabs (14 Dec): Projects, Today and the next two places, then More
+ * for the rest, in rail order; so the architect's and the site's read Projects, Today, Tasks,
+ * Drawings and More (or their fifth place when a role has only five). In finance the third place
+ * follows the person's side (step 1, D7): Money in for the accountant, Requests for procurement.
  */
 function phoneTabs(role: StaffRole, places: Place[], person: Pick<Person, "role" | "access"> | null): { tabs: Place[]; more: Place[] } {
-  if (places.length <= 4) return { tabs: places, more: [] };
+  if (places.length <= 5) return { tabs: places, more: [] };
   let order = places;
   if (role === "finance") {
     const third = financeThirdPlace(person);
     const at = places.findIndex((place) => place.href === third);
     if (at > 2) order = [...places.slice(0, 2), places[at], ...places.filter((_, i) => i >= 2 && i !== at)];
   }
-  return { tabs: order.slice(0, 3), more: order.slice(3) };
+  return { tabs: order.slice(0, 4), more: order.slice(4) };
 }
 
 /** "Requests, four waiting" for the screen reader; the ring shows the figure. */
@@ -236,11 +312,12 @@ function MoreSheet({ places, role, active, countOf }: { places: Place[]; role: S
     >
       <summary
         ref={summaryRef}
-        className="staff-tab flex-1 cursor-pointer list-none [&::-webkit-details-marker]:hidden"
+        className="staff-tab flex-1 cursor-pointer list-none flex-col [&::-webkit-details-marker]:hidden"
         aria-current={holds ? "page" : undefined}
       >
-        More
-        <Count n={places.reduce((sum, place) => sum + countOf(place), 0)} ring="tab-count" />
+        <TabMark icon="more" n={places.reduce((sum, place) => sum + countOf(place), 0)} />
+        <span className="max-w-full truncate">More</span>
+        <SaidCount n={places.reduce((sum, place) => sum + countOf(place), 0)} />
       </summary>
       <div className="glass-pop fixed inset-x-2 bottom-[calc(var(--tab-h)+env(safe-area-inset-bottom)+8px)] z-20 p-1.5">
         <ul>
@@ -309,6 +386,21 @@ export function StaffShell({ children }: { children: ReactNode }) {
     if (row && row.href.split(/[?#]/)[0] !== pathname) clear();
   }, [pathname]);
 
+  // The Projects page is where no project is chosen yet: arriving on it puts the choice back to
+  // every project, so the rail's figures there and the pages they open read the same projects
+  // (a Tasks badge of 1 never opens "Nothing waiting"). A card picked there chooses again. The
+  // site's screens always choose a house, so theirs stays. Runs on a change of path only.
+  const scopeReset = useRef(() => {});
+  useLayoutEffect(() => {
+    scopeReset.current = () => {
+      const chosen = demo.scope[role];
+      if (role !== "site" && chosen && chosen !== "all") demo.setScope(role, "all");
+    };
+  });
+  useEffect(() => {
+    if (pathname === HOME_HREF[role]) scopeReset.current();
+  }, [pathname, role]);
+
   const personId = viewerIdOf(role, demo.session);
   const person = firm.person(personId);
   const places = PLACES[role].filter((place) => !place.leads || person?.senior);
@@ -320,25 +412,30 @@ export function StaffShell({ children }: { children: ReactNode }) {
   // lists every house at once, so its figure always counts them all.
   const scope = pathname === HOME_HREF[role] || role === "site" ? "all" : chosen;
   const waiting = todayItems(firm, role, personId, scope);
+  const ready = useStoreReady();
 
   // Today counts the rows its board lists. Projects carries no count: each card says its own.
   // A list place counts the Today rows that open on it or on a page that belongs to it, for
-  // the project its page shows.
-  // The site's Drawings also counts the drawings late or due within five days that may be
-  // chased now (its "Chase the architect" list), so the alert never leaves everything he sees.
-  const chases = role === "site" ? firm.drawingsInbox(personId).items.filter((x) => x.chase).length : 0;
+  // the project its page shows. Every badge is a part of Today (audit F17): the drawings the
+  // site may chase wait on the architect, so its Drawings page shows them uncounted.
+  // The figures wait for the tab's own state: the server and the hydrating pass draw the seed
+  // state, whose rows hang on the tab's clock, so a figure drawn before then can differ from
+  // the server's by a row and break hydration.
   const countOf = (place: Place) =>
-    place.today
+    !ready
+      ? 0
+      : place.today
       ? waiting.length
       : place.home
         ? 0
-        : placeItems(firm, role, personId, place.everyProject ? "all" : scope, [
+        : // A place that follows the project switch counts the project its page will show (F18).
+          placeItems(firm, role, personId, place.everyProject ? "all" : role === "site" ? scope : chosen, [
             place.href,
             ...ALIASES.filter((a) => a.href === place.href).map((a) => a.prefix),
-          ]).length + (place.href === SITE_PLACE_HREF.drawings ? chases : 0);
+          ]).length;
 
-  // The phone's tab bar holds four: Projects, Today and the next place, then More for the rest
-  // (or the fourth place itself when a role has only four). In finance the third tab is the
+  // The phone's tab bar holds five: Projects, Today and the next two places, then More for the
+  // rest (or the fifth place itself when a role has only five). In finance the third tab is the
   // person's own side: Money in for the accountant, Requests for procurement.
   const { tabs, more } = phoneTabs(role, places, person ?? null);
 
@@ -352,6 +449,10 @@ export function StaffShell({ children }: { children: ReactNode }) {
             className="staff-shell glass-world"
             data-site={role === "site" ? "" : undefined}
           >
+            {/* For a keyboard: straight past the places to the screen itself (F68). */}
+            <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-full focus:bg-rosewood focus:px-4 focus:py-3 focus:text-15 focus:text-lime">
+              Skip to the screen
+            </a>
             <aside className="staff-rail">
               {/* One left edge, 24 px in, for the mark, the avatar, the places and the foot.
                   The role is said once, under the person's name. */}
@@ -394,27 +495,32 @@ export function StaffShell({ children }: { children: ReactNode }) {
               </ul>
             </aside>
 
-            <main className="staff-main">{foreign ? <NotYourArea home={HOME_HREF[role]} /> : children}</main>
+            <main className="staff-main">
+              {/* Where the skip link lands. */}
+              <span id="main" tabIndex={-1} className="sr-only" />
+              {foreign ? <NotYourArea home={HOME_HREF[role]} /> : children}
+            </main>
 
             <nav aria-label="Places" className="staff-tabs no-print">
               {tabs.map((place) => (
                 <Link
                   key={place.href}
                   href={place.href}
-                  className="staff-tab"
+                  className="staff-tab flex-col"
                   aria-current={place.href === active ? "page" : undefined}
                 >
+                  <TabMark icon={place.icon} n={countOf(place)} />
                   {place.short ? (
                     <>
-                      <span className="truncate max-[429px]:hidden">{place.label}</span>
-                      <span className="truncate min-[430px]:hidden">{place.short}</span>
+                      <span className="max-w-full truncate max-[429px]:hidden">{place.label}</span>
+                      <span className="max-w-full truncate min-[430px]:hidden">{place.short}</span>
                     </>
                   ) : (
-                    // The tab says the place's own name (D5: the same words as the page title),
-                    // on two lines when four tabs share a phone's width.
-                    <span className="line-clamp-2 text-center">{place.label}</span>
+                    // The tab says the place's own name (D5: the same words as the page title)
+                    // under its icon, on one line.
+                    <span className="max-w-full truncate">{place.label}</span>
                   )}
-                  <Count n={countOf(place)} ring="tab-count" />
+                  <SaidCount n={countOf(place)} />
                 </Link>
               ))}
               {/* The guide and signing out are in the person menu at the top of the board, so a

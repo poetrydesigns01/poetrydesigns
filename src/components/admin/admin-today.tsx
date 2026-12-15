@@ -9,10 +9,11 @@ import { StaffBoard } from "@/components/register/staff-board";
 import { EmptyCard } from "@/components/shared/empty-card";
 import { onboardRowAction } from "@/components/project/onboard-rows";
 import { taskActionFor } from "@/components/shared/task-action";
-import { useDemo, useFirm } from "@/lib/demo-store";
+import { useDemo, useFirm, useReadiness } from "@/lib/demo-store";
 import { emptyProjects } from "@/lib/empty-words";
 import type { Firm, ProjectView } from "@/lib/firm";
 import { todayBoard } from "@/lib/today-count";
+import { MONEY_IN_HREF } from "@/lib/staff-routes";
 import { LIST_WORDS } from "@/lib/words";
 import { Icon, type IconName } from "./glass-kit";
 import { portfolio, type Portfolio } from "./portfolio";
@@ -35,13 +36,20 @@ export function AdminToday() {
   // "Generate the plan" for an opened project with none yet, then the exceptions and anything
   // else on her register, urgent first: the rows the rail's Today figure counts.
   const board = todayBoard(firm, "admin", me, scope);
+  const ready = useReadiness();
 
-  // No client has signed up yet: the one thing to do is finish setting up.
+  // No client has signed up yet: the one thing to do is finish setting up, so Today says how far
+  // it has got and opens Setup, rather than "All clear" (F68).
   if (opened.length === 0 && board.count === 0) {
+    const setupLeft = ready.total - ready.done;
     return (
       <>
-        <StaffBoard place="Today" headline={board.headline} chip={false} />
-        <EmptyCard {...emptyProjects(firm, "admin", me)} className="mt-6" />
+        <StaffBoard place="Today" headline={setupLeft > 0 ? `Setup: ${ready.done} of ${ready.total} done` : board.headline} chip={false} />
+        <EmptyCard
+          {...emptyProjects(firm, "admin", me)}
+          {...(setupLeft > 0 ? { action: { label: "Finish setup", href: "/staff/admin/setup" } } : {})}
+          className="mt-6"
+        />
       </>
     );
   }
@@ -70,9 +78,11 @@ type Queue = { key: string; words: string; late?: string; icon: IconName; href: 
 function Queues({ projects, firm }: { projects: ProjectView[]; firm: Firm }) {
   const sum = portfolio(projects, firm);
   const each = projects.map((p) => ({ id: p.id, sum: portfolio([p], firm) }));
-  const hrefOf = (n: (s: Portfolio) => number, tab: string) => {
+  // Across several projects, each queue opens its own list (F68): requests on procurement's
+  // Requests, instalments on Money in; only approvals, which have no list of their own, open Projects.
+  const hrefOf = (n: (s: Portfolio) => number, tab: string, across = "/staff/admin/projects") => {
     const holders = each.filter((x) => n(x.sum) > 0);
-    return holders.length === 1 ? `/staff/projects/${holders[0].id}/${tab}` : "/staff/admin/projects";
+    return holders.length === 1 ? `/staff/projects/${holders[0].id}/${tab}` : across;
   };
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const queues = ([
@@ -88,14 +98,14 @@ function Queues({ projects, firm }: { projects: ProjectView[]; firm: Firm }) {
       words: `${plural(sum.openRequests, "material request", "material requests")} open`,
       late: sum.lateRequests > 0 ? `${sum.lateRequests} late` : undefined,
       icon: "box" as const,
-      href: hrefOf((s) => s.openRequests, "materials"),
+      href: hrefOf((s) => s.openRequests, "materials", "/staff/finance/requests"),
     },
     sum.dueStages > 0 && {
       key: "payments",
       words: `${plural(sum.dueStages, "instalment", "instalments")} due from clients`,
       late: sum.overdue > 0 ? `${sum.overdue} overdue` : undefined,
       icon: "rupee" as const,
-      href: hrefOf((s) => s.dueStages, "money"),
+      href: hrefOf((s) => s.dueStages, "money", MONEY_IN_HREF),
     },
   ] as (Queue | false)[]).filter((q): q is Queue => Boolean(q));
   if (queues.length === 0) return null;

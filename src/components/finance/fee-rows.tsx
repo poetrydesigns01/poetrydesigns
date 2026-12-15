@@ -14,7 +14,7 @@ import { useDemo, useFirm } from "@/lib/demo-store";
 import type { ClientRequestView } from "@/lib/fees";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { formatShortDate, inr } from "@/lib/format";
-import { PRICE_WORDS } from "@/lib/words";
+import { PRICE_WORDS, hoursText } from "@/lib/words";
 import { ProjectLink } from "./rows";
 import { today } from "@/lib/clock";
 
@@ -101,7 +101,7 @@ export function FeeRows({ rows, finance, person }: { rows: ClientRequestView[]; 
             <span className="grid min-w-0">
               <ProjectLink id={r.projectId} name={name} className="flex items-center justify-self-start text-15 font-semibold max-md:min-h-11" />
               <span className="truncate text-13 text-ink-soft">
-                {r.title} · {fee.hours} h
+                {r.title} · {hoursText(fee.hours)}
               </span>
             </span>
             <span className="grid min-w-24 justify-items-end text-right">

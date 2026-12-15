@@ -20,7 +20,7 @@ export default function UpdatesPage() {
 
   return (
     <div className="chat-page mx-auto w-full max-w-4xl px-3 pt-3 sm:px-6 lg:py-6">
-      <Chat key={house.projectId} projectId={house.projectId} viewer={viewer} title="Your team" heading="h1" fill="client" role="client" />
+      <Chat key={house.projectId} projectId={house.projectId} viewer={viewer} title="Updates" heading="h1" fill="client" role="client" />
     </div>
   );
 }

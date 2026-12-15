@@ -5,9 +5,7 @@
 
 import type { ReactNode } from "react";
 import { Icon } from "@/components/admin/glass-kit";
-import { getDemoSnapshot } from "@/lib/demo-store";
 import { priced, type RespreadRow } from "@/lib/estimate";
-import type { ProjectId } from "@/lib/firm-data";
 import { inr, inrDelta } from "@/lib/format";
 import type { RevisedAddOnView, RevisedPricingView } from "@/lib/pricing";
 import type { Tone } from "@/lib/portal";
@@ -16,21 +14,6 @@ import type { Tone } from "@/lib/portal";
 // add-on list and the instalments old against new. Figures lead; words stay short. Revised
 // pricing is never called an escalation, and its final figure is the Net cost: the contract
 // value is only ever the signed one.
-
-/**
- * The client's revised pricing to show, the one waiting on her first; drafts stay with staff.
- * Only her own houses: pass them (useClientHouse().houses); left out,
- * it is the house she is looking at (the state's clientProject, which the session gate keeps one
- * of hers), so another client's pricing never shows.
- */
-export function clientPricingOf(views: RevisedPricingView[], houses?: readonly ProjectId[]): RevisedPricingView[] {
-  const mine = houses ?? [getDemoSnapshot().clientProject];
-  const rank = (v: RevisedPricingView) =>
-    v.waitingOn === "client" ? 0 : v.state === "returned" ? 1 : 2;
-  return views
-    .filter((v) => mine.includes(v.projectId) && v.forClient)
-    .sort((a, b) => rank(a) - rank(b) || (b.sentAt ?? "").localeCompare(a.sentAt ?? ""));
-}
 
 export function stateTone(view: RevisedPricingView): Tone {
   if (view.state === "approved") return view.scheduleState === "waiting" ? "waiting" : "done";

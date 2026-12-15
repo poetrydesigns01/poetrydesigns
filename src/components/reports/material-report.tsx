@@ -7,7 +7,7 @@ import { PaperSheet } from "@/components/register/paper-sheet";
 import { SampleTag } from "@/components/register/sample-tag";
 import { useFirm } from "@/lib/demo-store";
 import { formatDate, formatStamp } from "@/lib/format";
-import { stageTitle } from "@/lib/words";
+import { stageTitle, unitWords } from "@/lib/words";
 import { siteLine } from "@/lib/workflow-plan";
 
 // The material requirement report: one request on an A4 sheet, the way a vendor or the
@@ -85,7 +85,7 @@ export function MaterialReport({ no }: { no: string }) {
                   </td>
                   <td className="py-2.5 pr-3">{line.sub}</td>
                   <td className="figure py-2.5 pr-3 text-right text-17">{line.qty.toLocaleString("en-IN")}</td>
-                  <td className="whitespace-nowrap py-2.5">{line.unit}</td>
+                  <td className="whitespace-nowrap py-2.5">{unitWords(line.unit)}</td>
                 </tr>
               );
             })}

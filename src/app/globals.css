@@ -242,6 +242,17 @@ body {
   background: rgb(250 248 245 / 0.2);
 }
 
+/* A shut primary button often carries words (why it is shut): fading the whole button left them
+   at 2.1 to 1. It turns flat sand with ink-soft words instead (5 to 1), on light and dark alike. */
+.btn-primary[aria-disabled="true"],
+.btn-primary[aria-disabled="true"]:hover,
+.on-dark .btn-primary[aria-disabled="true"],
+.on-dark .btn-primary[aria-disabled="true"]:hover {
+  opacity: 1;
+  background: var(--color-sand);
+  color: var(--color-ink-soft);
+}
+
 .link {
   text-decoration: underline;
   text-decoration-thickness: 1px;
@@ -2344,6 +2355,38 @@ body {
   animation: pause-run var(--pause-ms) linear forwards;
 }
 
+/* What is being recorded, then the countdown under it ("Sending in 4 seconds"). The thing
+   keeps to two lines at 375 px; the count is always one. */
+.pause-words {
+  display: grid;
+  min-width: 0;
+  padding-block: 6px;
+}
+
+.pause-what {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.pause-count {
+  color: var(--color-ink-soft);
+  font-size: var(--text-13);
+}
+
+/* The receipt ("Sent") and the not-saved warning have no Cancel and no running line. */
+.pause-done,
+.pause-not-saved {
+  padding-right: 16px;
+}
+
+.pause-not-saved {
+  border-top-color: var(--color-rosewood);
+}
+
 @keyframes pause-run {
   from {
     transform: scaleX(1);
@@ -2572,7 +2615,8 @@ input.staff-field::-webkit-calendar-picker-indicator {
      green is the open stage, orange (a terracotta, well away from the brick of a late chip)
      is complete. Tile fills and borders are mixed from these. */
   --stage-open: var(--color-kota);
-  --stage-complete: #c9692c;
+  /* #a9541f: white numbers on it read at 5.3 to 1, and it reads at 4.6 to 1 as text on glass. */
+  --stage-complete: #a9541f;
   --glass-fill: rgb(255 252 247 / 0.62);
   --glass-fill-strong: rgb(255 252 247 / 0.86);
   --glass-fill-inner: rgb(255 255 255 / 0.42);

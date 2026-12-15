@@ -7,7 +7,9 @@ import { useMemo } from "react";
 import type { ClientRequestType, Enquiry, FeeQuote, LeadContactHow, ProspectLevel } from "./bd-data";
 import {
   getDemoSnapshot,
+  isClientPerson,
   projectionOf,
+  sameRecord,
   useDemo as useCoreDemo,
   useDemoState,
   passwordProblem,
@@ -102,10 +104,11 @@ import { canSeeMoney, canSeeNetCost, postsInClientChat, seesClientChat, seesSite
 import { PM_FLAG_KINDS, type DrawingCommentKind } from "./drawing-data";
 import { CHANGE_LINK_VIAS, SENT_INSTRUCTION_KINDS, type ChangeLinkVia, type InstructionMaterial, type SentInstructionKind } from "./change-data";
 import { SITE_CHANGE_LIMITS, type SiteChangeAction, type SiteChangeProblem } from "./site-changes";
-import { INSTRUCTION_TEXT_MAX, type InstructionProblem } from "./instructions";
-import type { CompleteProblem } from "./role-screen";
+import { INSTRUCTION_TEXT_MAX, ORDERS, type InstructionProblem } from "./instructions";
+import type { CompleteProblem, ReopenProblem } from "./role-screen";
 import { CLOSE_OUT_FILE_MAX, isCloseOutDay, type CloseOutProblem } from "./close-out";
 import { deactivateProblem, holdingsOf, takersOf, type DeactivateProblem, type HoldKind } from "./leaving";
+import { heldByAnother } from "./lead-guard";
 
 // The tab's demo state, its writers and the projection live in demo-core.tsx, which the
 // sign-in page imports on its own. This module adds the firm's registers, which only the
@@ -131,11 +134,12 @@ export {
 } from "./demo-core";
 import { seedRecords } from "./seed";
 
-// Every screen reads the same firm, so it is worked out once per state.
+// Every screen reads the same firm, so it is worked out once per record: a tap that only moves
+// the screen (sameRecord in demo-core.tsx) keeps the firm already worked out (F55).
 let firmed: { state: DemoState; value: Firm } | null = null;
 
 function firmOf(state: DemoState): Firm {
-  if (firmed?.state !== state) {
+  if (!firmed || !sameRecord(firmed.state, state)) {
     firmed = { state, value: deriveFirm(state, projectionOf(state)) };
   }
   return firmed.value;
@@ -144,7 +148,7 @@ function firmOf(state: DemoState): Firm {
 /** Everything the staff screens show: registers, money, people and the record. */
 export function useFirm(): Firm {
   const state = useDemoState();
-  return useMemo(() => firmOf(state), [state]);
+  return firmOf(state);
 }
 
 /** The person this tab signed in as (the session's account: the sample's, or one made here from an invite), or null. */
@@ -163,21 +167,73 @@ function switchedOff(f: Firm, by: PersonId): boolean {
   return f.person(by)?.active === false || (!!me && f.person(me)?.active === false);
 }
 
-// The last check before anything is recorded: a write that names a deactivated person, or comes
-// from a deactivated person's tab, is dropped. One guard a record function, so it stays the same.
+/**
+ * Whether a write may be recorded as `by` from this tab (F58): the store does not take the
+ * screen's word for who acts. With someone signed in (the presser, while a pause commits), the
+ * session must be a real account of the role it claims, and the write must be in their own name.
+ * The admin alone may record in the name of the staff member whose screen she is viewing (Viewing
+ * Prakash's screen), never a client's; the record then names her as well (`via`). With nobody
+ * signed in (the development gallery), the screen's name stands.
+ */
+function actsAsSignedIn(state: DemoState, by: PersonId): boolean {
+  const session = state.session;
+  if (!session) return true;
+  const account = sessionAccount(session, state);
+  if (!account || account.role !== session.role) return false;
+  if (account.person === by) return true;
+  return account.role === "admin" && !!by && !isClientPerson(by, state);
+}
+
+/**
+ * Whether `by` may mark a request's order received (F15): someone on the house's site, or finance
+ * or the admin; the order must be the request's own and not yet in. Without `po` (finance's "Mark
+ * delivered", or an older record): every order written by then. The writer and the last check
+ * before the record (guardedRecord) ask the same.
+ */
+function mayReceiveOrder(f: Firm, no: string, po: string | undefined, by: PersonId): boolean {
+  const request = f.requests.find((r) => r.no === no);
+  const role = f.person(by)?.role;
+  if (!request || request.queued || request.deliveredAt) return false;
+  const office = role === "finance" || role === "admin";
+  if (!office && !f.mayActOnSite(request.projectId, by)) return false;
+  return po === undefined || request.pos.some((x) => x.no === po && !x.receivedAt);
+}
+
+/** The admin who records from someone else's screen (actsAsSignedIn), else undefined. */
+function adminVia(state: DemoState, by: PersonId): PersonId | undefined {
+  const account = state.session ? sessionAccount(state.session, state) : undefined;
+  return account && account.role === "admin" && account.person !== by ? account.person : undefined;
+}
+
+// The last check before anything is recorded: a write from a session that is no account, in
+// someone else's name, that names a deactivated person, or that comes from a deactivated
+// person's tab, is dropped. One guard a record function, so it stays the same.
 const guardedRecords = new WeakMap<(event: NewEvent) => void, (event: NewEvent) => void>();
 function guardedRecord(record: (event: NewEvent) => void): (event: NewEvent) => void {
   let guarded = guardedRecords.get(record);
   if (!guarded) {
     guarded = (event) => {
-      const f = firmOf(getDemoSnapshot());
+      const snapshot = getDemoSnapshot();
+      const f = firmOf(snapshot);
+      if (!actsAsSignedIn(snapshot, event.by)) return;
       if (switchedOff(f, event.by)) return;
+      // An order is received only by someone on its house's site, or by the office (F15).
+      if (event.kind === "request.delivered" && !mayReceiveOrder(f, event.no, event.po, event.by)) return;
+      const via = adminVia(snapshot, event.by);
+      if (via) event = Object.assign({}, event, { via });
       // However it is asked: nobody deactivates themselves, and the last active admin stays.
       if (event.kind === "person.changed" && event.patch?.active === false) {
         const problem = deactivateProblem(f, event.person, event.by);
         if (problem === "self" || problem === "last-admin") return;
       }
+      // A task sent back to someone no longer on its house goes on to who holds it now (F59).
+      const sentBack = event.kind === "task.sent-back" ? f.tasks.find((t) => t.id === event.taskId) : undefined;
       record(event);
+      if (sentBack) {
+        const to = sendBackTo(f, sentBack);
+        if (to !== sentBack.person)
+          record({ kind: "work.passed", from: sentBack.person, to, tasks: [sentBack.id], reason: "Sent back after they left the project", by: event.by, ...(via ? { via } : {}) });
+      }
     };
     guardedRecords.set(record, guarded);
   }
@@ -422,15 +478,81 @@ type StageRequestInput = {
   note?: string;
 };
 
+/**
+ * Whether the project code a draft's step 1 makes (layout, plot number, the first owner's
+ * initials) is already another house's. `projectId` is the house the draft opens into, if any.
+ * With `drafts`, another draft not yet opened that makes the same code counts too (step 1's save,
+ * F64): the second of two drafts is told at once, not when it fails to open.
+ */
+export function draftCodeTaken(
+  f: Firm,
+  draftId: DraftId,
+  data: { layout?: unknown; plotNo?: unknown; clients?: unknown; owners?: unknown },
+  projectId: ProjectId | null = null,
+  drafts = false,
+): boolean {
+  const layout = String(data.layout ?? "").trim();
+  const plotNo = String(data.plotNo ?? "").trim();
+  const named = Array.isArray(data.clients) ? data.clients.map(String).filter((c) => c.trim()) : [];
+  const owners = Array.isArray(data.owners) ? (data.owners as { name?: string }[]).map((o) => String(o.name ?? "")).filter((n) => n.trim()) : [];
+  const first = named[0] ?? owners[0] ?? "";
+  if (!layout || !plotNo || !first) return false;
+  const code = projectCode(layout, plotNo, first);
+  const mine = projectId ?? f.drafts.find((x) => x.id === draftId)?.projectId;
+  if (f.projects.some((p) => p.id !== mine && p.phase !== "draft" && p.code === code)) return true;
+  if (!drafts) return false;
+  return f.drafts.some((x) => {
+    if (x.id === draftId || x.opened || !x.step1) return false;
+    const owner = x.step1.clients.find((c) => c.trim()) ?? x.step1.owners?.find((o) => o.name.trim())?.name ?? "";
+    return projectCode(x.step1.layout ?? "", x.step1.plotNo ?? "", owner) === code;
+  });
+}
+
+/**
+ * Who a task sent back goes to (F59): whoever did it while they still hold its house; once they
+ * are off it, as passLeaversTasks passes work on, the one junior left on the house, else its
+ * Project Head. The Send back button names this person.
+ */
+export function sendBackTo(f: Firm, task: { person: PersonId; projectId: ProjectId }): PersonId {
+  if (!task.projectId || f.assignedProjects("architect", task.person).some((p) => p.id === task.projectId)) return task.person;
+  const p = f.project(task.projectId);
+  const head = p?.team.head;
+  if (!p || !head) return task.person;
+  const juniors = p.team.architects.filter((id) => id !== head && f.person(id)?.active !== false);
+  return juniors.length === 1 ? juniors[0] : head;
+}
+
 /** The writers: each checks the firm as it stands, records one event and says what happened. Handlers only. */
 function deskWriters(record: (event: NewEvent) => void) {
   const firm = () => firmOf(getDemoSnapshot());
   const request = (id: string) => firm().clientRequest(id);
   return {
+    /**
+     * A reviewer accepts a handed-in task, or sends it back with a note. Sent back to someone who
+     * no longer holds its house, it is passed on at once (sendBackTo, in guardedRecord), so the
+     * work is never left with a person who cannot open it.
+     */
+    reviewTask: (taskId: string, accept: boolean, note: string, by: PersonId): boolean => {
+      const f = firm();
+      const t = f.tasks.find((x) => x.id === taskId);
+      if (!t || t.status !== "submitted") return false;
+      if (accept) {
+        record({ kind: "task.accepted", taskId, by });
+        return true;
+      }
+      const words = note.trim();
+      if (!words) return false;
+      // Sent back to someone off the house, the record's last check passes it on (guardedRecord).
+      record({ kind: "task.sent-back", taskId, note: words, by });
+      return true;
+    },
     /** Registers an enquiry unless its phone or email is held (12 months). The admin alone reassigns a held lead. */
     registerProspect: (enquiry: EnquiryInput, by: PersonId = actorFor("businessHead"), advisor: PersonId = by): RegisterResult => {
       const f = firm();
       if (!enquiry.owner.trim() || (!phoneKey(enquiry.phone) && !emailKey(enquiry.email))) return { ok: false, reason: "missing" };
+      // An email, when given, is an address; a phone is not one digit ten times over.
+      if (enquiry.email.trim() && !/^\S+@\S+\.\S+$/.test(enquiry.email.trim())) return { ok: false, reason: "missing" };
+      if (/^(\d)\1{9}$/.test(phoneKey(enquiry.phone))) return { ok: false, reason: "missing" };
       const duplicate = f.findDuplicate(enquiry.phone, enquiry.email);
       if (duplicate) return { ok: false, reason: "duplicate", duplicate };
       const id = f.nextProspectId;
@@ -444,6 +566,32 @@ function deskWriters(record: (event: NewEvent) => void) {
         by,
       });
       return { ok: true, id };
+    },
+    /**
+     * Corrects an enquiry (F51): its holder, the Business Head or the admin, while it is in
+     * discussion. Only the fields that changed are recorded. A new phone or email another person
+     * holds is refused, as on the enquiry form.
+     */
+    editProspect: (
+      prospectId: string,
+      patch: Partial<Pick<EnquiryInput, "owner" | "phone" | "email" | "locality" | "layoutName" | "plotNo">>,
+      by: PersonId = actorFor("businessHead"),
+    ): { ok: true; changed: string[] } | { ok: false; reason: "not-allowed" | "owner" | "phone" | "email" | "duplicate"; duplicate?: DuplicateView } => {
+      const f = firm();
+      const p = f.prospect(prospectId);
+      if (!p || p.status !== "active" || (!f.canContactLead(prospectId, by) && f.person(by)?.role !== "admin")) return { ok: false, reason: "not-allowed" };
+      const clean: Record<string, string> = {};
+      for (const [key, value] of Object.entries(patch)) if (typeof value === "string") clean[key] = value.trim();
+      if (clean.owner !== undefined && clean.owner.length < 2) return { ok: false, reason: "owner" };
+      if (clean.phone !== undefined && (!phoneKey(clean.phone) || /^(\d)\1{9}$/.test(phoneKey(clean.phone)))) return { ok: false, reason: "phone" };
+      if (clean.email && !/^\S+@\S+\.\S+$/.test(clean.email)) return { ok: false, reason: "email" };
+      const now = p as unknown as Record<string, unknown>;
+      const changed = Object.keys(clean).filter((key) => String(now[key] ?? "") !== clean[key]);
+      if (changed.length === 0) return { ok: true, changed };
+      const duplicate = f.findDuplicate(changed.includes("phone") ? clean.phone : "", changed.includes("email") ? clean.email : "", undefined, prospectId);
+      if (duplicate) return { ok: false, reason: "duplicate", duplicate };
+      record({ kind: "prospect.edited", prospectId, patch: Object.fromEntries(changed.map((key) => [key, clean[key]])), by });
+      return { ok: true, changed };
     },
     setProspectLevel: (prospectId: string, level: ProspectLevel, by: PersonId = actorFor("businessHead"), note?: string): boolean => {
       const p = firm().prospect(prospectId);
@@ -465,12 +613,22 @@ function deskWriters(record: (event: NewEvent) => void) {
       record({ kind: "prospect.reassigned", prospectId, from: p.advisor, to, reason: reason.trim(), by });
       return true;
     },
-    /** A dropped lead back in discussion with whoever holds it: its advisor, or the admin. */
+    /**
+     * A dropped lead back in discussion with whoever holds it: its advisor, the Business Head
+     * (when it calls back and its executive is out, F51), or the admin.
+     */
     reopenProspect: (prospectId: string, by: PersonId = actorFor("businessHead"), note?: string): boolean => {
       const f = firm();
       const p = f.prospect(prospectId);
-      if (!p || p.status !== "dropped" || (p.advisor !== by && f.person(by)?.role !== "admin")) return false;
+      if (!p || p.status !== "dropped" || (p.advisor !== by && !f.isBusinessHead(by) && f.person(by)?.role !== "admin")) return false;
       record({ kind: "prospect.reopened", prospectId, note: note?.trim() || undefined, by });
+      // Its executive has left (deactivated): the lead comes back with whoever reopened it, or
+      // the Business Head when the admin did, so it is on someone's Today (F51).
+      if (f.person(p.advisor)?.active === false) {
+        const to =
+          f.person(by)?.role === "bd" && f.person(by)?.active !== false ? by : f.people.find((x) => x.active !== false && x.role === "bd" && f.isBusinessHead(x.id))?.id;
+        if (to && to !== p.advisor) record({ kind: "prospect.reassigned", prospectId, from: p.advisor, to, reason: "Reopened after its executive left", by });
+      }
       return true;
     },
     /** The prospect paid the sign-up: they move to onboarding, on the first blank draft, pre-filled from the enquiry. */
@@ -503,7 +661,16 @@ function deskWriters(record: (event: NewEvent) => void) {
       const d = f.drafts.find((x) => x.id === draftId);
       const role = f.person(by)?.role;
       if (!d || d.opened || (role !== "bd" && role !== "admin") || headFromOtherTab(f, by)) return false;
+      // An executive changes her own drafts only: another's (the Business Head's) is his to change.
+      if (role === "bd" && d.by !== by && !f.isBusinessHead(by)) return false;
       if (step === 3 && d.rateApproval?.blocked) return false;
+      // Step 1: a client another BD person holds is theirs (the duplicate rule); the admin may go ahead.
+      if (step === 1 && role !== "admin") {
+        const owners = Array.isArray(data.owners) ? (data.owners as { phone?: string; email?: string }[]) : [{ phone: String(data.phone ?? ""), email: String(data.email ?? "") }];
+        if (heldByAnother(f, owners, d.by, [`draft:${d.id}`, d.projectId, d.fromProspect?.prospectId])) return false;
+      }
+      // Step 1: one house a project code (layout, plot number, the first owner's initials).
+      if (step === 1 && draftCodeTaken(f, d.id, data, null, true)) return false;
       const setsRate = step === 2 && (d.step2?.specId !== data.specId || d.step2?.rate !== data.rate);
       record({ kind: "draft.saved", draftId, step, data, by });
       if (step === 2 && f.isBusinessHead(by) && (f.isBusinessHead(d.by) || setsRate)) {
@@ -542,6 +709,7 @@ function deskWriters(record: (event: NewEvent) => void) {
       const named = (d.step1?.clients ?? []).filter((c) => c.trim());
       const clients = named.length > 0 ? named : owners.map((o) => o.name.trim());
       if (!d.ownerNamed || clients.length === 0) return null;
+      if (draftCodeTaken(f, draftId, { layout: d.step1?.layout, plotNo: d.step1?.plotNo, clients }, projectOfDraft(draftId))) return null;
       const projectId = projectOfDraft(draftId) ?? nextId("project");
       const name = d.step1?.name || f.project(projectId)?.name || residenceName(clients[0]);
       // Already being built: the drawings for the stages already built were issued before the
@@ -567,6 +735,22 @@ function deskWriters(record: (event: NewEvent) => void) {
       else record({ kind: "plan.generated", projectId, preStart: mondayOf(datePart(opened?.signedOn || stampNow())), by });
       inviteOwners(record, projectId, owners, by);
       return projectId;
+    },
+    /**
+     * Discards a new client's draft before it opens (F51): its BD person, the Business Head or the
+     * admin, with a reason. Not a draft from a lead's sign-up (that money is recorded) nor one the
+     * sample keeps a house waiting for.
+     */
+    discardDraft: (draftId: DraftId, reason: string, by: PersonId = actorFor()): boolean => {
+      const f = firm();
+      const d = f.drafts.find((x) => x.id === draftId);
+      const role = f.person(by)?.role;
+      if (!d || d.opened || d.fromProspect || d.projectId || projectOfDraft(draftId) || !reason.trim()) return false;
+      // Money recorded in step 3 (a sign-up with its reference) is never thrown away with the draft.
+      if ((d.step3?.signUp?.amount ?? 0) > 0) return false;
+      if (role !== "admin" && !(role === "bd" && (d.by === by || f.isBusinessHead(by)))) return false;
+      record({ kind: "draft.discarded", draftId, reason: reason.trim(), by });
+      return true;
     },
     /** A business executive asks the Business Head to approve the draft's rate below the sheet, with a short reason. */
     requestRateApproval: (draftId: DraftId, reason: string, by: PersonId): boolean => {
@@ -782,6 +966,7 @@ function deskWriters(record: (event: NewEvent) => void) {
       if (!declining && !managesArchitects(f, projectId, by)) return false;
       if (!team.members.some((m) => m.personId === personId)) return false;
       record({ kind: "project.architect-removed", projectId, personId, reason: reason?.trim() || undefined, by });
+      if (!declining) passLeaversTasks(record, projectId, [personId], reason?.trim() || "Taken off the project", by);
       return true;
     },
 
@@ -1067,16 +1252,21 @@ function portalWriters(record: (event: NewEvent) => void) {
      * from a client of another project, with a photo that is not a small image, or when the tab
      * has no room left for photos (sessionStorage). Returns the post's id.
      */
-    addChatPost: (projectId: ProjectId, input: ChatPostInput, by: PersonId): ChatPostResult => {
+    addChatPost: (projectId: ProjectId, input: ChatPostInput, viewer: PersonId): ChatPostResult => {
       const f = firm();
+      // Never in someone else's name: the admin only from a staff screen, never as the client; and
+      // a post is words she wrote, so it goes in her own name, not the one whose screen she views (F53).
+      if (!actsAsSignedIn(getDemoSnapshot(), viewer)) return { ok: false, reason: "not-allowed" };
+      const by = adminVia(getDemoSnapshot(), viewer) ?? viewer;
       const me = f.person(by);
       const text = input.text?.trim() ?? "";
       const photos = input.photos ?? [];
       const images = input.images ?? [];
       const files = (input.files ?? []).map((name) => name.trim()).filter(Boolean);
       if (!f.project(projectId) || !me || (me.role === "client" && !f.isClientOf(projectId, by))) return { ok: false, reason: "not-on-project" };
-      // The client chat is the admin's, business development's, the architects' and the client's (D9).
-      if (!postsInClientChat(me.role)) return { ok: false, reason: "not-allowed" };
+      // The client chat is the admin's, business development's, the house's own architects' and
+      // its client's (D9): an architect who is not on the house may not post in its chat (F58).
+      if (!postsInClientChat(me.role) || !seesClientChat(by, projectId, f)) return { ok: false, reason: "not-allowed" };
       if (!text && photos.length === 0 && images.length === 0 && files.length === 0) return { ok: false, reason: "empty" };
       if (images.length > CHAT_IMAGES_PER_POST) return { ok: false, reason: "too-many" };
       if (!images.every(validChatImage)) return { ok: false, reason: "bad-image" };
@@ -1365,6 +1555,7 @@ function drawingWriters(record: (event: NewEvent) => void) {
  * included (a client change or a stop or hold order holds the stage): COMPLETE_STAGE_PROBLEM_WORDS in role-screen.ts.
  */
 type CompleteStageResult = { ok: true } | { ok: false; reason: "not-allowed" | "not-open"; problem: CompleteProblem };
+type ReopenStageResult = { ok: true } | { ok: false; problem: ReopenProblem };
 type StageOrderResult = { ok: true; no: string } | { ok: false; reason: StageOrderProblem };
 type ProgressResult = { ok: true; id: string } | { ok: false; reason: ProgressProblem };
 /** A close-out act: `reason` reads through CLOSE_OUT_PROBLEM_WORDS (close-out.ts), with no money in the words. */
@@ -1418,6 +1609,17 @@ function siteWriters(record: (event: NewEvent) => void) {
   return {
     /** Whether `by` may act on this site from this tab (complete its stage, order for it, post its week). */
     mayActOnSite: (projectId: ProjectId, by: PersonId): boolean => siteTab(firm(), projectId, by),
+    /**
+     * "Order 0418 received" (F15): one order of a request, written and not yet received, by someone
+     * on the house's site, or by finance or the admin. Without `po` (finance's "Mark delivered"),
+     * every order written by then.
+     */
+    receiveOrder: (no: string, po: string | undefined, by: PersonId): boolean => {
+      const f = firm();
+      if (!staffTab(f, by) || !mayReceiveOrder(f, no, po, by)) return false;
+      record({ kind: "request.delivered", no, ...(po !== undefined ? { po } : {}), by });
+      return true;
+    },
     /** Whether `by` records this house's close-out from this tab: its Project Manager or the admin, in their own tab (or the admin's). */
     mayCloseOut: (projectId: ProjectId, by: PersonId): boolean => {
       const f = firm();
@@ -1466,18 +1668,34 @@ function siteWriters(record: (event: NewEvent) => void) {
      * falls due, and the next stage opens by itself once that instalment is recorded. Refused
      * for anyone who may not act on the site, and for any stage but the open one. The photos of
      * the finished work are the stage's newest week in Progress: with none named here, the
-     * record keeps that week's drawn tiles, and the thread shows its pictures.
+     * record keeps that week's drawn tiles, and the thread shows its pictures. The button's
+     * checks are the writer's too (audit F39): no drawing its work waits on, the work at 100%
+     * (or every task done), the stage's photos posted, and a note of what was finished.
      */
     completeStage: (projectId: ProjectId, n: number, input: { note?: string; photos?: PhotoKind[] }, by: PersonId): CompleteStageResult => {
       const f = firm();
       if (!siteTab(f, projectId, by)) return { ok: false, reason: "not-allowed", problem: "not-allowed" };
-      const stage = f.stageOf(projectId, n);
-      if (!stage || stage.state !== "open") return { ok: false, reason: "not-open", problem: "not-open" };
-      // Held by a client change still open, or by a stop, hold or pause order (12 Dec).
-      if (stage.onHold || stage.paused) return { ok: false, reason: "not-open", problem: "on-hold" };
+      // Held by a client change still open, or by a stop, hold or pause order (12 Dec); then the checks.
+      const problem = f.completeStageProblem(projectId, n, by);
+      if (problem) return { ok: false, reason: problem === "not-allowed" ? "not-allowed" : "not-open", problem };
+      if (!input.note?.trim()) return { ok: false, reason: "not-open", problem: "note" };
       const week = f.weeklyProgress(projectId).entries.find((e) => e.stage === n);
       const photos = input.photos ?? week?.photos.slice(0, 3) ?? [];
-      record({ kind: "stage.done", projectId, n, note: input.note?.trim() ?? "", photos: photos.slice(0, 6), by });
+      record({ kind: "stage.done", projectId, n, note: input.note.trim(), photos: photos.slice(0, 6), by });
+      return { ok: true };
+    },
+    /**
+     * Reopens a stage marked complete by slip (stage.reopened, audit F39): the house's Project
+     * Manager (or the admin), with a reason, until the next instalment's letter is raised and
+     * while the next stage is still locked. The stage reads open again everywhere.
+     */
+    reopenStage: (projectId: ProjectId, n: number, note: string, by: PersonId): ReopenStageResult => {
+      const f = firm();
+      if (!staffTab(f, by)) return { ok: false, problem: "not-allowed" };
+      const problem = f.reopenStageProblem(projectId, n, by);
+      if (problem) return { ok: false, problem };
+      if (!note.trim()) return { ok: false, problem: "note" };
+      record({ kind: "stage.reopened", projectId, n, note: note.trim().slice(0, 400), by });
       return { ok: true };
     },
     /**
@@ -1741,7 +1959,8 @@ function siteChangeWriters(record: (event: NewEvent) => void) {
       if (!r.ok) return refuse(r.reason);
       const files = (input.files ?? []).map((x) => x.trim()).filter(Boolean);
       const drawingIds = (input.drawingIds ?? []).filter((d) => r.f.drawing(d)?.projectId === r.c.projectId);
-      if (files.length === 0 && drawingIds.length === 0) return refuse("files");
+      // A file is needed: ticking a sheet alone lifts the hold with nothing on site to build from (audit F20).
+      if (files.length === 0) return refuse("files");
       const note = input.note?.trim() ?? "";
       if (!note || note.length > SITE_CHANGE_LIMITS.note) return refuse("note");
       record({ kind: "site-change.revised", projectId: r.c.projectId, changeId: id, files, note, ...(drawingIds.length > 0 ? { drawingIds } : {}), by });
@@ -1796,6 +2015,11 @@ function instructionWriters(record: (event: NewEvent) => void) {
       if (!f.canSendInstruction(projectId, by) || !staffTab(f, by)) return refuse("not-allowed");
       if (!Number.isInteger(n) || n < 1 || n > 10) return refuse("stage");
       if (!SENT_INSTRUCTION_KINDS.includes(input.kind)) return refuse("kind");
+      // An order holds work that may still move (audit F57): on a house being built, never on a stage already complete.
+      if (ORDERS.has(input.kind)) {
+        if (f.project(projectId)?.phase !== "building") return refuse("not-building");
+        if (f.stageOf(projectId, n)?.state === "complete") return refuse("finished");
+      }
       const text = input.text?.trim() ?? "";
       if (!text || text.length > INSTRUCTION_TEXT_MAX) return refuse("text");
       const may = f.instructionRecipients(projectId, by);
@@ -1837,6 +2061,31 @@ function instructionWriters(record: (event: NewEvent) => void) {
       record({ kind: "instruction.lifted", projectId: x.projectId, instructionId: id, note: note?.trim() || undefined, by });
       return { ok: true, instructionId: id };
     },
+    /**
+     * The site asks the architect something not about one drawing (audit F41): the house's
+     * Project Manager or one of its project engineers, on one stage, to its Project Head.
+     */
+    askArchitect: (projectId: ProjectId, n: number, text: string, by: PersonId = actorFor()): InstructionResult => {
+      const f = firm();
+      if (!f.canAskArchitect(projectId, by) || !staffTab(f, by)) return refuse("not-allowed");
+      if (!Number.isInteger(n) || n < 1 || n > 10) return refuse("stage");
+      const words = text?.trim() ?? "";
+      if (!words || words.length > INSTRUCTION_TEXT_MAX) return refuse("text");
+      const instructionId = f.nextInstructionId;
+      record({ kind: "instruction.sent", projectId, instructionId, n, type: "question", text: words, to: f.questionRecipients(projectId), by });
+      return { ok: true, instructionId };
+    },
+    /** Answers a recipient's pause reason (its sender, F40) or the site's question (an architect on the house, F41). */
+    answerInstruction: (id: string, note: string, by: PersonId = actorFor()): InstructionResult => {
+      const f = firm();
+      const x = f.instruction(id);
+      if (!x) return refuse("not-found");
+      const words = note?.trim() ?? "";
+      if (!words || words.length > INSTRUCTION_TEXT_MAX) return refuse("text");
+      if (!staffTab(f, by) || !f.canAnswerInstruction(id, by)) return refuse(x.state === "lifted" || (x.kind === "question" && x.state === "done") ? "state" : "not-allowed");
+      record({ kind: "instruction.answered", projectId: x.projectId, instructionId: id, note: words, by });
+      return { ok: true, instructionId: id };
+    },
   };
 }
 
@@ -1846,6 +2095,37 @@ function instructionWriters(record: (event: NewEvent) => void) {
 type DelegateResult = { ok: true; words: string } | { ok: false; reason: DelegateProblem };
 type LeadProblem = "not-allowed" | "not-new" | "not-active" | "same";
 type LeadResult = { ok: true } | { ok: false; reason: LeadProblem };
+
+/**
+ * After a project's architects change (Assign, or Take off on the Team tab), the open tasks there
+ * of anyone who no longer holds the project are passed on (work.passed), so nothing stays with
+ * someone who cannot open the house: the work tasks they were doing to the one junior left on it
+ * (else to its Project Head); a standing consultation task, and the tasks they set there that
+ * wait on their review, to its Project Head. A task handed in stays with whoever did it. The
+ * Head Architect, who holds every house, keeps his. Call after the team change is recorded.
+ */
+function passLeaversTasks(record: (event: NewEvent) => void, projectId: ProjectId, before: PersonId[], reason: string, by: PersonId): void {
+  const f = firmOf(getDemoSnapshot());
+  const p = f.project(projectId);
+  const head = p?.team.head;
+  if (!p || !head) return;
+  const juniors = p.team.architects.filter((id) => id !== head);
+  const doer = juniors.length === 1 ? juniors[0] : head;
+  const open = f.tasks.filter((t) => t.projectId === projectId && t.status !== "accepted");
+  for (const leaver of [...new Set(before)]) {
+    if (!leaver || f.assignedProjects("architect", leaver).some((x) => x.id === projectId)) continue;
+    const doing = open.filter((t) => t.person === leaver && t.status !== "submitted");
+    const work = doing.filter((t) => t.kind === "work").map((t) => t.id);
+    const standing = doing.filter((t) => t.kind !== "work").map((t) => t.id);
+    const reviews = open.filter((t) => t.assignedBy === leaver).map((t) => t.id);
+    if (doer === head) {
+      if (work.length + standing.length + reviews.length > 0) record({ kind: "work.passed", from: leaver, to: head, tasks: [...work, ...standing], reviews, reason, by });
+      continue;
+    }
+    if (work.length > 0) record({ kind: "work.passed", from: leaver, to: doer, tasks: work, reason, by });
+    if (standing.length + reviews.length > 0) record({ kind: "work.passed", from: leaver, to: head, tasks: standing, reviews, reason, by });
+  }
+}
 
 /**
  * Whether this tab may act as `by` where only the head of a line (or the admin) may: signed in
@@ -1889,6 +2169,9 @@ function homeWriters(record: (event: NewEvent) => void) {
       const plan = f.planDelegation(projectId, people, by, line);
       if (!plan.ok) return plan;
       record({ kind: "project.delegated", ...plan.delegation, by });
+      // An architect taken off the house hands its open tasks on (the Project Head, or the one junior left).
+      if (plan.delegation.line === "architect")
+        passLeaversTasks(record, projectId, [...plan.delegation.was, plan.delegation.headWas ?? ""], "Taken off the project", by);
       // What was done, as the record says it; business development reads the project's code.
       const p = f.project(projectId);
       const role = f.person(by)?.role;
@@ -2047,7 +2330,7 @@ export type RunningProjectInput = {
   stagePercent: number;
   /** Drawings already issued: drawing template item ids (or full drawing ids). */
   issuedDrawings: string[];
-  /** Instalments received: the instalment (0 the sign-up), the amount with GST, its date and an optional UTR. */
+  /** Instalments: the instalment (0 the sign-up), the amount with GST received, its date and an optional UTR. An amount of 0 marks it not paid. */
   instalments: { n: number; amount: number; on: string; utr?: string }[];
   /** Spend so far per stage (0 before construction), one lump each, before GST. */
   spend: Record<number, number>;
@@ -2062,13 +2345,14 @@ export type RunningProjectInput = {
   hours?: { before: number; during: number; usedBefore?: number };
 };
 
-export type RunningProjectProblem = "not-allowed" | "owner" | "site" | "code" | "value" | "date" | "stage" | "head" | "instalment";
+export type RunningProjectProblem = "not-allowed" | "owner" | "held" | "site" | "code" | "value" | "date" | "stage" | "head" | "instalment";
 export type RunningProjectResult = { ok: true; projectId: ProjectId } | { ok: false; reason: RunningProjectProblem };
 
 /** The words for a refused running project, next to the field. */
 export const RUNNING_PROJECT_PROBLEM_WORDS: Record<RunningProjectProblem, string> = {
   "not-allowed": "Only the admin or the Business Head can add a running project.",
   owner: "Enter the first owner's name and phone.",
+  held: "Another person in business development holds this client. Ask the admin to pass it on.",
   site: "Enter the layout and plot number.",
   code: "A project with this layout and plot number is already here.",
   value: "Enter the contract value.",
@@ -2224,7 +2508,46 @@ function cleanStartWriters(record: (event: NewEvent) => void, saveAccount: (acco
       const existing = firm().inviteOf(personId);
       return existing ? existing.token : createInvite(record, personId, undefined, by);
     },
-    /** "Resend": the invite sent again (the link is the same). */
+    /**
+     * "Add the client's email" (F34): a house opened for an owner with no email gets one later,
+     * from business development or the admin. Her sign-in and invite are made at once, as on
+     * opening. Refused for an owner who already has an email here, a bad address, one a staff
+     * member signs in with, one another homeowner uses (her sign-in is never joined to this house),
+     * or, for anyone but the admin, one another BD person holds. Returns the new invite's token.
+     */
+    addOwnerEmail: (
+      projectId: ProjectId,
+      owner: string,
+      email: string,
+      by: PersonId = actorFor(),
+    ): { ok: true; token: string | null } | { ok: false; reason: "not-allowed" | "owner" | "email" | "email-taken" | "client-taken" | "held"; duplicate?: DuplicateView } => {
+      const f = firm();
+      const role = f.person(by)?.role;
+      const p = f.project(projectId);
+      if (!p || p.phase === "draft" || (role !== "bd" && role !== "admin")) return { ok: false, reason: "not-allowed" };
+      const mail = email.trim();
+      if (!/^\S+@\S+\.\S+$/.test(mail)) return { ok: false, reason: "email" };
+      const row = (p.owners?.length ? p.owners : p.clients.map((name, i) => ({ name, phone: "", email: i === 0 ? p.clientEmail : "" }))).find((o) => o.name === owner);
+      if ((!row && !p.clients.includes(owner)) || row?.email.trim()) return { ok: false, reason: "owner" };
+      if (f.people.some((x) => x.role !== "client" && emailKey(x.email ?? "") === emailKey(mail))) return { ok: false, reason: "email-taken" };
+      // Another homeowner's email (any case): her sign-in would be joined to this house (F34).
+      const otherOwner = f.projects.some(
+        (x) => x.id !== projectId && ((x.owners ?? []).some((o) => emailKey(o.email) === emailKey(mail)) || emailKey(x.clientEmail ?? "") === emailKey(mail)),
+      );
+      if (otherOwner || f.people.some((x) => x.role === "client" && emailKey(x.email ?? "") === emailKey(mail))) return { ok: false, reason: "client-taken" };
+      if (role !== "admin") {
+        const held = heldByAnother(f, [{ email: mail }], by, [projectId]);
+        if (held) return { ok: false, reason: "held", duplicate: held };
+      }
+      record({ kind: "owner.email-added", projectId, owner, email: mail, by });
+      inviteOwners(record, projectId, [{ name: owner, phone: row?.phone ?? "", email: mail }], by);
+      const person = firm().people.find((x) => x.role === "client" && emailKey(x.email ?? "") === emailKey(mail));
+      return { ok: true, token: person ? (firm().inviteOf(person.id)?.token ?? null) : null };
+    },
+    /**
+     * "Resend": the invite sent again (the link is the same). Back-end rule (audit F63): a link is
+     * single use and expires; Resend and a forgotten password then make a fresh one.
+     */
     resendInvite: (personId: PersonId, by: PersonId = actorFor("admin")): boolean => {
       const invite = firm().inviteOf(personId);
       if (!invite) return false;
@@ -2269,6 +2592,7 @@ function cleanStartWriters(record: (event: NewEvent) => void, saveAccount: (acco
       if (!layout || !plotNo) return { ok: false, reason: "site" };
       const code = projectCode(layout, plotNo, owners[0].name);
       if (f.projects.some((p) => p.code === code)) return { ok: false, reason: "code" };
+      if (f.person(by)?.role !== "admin" && heldByAnother(f, owners, by)) return { ok: false, reason: "held" };
       const value = Math.round(input.contractValue);
       if (!(value > 0)) return { ok: false, reason: "value" };
       const day = today();
@@ -2277,7 +2601,8 @@ function cleanStartWriters(record: (event: NewEvent) => void, saveAccount: (acco
       const current = stages.findIndex((s) => s.id === input.currentStage);
       if (current < 0) return { ok: false, reason: "stage" };
       if (!f.person(input.head) || f.person(input.head)?.role !== "architect") return { ok: false, reason: "head" };
-      if (input.instalments.some((i) => !(i.amount > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(i.on) || i.on > day)) return { ok: false, reason: "instalment" };
+      // An amount of 0 is an instalment entered as not paid (it needs no date).
+      if (input.instalments.some((i) => !(i.amount >= 0) || (i.amount > 0 && (!/^\d{4}-\d{2}-\d{2}$/.test(i.on) || i.on > day)))) return { ok: false, reason: "instalment" };
 
       const projectId = nextId("project");
       const stage = stages[current];
@@ -2295,7 +2620,9 @@ function cleanStartWriters(record: (event: NewEvent) => void, saveAccount: (acco
       // entered for it counts as received in full before the portal.
       const dueBefore = stage.milestone ?? (stage.phase === "close-out" ? 10 : 0);
       const template = f.templates.find((t) => t.id === input.category) ?? f.templates[0];
-      const received = (n: number) => input.instalments.filter((i) => i.n === n);
+      const received = (n: number) => input.instalments.filter((i) => i.n === n && i.amount > 0);
+      // Entered as not paid: nothing received, and the instalment is owed if its stage is under way or done.
+      const notPaid = (n: number) => input.instalments.some((i) => i.n === n) && received(n).length === 0;
       const milestones: MilestoneSeed[] = [
         { n: 0, name: "Sign-up", covers: "Advance on signing the agreement, so design work can begin.", percent: 5 },
         ...template.milestones,
@@ -2304,9 +2631,14 @@ function cleanStartWriters(record: (event: NewEvent) => void, saveAccount: (acco
         const mine = received(row.n).sort((a, b) => a.on.localeCompare(b.on));
         const sum = mine.reduce((t, i) => t + i.amount, 0);
         const total = amount + Math.round(amount * 0.18);
+        // Owed (not paid, or part in): due with no demand letter behind it. The office never set a
+        // letter's date, so none is made up: she reads "Letter coming" and no overdue days count
+        // until finance raises a real one (F29).
+        if (mine.length === 0 && notPaid(row.n))
+          return row.n <= dueBefore ? { ...row, amount, state: "raised" as const } : { ...row, amount, state: "to-come" as const };
         if (mine.length === 0) return { ...row, amount, state: row.n <= dueBefore ? ("paid" as const) : ("to-come" as const), paidOn: row.n <= dueBefore ? beforeOn(row.n) : undefined };
         if (sum >= total) return { ...row, amount, state: "paid" as const, paidOn: mine[mine.length - 1].on };
-        return { ...row, amount, state: "raised" as const, raisedAt: `${mine[0].on}T10:00`, raisedBy: by };
+        return { ...row, amount, state: "raised" as const };
       });
       const doneThrough = current > 0 ? stages[current - 1].id : null;
 
@@ -2364,7 +2696,7 @@ function cleanStartWriters(record: (event: NewEvent) => void, saveAccount: (acco
         .map((item) => item.id);
       const issuedDrawings = [...new Set([...input.issuedDrawings, ...builtFor])];
       const earlierPaid: Receipt[] = milestones
-        .filter((m) => m.n <= dueBefore && received(m.n).length === 0)
+        .filter((m) => m.n <= dueBefore && received(m.n).length === 0 && !notPaid(m.n))
         .map((m) => ({
           id: `r-${projectId}-${m.n}-before`,
           projectId,
@@ -2375,7 +2707,7 @@ function cleanStartWriters(record: (event: NewEvent) => void, saveAccount: (acco
           on: beforeOn(m.n),
           by,
         }));
-      const receipts: Receipt[] = [...earlierPaid, ...input.instalments.map((i, k) => ({
+      const receipts: Receipt[] = [...earlierPaid, ...input.instalments.filter((i) => i.amount > 0).map((i, k) => ({
         id: `r-${projectId}-${i.n}-${k + 1}`,
         projectId,
         n: i.n,
@@ -2722,6 +3054,10 @@ export function useDemo() {
   return {
     ...core,
     record,
+    // Marking a thread read is a write too: only in the signed-in person's own name (F58).
+    readThread: (projectId: ProjectId, by: PersonId) => {
+      if (actsAsSignedIn(getDemoSnapshot(), by)) core.readThread(projectId, by);
+    },
     ...clientHouseWriters(core),
     ...cleanStartWriters(record, core.saveTabAccount),
     ...deskWriters(record),

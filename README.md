@@ -13,6 +13,14 @@ npm run dev
 
 Open http://localhost:3000 and sign in with one of the demo accounts below.
 
+## Tests
+
+```sh
+npm test
+```
+
+Runs the tests in `tests/` with Node's own test runner, with no browser and no server: the store's checks (what a full tab keeps, who a write may be recorded as, a record saved by an older build), the words people read (the 5-second bar, stage names, days and hours), and two long proofs in `tests/proofs/` (the sample checked fact by fact, and a clean start walked end to end). The portal's code is loaded straight from `src/` through jiti, which comes with the project's Tailwind and ESLint packages.
+
 ## Demo accounts
 
 Each role's screens open by signing in on the first screen. These accounts are for the demo only. Passwords are checked on the server against salted keys in `src/lib/server/demo-passwords.ts`, so the browser never downloads them, but the session is only a flag kept in the browser tab, so this is not real security. IDs are not case-sensitive and may be typed with `@poetrydesigns.in` after them; passwords are case-sensitive.
@@ -61,7 +69,7 @@ On a clean start:
 2. **People** sets who holds each post (Business Head, Project Manager and the rest) and adds new staff, each with an invite link.
 3. **Add a running project** (admin, and the Business Head on BD Projects) brings in a house already being built, with its earlier instalments marked "Before the portal".
 4. Business development presses **New client**, or records a lead's sign-up, which starts the draft already filled in from the enquiry and the sign-up ("From the enquiry"). The team step is optional: the workspace opens after the Agreement, with a suggested team (the senior architect and Project engineer with the fewest projects, the procurement lead and the usual hours) that the Head Architect confirms or changes from Today. **Open and invite** gives each owner with an email an invite link to copy or send by WhatsApp or email.
-5. The client opens the link, sets a password and signs in with the ID shown there. A forgotten password is replaced by a new invite link from Poetry's office. A client who has not signed in two days after the invite shows on the point of contact's and the admin's Today, with **Remind on WhatsApp**.
+5. The client opens the link, sets a password and signs in with the ID shown there. A forgotten password is set again from the same invite link, which Poetry's office sends again. In this build a link works more than once; the real portal will make each link single use and expiring, and send a fresh one for a forgotten password. A client who has not signed in two days after the invite shows on the point of contact's and the admin's Today, with **Remind on WhatsApp**.
 6. A new client's welcome leads to **Getting started**: check your details, book the first design meeting (the Project Head confirms it or picks another time from Today) and send the documents Poetry needs. Staff see the meeting, the documents and any detail changes on the project's Overview.
 
 On a clean start the day follows the real date in Bengaluru, also while a tab stays open, so reminders come due.
@@ -82,3 +90,5 @@ Only admin, BD, architects and the client see the client chat. Site staff see ph
 - Stage names, instalment percentages and stage lengths are placeholders until the real list for each project category is confirmed.
 - "Download letter" opens the browser's print dialog. The real portal will generate the PDF on the server.
 - Built with Next.js, React, TypeScript and Tailwind CSS.
+- Ids in this build are made in the tab from counters (events `e1`, `e2`, chat posts `p-live-1`, invite links), which is enough for one tab. The back end must make every id itself (random, never reused), and make invite links single use and expiring.
+- Everything is kept in the browser tab (sessionStorage). A full tab says "Not being saved" along the bottom; work done after that is lost on reload. The back end removes this limit.

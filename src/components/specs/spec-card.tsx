@@ -65,7 +65,8 @@ export function SpecCard({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="lettering text-ink-soft">Spec</p>
-        <span className="glass-chip">{sheet.code}</span>
+        {/* The sheet's code is the office's: the client never reads it (F48). */}
+        {!client && <span className="glass-chip">{sheet.code}</span>}
       </div>
       <div className="-mt-2 grid gap-1">
         <h2 id={`${id}-tier`} className="display text-32 text-ink">

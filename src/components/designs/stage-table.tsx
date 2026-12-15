@@ -11,6 +11,7 @@ import { beforePortal, BEFORE_PORTAL_WORDS } from "@/lib/clean-start";
 import { useClientHouse } from "@/lib/demo-store";
 import { formatShortDate } from "@/lib/format";
 import type { DesignStageView, Tone } from "@/lib/portal";
+import { PRICING_HREF } from "@/lib/pricing";
 import { DecisionProof, DecisionStep, useDecision } from "./decision";
 import { BoqIcon, CheckIcon, ElevationIcon, EyeIcon, EyeOffIcon, LockIcon, PencilIcon, PlanIcon, UploadIcon } from "./icons";
 import { designGroups, initials, opensByItself, proofStamp, useBeforePortal, type DesignGroup, type ItemView } from "./items";
@@ -195,7 +196,31 @@ function Row({ item, locked, onDecided }: { item: ItemView; locked: boolean; onD
   );
 }
 
-function groupChip(group: DesignGroup): { tone: Tone; words: string } {
+/**
+ * Where the house's revised pricing stands for her: approved on its own page, never "Locked".
+ * "asked": she asked a question or for a change, and it is back with the office.
+ */
+export type PricingState = "waiting" | "asked" | "approved" | null;
+
+/** Her pricing state from the revised pricing's own (sent, returned, approved); null before it is sent. */
+export function pricingStateOf(state: string | null | undefined): PricingState {
+  return state === "sent" ? "waiting" : state === "returned" ? "asked" : state === "approved" ? "approved" : null;
+}
+
+/** The chip for her revised pricing, the same words its own page says ("Question sent"). */
+export function pricingChip(pricing: Exclude<PricingState, null>): { tone: Tone; words: string } {
+  return pricing === "waiting"
+    ? { tone: "waiting", words: "To approve" }
+    : pricing === "asked"
+      ? { tone: "progress", words: "Question sent" }
+      : { tone: "done", words: "Approved" };
+}
+
+/** The revised pricing group while the office has sent it: it opens its page, not a list of items. */
+const pricingGroup = (group: DesignGroup, pricing: PricingState) => group.stage.stage === "estimate" && !!pricing;
+
+function groupChip(group: DesignGroup, pricing: PricingState = null): { tone: Tone; words: string } {
+  if (pricing && pricingGroup(group, pricing)) return pricingChip(pricing);
   if (group.locked) return { tone: "locked", words: "Locked" };
   if (group.waiting > 0) return { tone: "waiting", words: `${group.waiting} to review` };
   if (group.modify > 0) return { tone: "progress", words: "Being revised" };
@@ -229,20 +254,42 @@ function Group({
   open,
   onToggle,
   onDecided,
+  pricing = null,
 }: {
   group: DesignGroup;
   open: boolean;
   onToggle: () => void;
   onDecided: () => void;
+  pricing?: PricingState;
 }) {
   const Icon = STAGE_ICON[group.stage.stage];
-  const chip = groupChip(group);
+  const chip = groupChip(group, pricing);
   const done = group.approved === group.total;
   const bodyId = `group-${group.key}`;
   const upcoming = chip.words === "Upcoming";
   const date = group.lastDecidedAt ? group.lastDecidedAt.slice(0, 10) : group.neededBy;
   const prefix = group.lastDecidedAt ? "" : "by ";
   const earlier = useBeforePortal(group.lastDecidedAt);
+
+  if (pricingGroup(group, pricing)) {
+    return (
+      <li id={`stage-${group.key}`} className="scroll-mt-24">
+        <Link
+          href={PRICING_HREF.client}
+          className="glass-row grid min-h-14 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2.5"
+        >
+          <span
+            aria-hidden="true"
+            className={`grid size-9 shrink-0 place-items-center rounded-full ${pricing === "approved" ? "bg-kota text-lime" : "bg-brass/25 text-brass-deep"}`}
+          >
+            {pricing === "approved" ? <CheckIcon className="size-5" /> : <Icon className="size-5" />}
+          </span>
+          <span className="truncate text-15 font-semibold text-ink">{group.title}</span>
+          <StatusChip tone={chip.tone}>{chip.words}</StatusChip>
+        </Link>
+      </li>
+    );
+  }
 
   return (
     <li id={`stage-${group.key}`} className="scroll-mt-24">
@@ -335,7 +382,7 @@ function signature(group: DesignGroup): string {
   return group.items.map((i) => `${i.id}:${i.version ?? 0}:${i.status}`).join("|");
 }
 
-export function DesignGroups({ stages }: { stages: DesignStageView[] }) {
+export function DesignGroups({ stages, pricing = null }: { stages: DesignStageView[]; pricing?: PricingState }) {
   const groups = designGroups(stages);
   // Open is worked out on every render from the live store, so a group that comes to wait for
   // her (an upload while she was elsewhere) opens and one she has finished folds. Her own taps
@@ -386,6 +433,7 @@ export function DesignGroups({ stages }: { stages: DesignStageView[] }) {
                   open={isOpen(group)}
                   onToggle={() => toggle(group)}
                   onDecided={() => keep(group.key)}
+                  pricing={pricing}
                 />
               ))}
             </ol>

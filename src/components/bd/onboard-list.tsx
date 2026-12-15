@@ -96,7 +96,7 @@ export function OnboardList() {
                           <span className="block truncate text-15 font-semibold text-ink">{draftTitle(d)}</span>
                           <span className="block text-13 text-ink-soft">
                             {who ? `${who} · ` : ""}
-                            {draftNextWords(d)}
+                            {draftNextWords(d, firm)}
                           </span>
                         </span>
                         {d.rateApproval?.blocked ? (

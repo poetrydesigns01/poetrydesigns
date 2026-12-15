@@ -58,7 +58,8 @@ function dueChip(s: PaymentStageView): { tone: Tone; words: string } {
 
 /** "Instalment 5 · opens stage 5"; with part of it in, "Sign-up · ₹2,50,000 received, ₹1,48,840 left". */
 function subjectOf(s: PaymentStageView): string {
-  const opens = instalmentOpens(s.n);
+  // Nothing to open once its stage is under way (a house brought in while being built).
+  const opens = s.unlocksBegun ? "" : instalmentOpens(s.n);
   const name = opens ? `${instalmentName(s.n)} · ${opens.charAt(0).toLowerCase()}${opens.slice(1)}` : instalmentName(s.n);
   return s.partWords ? `${name} · ${s.partWords}` : name;
 }
@@ -86,8 +87,11 @@ export function clientNext(firm: Firm, projectId: ProjectId, projection?: Pick<P
           : `${i === 0 ? "Next payment" : "Payment"} ${amount}${by ? ` by ${by}` : ""}`,
       subject: subjectOf(s),
       chip: dueChip(s),
-      href: "/client/payments",
-      cta: "Pay",
+      // Straight to this instalment's own "I have paid" form, open, with its reference field: the
+      // button never reads as done when it only opens a page (F49).
+      href: `/client/payments#pay-${s.n}`,
+      // One word to pay on every client screen: "I have paid" (Payments, Changes, here).
+      cta: "I have paid",
       place: "/client/payments",
     });
   });
@@ -114,7 +118,7 @@ export function clientNext(firm: Firm, projectId: ProjectId, projection?: Pick<P
         subject: c.what,
         chip: { tone: "waiting", words: c.link ? `Link sent by ${c.link.viaWords}` : "Waiting" },
         href: CLIENT_CHANGES_HREF.change(c.id),
-        cta: "Mark paid",
+        cta: "I have paid",
         place: "/client/changes",
       });
   }
@@ -257,7 +261,7 @@ type ClientProgress = {
   completeWords: string;
   /** The open stage's own figure, labelled: "Stage 4: 55%"; null when no stage is open. */
   stageFigure: string | null;
-  /** "Stage 4 · FF block work", or the progress words ("Design: 68%", "Handed over"). */
+  /** "Stage 4 · First floor block work", or the progress words ("Design: 68%", "Handed over"). */
   stageWords: string;
 };
 

@@ -12,7 +12,6 @@ import { NextActionCard } from "@/components/client-home/next-action";
 import { buildingStepOf, nextStepOf, NextStepCard } from "@/components/client-home/next-step";
 import { NoHouse } from "@/components/client-home/no-house";
 import { NpsCard } from "@/components/client-home/nps-card";
-import { StageRail } from "@/components/client-home/stage-rail";
 import { TeamCard } from "@/components/client-home/team-card";
 import { WeekOnSite } from "@/components/client-home/week-on-site";
 import { Welcome } from "@/components/client-home/welcome";
@@ -25,11 +24,13 @@ import { CLIENT_STAGES_HREF } from "@/lib/project-routes";
 
 // Her home, for the house she is looking at. A new client (in design, joined through her invite,
 // with or without the sign-up paid) or a house brought in while being built first gets a welcome,
-// once. In design: what is next for her, what Poetry does next, her designs as they come, three
-// figures ("Payment schedule coming" until there is one), her team and the timeline. Once
-// building: what is next for her (the next payment first, with GST, while one is due), her front
-// elevation with the house rising (the one whole-house figure staff see too), this week on site,
-// three figures, the approvals stage by stage, and the timeline down the right side. Another house
+// once. In design: what is next for her, what Poetry does next, her designs as they come (revised
+// pricing says "To approve" while it waits for her), three figures ("Payment schedule coming"
+// until there is one) and her team. Once building, only four blocks: what is next for her (the
+// next payment first, with GST, while one is due), her front elevation with the house rising (the
+// one whole-house figure staff see too), this week on site and three figures, with her team
+// beside them. The stages and the approvals are her Timeline and Designs tabs, so Home does not
+// repeat them. Another house
 // of hers is one line in her person menu. After a stage, one feedback question (0 to 10) sits
 // under the greeting until answered. A new client's welcome leads into her getting-started list
 // (/client/start); after it, a compact "Getting started · 1 of 3 done" card sits under the
@@ -67,7 +68,7 @@ export default function ClientHome() {
     // Her contacts are business development and the Project Head (Poetry, 12 Dec): the site team
     // talks to the architects, never to her directly.
     const team = [
-      ...(poc ? [{ role: "Your point of contact, client relations", name: poc.name, phone: poc.phone }] : []),
+      ...(poc ? [{ role: `Your point of contact, ${poc.title}`, name: poc.name, phone: poc.phone }] : []),
       ...(head ? [{ role: "Project Head", name: head.name, phone: head.phone }] : []),
     ];
     return (
@@ -99,12 +100,6 @@ export default function ClientHome() {
       scheduled={home.scheduled}
     />
   );
-  const rail = timeline && (
-    <div className="hidden lg:block">
-      <StageRail timeline={timeline} progress={home.progress} portalFrom={project.portalFrom} projectId={project.id} />
-    </div>
-  );
-
   if (home.phase === "design") {
     return (
       <div className="mx-auto grid max-w-7xl gap-4 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-5 lg:py-8 xl:grid-cols-[minmax(0,1fr)_24rem]">
@@ -124,14 +119,13 @@ export default function ClientHome() {
             <NextStepCard step={step} />
           </div>
 
-          <ApprovalsCard stages={home.designStages} />
+          <ApprovalsCard stages={home.designStages} pricing={home.pricing} />
 
           {figures}
         </div>
 
-        <aside className="grid min-w-0 content-start gap-4 lg:gap-5" aria-label="Team and timeline">
+        <aside className="grid min-w-0 content-start gap-4 lg:gap-5" aria-label="Your team">
           <TeamCard />
-          {rail}
         </aside>
       </div>
     );
@@ -162,12 +156,9 @@ export default function ClientHome() {
         <WeekOnSite weeks={home.weeks} allHref={CLIENT_STAGES_HREF.list} />
 
         {figures}
-
-        <ApprovalsCard stages={home.designStages} />
       </div>
 
-      <aside className="grid min-w-0 content-start gap-4 lg:gap-5" aria-label="Timeline and team">
-        {rail}
+      <aside className="grid min-w-0 content-start gap-4 lg:gap-5" aria-label="Your team">
         <TeamCard />
       </aside>
     </div>

@@ -4,7 +4,8 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
+import { field } from "@/components/register/chips";
 import { dated, Panel, rowBtn } from "@/components/architect/glass-ui";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
@@ -27,6 +28,7 @@ import {
 import { useTabTitle } from "@/components/shared/tab-title";
 import { MissingRecord } from "./bd-ui";
 import { budgetWords } from "./bd-words";
+import { EditEnquiry } from "./edit-enquiry";
 import { AssignLead, LogContact } from "./lead-actions";
 import { SourceChip, SourceIcon } from "./lead-source";
 import { IdleChip, ProspectActions, useActor, useMe } from "./prospect-bits";
@@ -77,6 +79,9 @@ function ContactPanel({ p }: { p: ProspectView }) {
   const meId = useMe();
   const may = firm.canContactLead(p.id, meId);
   const last = [...p.history].reverse().find((step) => step.kind === "contacted");
+  // What was said, kept with the contact logged next (optional).
+  const [note, setNote] = useState("");
+  const noteId = useId();
   return (
     <Panel title="Contact" aside={p.isNew ? <span className="glass-chip chip-waiting">New lead</span> : undefined}>
       <div className="grid gap-3 px-1">
@@ -85,11 +90,19 @@ function ContactPanel({ p }: { p: ProspectView }) {
           <span className="figure">{p.phone}</span>
         </a>
         {may && (
-          <div role="group" aria-label="Log a contact" className="flex flex-wrap gap-2">
-            <LogContact prospectId={p.id} owner={p.owner} how="call" />
-            <LogContact prospectId={p.id} owner={p.owner} how="message" />
-            <LogContact prospectId={p.id} owner={p.owner} how="visit" />
-          </div>
+          <>
+            <div>
+              <label htmlFor={noteId} className="text-15 font-semibold text-ink">
+                Note <span className="font-normal text-ink-soft">(optional)</span>
+              </label>
+              <input id={noteId} type="text" autoComplete="off" className={`${field} mt-1`} value={note} onChange={(e) => setNote(e.target.value)} />
+            </div>
+            <div role="group" aria-label="Log a contact" className="flex flex-wrap gap-2">
+              <LogContact prospectId={p.id} owner={p.owner} how="call" note={note} onLogged={() => setNote("")} />
+              <LogContact prospectId={p.id} owner={p.owner} how="message" note={note} onLogged={() => setNote("")} />
+              <LogContact prospectId={p.id} owner={p.owner} how="visit" note={note} onLogged={() => setNote("")} />
+            </div>
+          </>
         )}
         <p className="text-13 text-ink-soft">
           {last
@@ -203,6 +216,9 @@ function Prospect({ p }: { p: ProspectView }) {
               <Fact label="Enquired">{formatDate(p.enquiredOn)}</Fact>
               {p.dob ? <Fact label="Date of birth">{formatDate(p.dob)}</Fact> : null}
             </dl>
+            <div className="grid px-1 pt-3">
+              <EditEnquiry p={p} />
+            </div>
           </Panel>
 
           <Panel title="History">
@@ -279,7 +295,7 @@ function Prospect({ p }: { p: ProspectView }) {
             <Panel title="Dropped">
               <p className="px-1 text-15 text-ink">{p.dropReason}</p>
               <p className="px-1 pt-1 text-13 text-ink-soft">{p.droppedAt ? dated(p.droppedAt) : ""}</p>
-              {mine && (
+              {(mine || firm.isBusinessHead(meId)) && (
                 <button
                   type="button"
                   className={`${rowBtn} mt-3 justify-self-start`}

@@ -5,7 +5,7 @@ import { ACCOUNTS } from "@/lib/demo-accounts";
 import type { Appraisal, ApprovalRecord } from "@/lib/desk";
 import type { Person, PersonId } from "@/lib/firm-data";
 import { addDays } from "@/lib/format";
-import { FINANCE_AREA } from "@/lib/words";
+import { FINANCE_AREA, daysText } from "@/lib/words";
 import { today } from "@/lib/clock";
 
 // The periods an appraisal can cover, who is appraised, and the orders the team table sorts
@@ -62,10 +62,10 @@ export function sortTeam(rows: Appraisal[], sort: TeamSort): Appraisal[] {
   });
 }
 
-/** "2.5 d", "–". */
+/** "2.5 days", "–". */
 export function daysWords(days: number | null | undefined): string {
   if (days === null || days === undefined) return "–";
-  return `${Number.isInteger(days) ? days : days.toFixed(1)} d`;
+  return daysText(days);
 }
 
 /** An answer slower than this many days reads in brick. */
