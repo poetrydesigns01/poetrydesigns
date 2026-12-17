@@ -2,15 +2,14 @@
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
 import type { DrawingView } from "./drawings";
-import type { Firm, RequestView, SiteFeedItem } from "./firm";
-import type { PersonId, PhotoKind, ProjectId } from "./firm-data";
+import type { Firm, RequestView } from "./firm";
+import type { PersonId, ProjectId } from "./firm-data";
 import { datePart, formatShortDate } from "./format";
 import type { InstructionView } from "./instructions";
 import type { MaterialListLine } from "./materials-list";
 import type { DesignItemView, SiteStageView, Tone } from "./portal";
 import { drawingAnchor, PROJECT_HREF, STAGE_SECTION } from "./project-routes";
 import type { CustomerDelay, SiteChangeView } from "./site-changes";
-import type { ProgressVideo } from "./site-data";
 import type { StageView, WeeklyEntryView } from "./site-stages";
 import { STAGE_LABELS } from "./site-data";
 import { milestoneStage } from "./workflow-template";
@@ -104,24 +103,6 @@ export type DrawingsByStage = {
   flagged: number;
 };
 
-/** One photo (or a video's frame) on the project screen, newest first. */
-export type PhotoView = {
-  /** `${feed item id}:${i}`. */
-  id: string;
-  itemId: string;
-  kind: "image" | "drawn" | "video";
-  /** A device photo or a video's frame. */
-  src?: string;
-  /** A drawn site photo's kind. */
-  photo?: PhotoKind;
-  video?: ProgressVideo;
-  at: string;
-  by: PersonId;
-  byName: string;
-  caption: string;
-  stage: number | null;
-};
-
 /**
  * Why a stage may not be completed now. The store refuses on the same checks as the button
  * (audit F39): drawings its work waits on, the work not at 100% (or every task done), no photos
@@ -201,7 +182,6 @@ export type RoleScreenApi = {
   /** Why `personId` may not reopen stage n (complete by slip), or null: the house's Project Manager (or the admin), before the next letter is raised. */
   reopenStageProblem: (projectId: ProjectId, n: number, personId: PersonId) => ReopenProblem | null;
   /** The latest photos on a house (device photos, then drawn ones, then video frames), newest first. */
-  latestPhotos: (projectId: ProjectId, count: number) => PhotoView[];
   /** The Drawings summary: the design sheets, then stage by stage. */
   drawingsByStage: (projectId: ProjectId) => DrawingsByStage;
   /** A stage's drawings line. */
@@ -313,17 +293,6 @@ export function deriveRoleScreens(firmOf: () => Firm): RoleScreenApi {
       };
     });
   };
-
-  const feedPhotos = (items: SiteFeedItem[]): PhotoView[] =>
-    items.flatMap((item) => {
-      const base = { itemId: item.id, at: item.at, by: item.by, byName: item.byName, caption: item.caption, stage: item.stage };
-      const images = item.images.map((img, i): PhotoView => ({ ...base, id: `${item.id}:i${i}`, kind: "image", src: img.src }));
-      const drawn = item.photos.map((photo, i): PhotoView => ({ ...base, id: `${item.id}:d${i}`, kind: "drawn", photo }));
-      const videos = item.videos.map((video, i): PhotoView => ({ ...base, id: `${item.id}:v${i}`, kind: "video", src: video.poster?.src, video }));
-      return [...images, ...drawn, ...videos];
-    });
-
-  const latestPhotos = (projectId: ProjectId, count: number): PhotoView[] => feedPhotos(firmOf().siteFeed(projectId)).slice(0, Math.max(0, count));
 
   const drawingsByStage = (projectId: ProjectId): DrawingsByStage => {
     const firm = firmOf();
@@ -456,7 +425,7 @@ export function deriveRoleScreens(firmOf: () => Firm): RoleScreenApi {
     };
   };
 
-  return { roleStages, stageScreen, completeStageProblem, reopenStageProblem, latestPhotos, drawingsByStage, stageDrawingsLine };
+  return { roleStages, stageScreen, completeStageProblem, reopenStageProblem, drawingsByStage, stageDrawingsLine };
 }
 
 /** A drawing's place on its stage screen: "/staff/projects/iyer/stage/4#drawing-dr-iyer-p201". */

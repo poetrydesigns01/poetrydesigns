@@ -69,6 +69,7 @@ export function Brand({
   context,
   layout = "inline",
   priority = false,
+  designs = false,
   className = "",
 }: {
   size?: BrandSize;
@@ -77,23 +78,23 @@ export function Brand({
   layout?: ContextLayout;
   /** The first thing on the screen (the sign-in page): fetch the word before anything else. */
   priority?: boolean;
+  /** Set DESIGNS under the word, between two hairlines, as the firm's full logo does (the staff rail). */
+  designs?: boolean;
   className?: string;
 }) {
   return (
     <span className={`brand brand-${size} ${className}`} data-layout={context ? layout : undefined}>
       <PoetryMark className="brand-mark" />
-      {/* The firm's own lettering, so an image; its words are the firm's name. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        className="brand-word"
-        src={WORDMARK.src}
-        width={WORDMARK.width}
-        height={WORDMARK.height}
-        alt="Poetry Designs"
-        decoding="async"
-        fetchPriority={priority ? "high" : undefined}
-        draggable={false}
-      />
+      {designs ? (
+        <span className="brand-lockup">
+          <Wordmark priority={priority} />
+          <span className="brand-designs" aria-hidden="true">
+            Designs
+          </span>
+        </span>
+      ) : (
+        <Wordmark priority={priority} />
+      )}
       {context && (
         <>
           <span className="brand-rule" aria-hidden="true" />
@@ -101,5 +102,22 @@ export function Brand({
         </>
       )}
     </span>
+  );
+}
+
+/** The word POETRY: the firm's own lettering, so an image; its words are the firm's name. */
+function Wordmark({ priority }: { priority: boolean }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      className="brand-word"
+      src={WORDMARK.src}
+      width={WORDMARK.width}
+      height={WORDMARK.height}
+      alt="Poetry Designs"
+      decoding="async"
+      fetchPriority={priority ? "high" : undefined}
+      draggable={false}
+    />
   );
 }

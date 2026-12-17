@@ -6,21 +6,20 @@
 import Link from "next/link";
 import { useId, useSyncExternalStore, type ReactNode } from "react";
 import { Icon, PanelHead, ProgressBar, type IconName } from "@/components/site/site-kit";
-import { PhotoArt } from "@/components/thread/photos";
 import type { InstructionKind } from "@/lib/change-data";
 import { today } from "@/lib/clock";
 import type { AttentionItem, WaitTier } from "@/lib/desk";
 import { addDays, datePart, dayCount, formatShortDate, formatTime } from "@/lib/format";
 import type { NotificationView } from "@/lib/inboxes";
 import type { Tone } from "@/lib/portal";
-import { PROJECT_HREF, STAGE_SECTION } from "@/lib/project-routes";
+import { PROJECT_HREF } from "@/lib/project-routes";
 import type { ProjectSheet } from "@/lib/project-sheet";
-import type { PhotoView, RoleStageRow } from "@/lib/role-screen";
+import type { RoleStageRow } from "@/lib/role-screen";
 import "@/components/site/site.css";
 import "./role-project.css";
 
 // The pieces the shared project screen and stage screen are built from (Poetry, 12 Dec): the
-// house's progress, its ten stages as a list, the latest photos, notifications, the project
+// house's progress, its ten stages as a list, notifications, the project
 // sheet (PID) and what waits on the viewer. Every role reads the same pieces; none of them
 // carries money, so they are safe for the site.
 
@@ -282,17 +281,16 @@ export function StageList({ rows, design }: { rows: RoleStageRow[]; design: bool
   const shown = rest.slice(0, cut);
   const later = rest.slice(cut);
   return (
-    <section className="grid content-start gap-2" aria-labelledby={id}>
-      <div className="glass px-2 py-1 sm:px-3">
-        <PanelHead id={id} title="Stages" icon="hammer" />
-      </div>
+    // One card: the heading, then the stages under it (17 Dec), not a heading card on its own.
+    <section className="glass grid content-start gap-1 p-2 sm:p-3" aria-labelledby={id}>
+      <PanelHead id={id} title="Stages" icon="hammer" />
       {design && (
-        <p className="role-line" data-tone="waiting" role="status">
+        <p className="role-line mx-1" data-tone="waiting" role="status">
           <Icon name="pencil" className="size-4.5" />
           In design · the stages open after the design
         </p>
       )}
-      <ol className="glass grid gap-1 p-1.5">
+      <ol className="grid gap-1">
         <FoldedStages rows={done} words={`${spanWords(done)} done`} />
         {shown.map((row) => (
           <li key={row.n}>
@@ -301,85 +299,6 @@ export function StageList({ rows, design }: { rows: RoleStageRow[]; design: bool
         ))}
         <FoldedStages rows={later} words={`${spanWords(later)} to come`} />
       </ol>
-    </section>
-  );
-}
-
-// ---- Photos ----
-
-/** One photo: a device photo, a drawn site photo, or a video's frame. */
-function PhotoBody({ photo, big }: { photo: PhotoView; big: boolean }) {
-  const words = `${photo.kind === "video" ? "Video" : "Photo"} by ${firstName(photo.byName)}, ${whenWords(photo.at)}`;
-  return (
-    <>
-      {photo.kind === "drawn" && photo.photo ? (
-        <PhotoArt photo={{ type: "sample", kind: photo.photo }} from={words} />
-      ) : photo.src ? (
-        // A small data URL kept with the upload: nothing for the image optimiser to fetch.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={photo.src} alt={words} decoding="async" />
-      ) : (
-        <span className="grid h-full place-items-center text-ink-soft" role="img" aria-label={words}>
-          <Icon name={photo.kind === "video" ? "video" : "image"} className={big ? "size-8" : "size-6"} />
-        </span>
-      )}
-      {photo.kind === "video" && (
-        <span className="role-photo-mark" aria-hidden="true">
-          <Icon name="play" className="size-4" />
-        </span>
-      )}
-    </>
-  );
-}
-
-function PhotoTile({ projectId, photo, big = false }: { projectId: string; photo: PhotoView; big?: boolean }) {
-  if (photo.stage === null)
-    return (
-      <span className="role-photo" data-big={big ? "true" : undefined}>
-        <PhotoBody photo={photo} big={big} />
-      </span>
-    );
-  return (
-    <Link
-      href={PROJECT_HREF.stage(projectId, photo.stage, STAGE_SECTION.photos)}
-      className="role-photo"
-      data-big={big ? "true" : undefined}
-      aria-label={`Stage ${photo.stage} photos`}
-    >
-      <PhotoBody photo={photo} big={big} />
-    </Link>
-  );
-}
-
-/** The latest photos: the newest large, the three before it under it. Each opens its stage's photos. */
-export function LatestPhotos({ projectId, photos }: { projectId: string; photos: PhotoView[] }) {
-  const id = useId();
-  const [first, ...rest] = photos;
-  return (
-    <section className="glass grid content-start gap-2 p-2 sm:p-3" aria-labelledby={id}>
-      <PanelHead id={id} title="Latest photos" icon="camera" />
-      {!first ? (
-        <p className="px-2 pb-1 text-15 text-ink-soft">No photos yet</p>
-      ) : (
-        <div className="grid gap-2 px-1">
-          <PhotoTile projectId={projectId} photo={first} big />
-          <p className="grid gap-0.5">
-            <span className="text-13 text-ink-soft">
-              {[whenWords(first.at), first.stage ? `Stage ${first.stage}` : "", firstName(first.byName)].filter(Boolean).join(" · ")}
-            </span>
-            {first.caption && <span className="line-clamp-2 text-15 text-ink">{first.caption}</span>}
-          </p>
-          {rest.length > 0 && (
-            <ul className="grid grid-cols-3 gap-1.5" aria-label="Earlier photos">
-              {rest.slice(0, 3).map((photo) => (
-                <li key={photo.id}>
-                  <PhotoTile projectId={projectId} photo={photo} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
     </section>
   );
 }
@@ -440,7 +359,7 @@ export function PidCard({ projectId, sheet }: { projectId: string; sheet: Projec
       {facts.length === 0 ? (
         <p className="px-2 pb-1 text-15 text-ink-soft">No specification yet</p>
       ) : (
-        <dl className="grid gap-1.5 px-1">
+        <dl className="grid gap-1.5 px-1 @md:grid-cols-2">
           {facts.map((f) => (
             <div key={f.id} className="glass-inner grid gap-0.5 px-3 py-2">
               <dt className="lettering text-ink-soft">{f.label}</dt>

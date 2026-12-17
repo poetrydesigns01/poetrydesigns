@@ -2058,6 +2058,23 @@ body {
   transition: background-color var(--dur-tap) var(--ease-lime);
 }
 
+/* The place's icon and its name, the icon 20 px, a step lighter than the words. */
+.rail-place-name {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rail-place-name > svg {
+  flex: none;
+  opacity: 0.8;
+}
+
+.rail-place[aria-current="page"] .rail-place-name > svg {
+  opacity: 1;
+}
+
 .rail-place:hover {
   background: rgb(255 255 255 / 0.55);
 }
@@ -3138,6 +3155,41 @@ input.staff-field::-webkit-calendar-picker-indicator {
   max-width: none;
   height: calc(var(--brand-h) * 0.495);
   user-select: none;
+}
+
+/* The full logo: DESIGNS centred under the word, between two hairlines (the staff rail). */
+.brand-lockup {
+  grid-area: word;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--brand-h) * 0.16);
+}
+
+.brand-designs {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--brand-h) * 0.15);
+  font-family: var(--font-sans);
+  font-size: calc(var(--brand-h) * 0.25);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.5em;
+  text-transform: uppercase;
+  color: var(--brand-second);
+}
+
+.brand-designs::before,
+.brand-designs::after {
+  content: "";
+  width: calc(var(--brand-h) * 0.3);
+  height: 1px;
+  background: var(--brand-hair);
+}
+
+/* The tracking already adds space after the last letter. */
+.brand-designs::after {
+  margin-left: -0.5em;
 }
 
 .brand-rule {

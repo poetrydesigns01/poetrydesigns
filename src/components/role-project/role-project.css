@@ -148,57 +148,58 @@ a.role-line:focus-visible {
   outline-offset: 2px;
 }
 
-/* ---- Photos: the newest one large, the three before it in a row under it ---- */
+/* ---- The project screen's two columns (17 Dec) ----
+   On a phone one column, in the order the work asks for: what waits on the viewer, the stages,
+   then the notifications and the project sheet. From 768 px of screen the stages take the left
+   column and the rest stands beside them on the right. */
 
-.role-photo {
-  position: relative;
-  display: block;
-  width: 100%;
-  overflow: hidden;
-  border-radius: var(--radius-inner);
-  background: var(--color-sand-2);
-  aspect-ratio: 1;
-}
-
-.role-photo[data-big="true"] {
-  aspect-ratio: 4 / 3;
-}
-
-.role-photo > img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.role-photo > figure {
-  width: 100%;
-  height: 100%;
-  border: 0;
-}
-
-.role-photo > figure > svg {
-  width: 100%;
-  height: 100%;
-}
-
-a.role-photo:focus-visible {
-  outline: 2px solid var(--color-laterite);
-  outline-offset: 2px;
-}
-
-/* A video's frame says so in its corner. */
-.role-photo-mark {
-  position: absolute;
-  bottom: 6px;
-  left: 6px;
+.role-columns {
   display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  background: rgb(42 26 18 / 0.78);
-  color: var(--color-lime);
+  gap: 16px;
+  align-items: start;
+}
+
+.role-side,
+.role-main {
+  display: contents;
+}
+
+.role-side > * {
+  order: 3;
+}
+
+.role-side > :first-child {
+  order: 1;
+}
+
+.role-main > * {
+  order: 2;
+}
+
+@container (min-width: 48rem) {
+  .role-columns {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .role-side,
+  .role-main {
+    display: grid;
+    align-content: start;
+    gap: 16px;
+    grid-row: 1;
+  }
+
+  /* The stages are shorter than what stands beside them: they stay in view while it scrolls. */
+  .role-main {
+    grid-column: 1;
+    position: sticky;
+    top: 16px;
+  }
+
+  .role-side {
+    grid-column: 2;
+  }
 }
 
 /* ---- A run of stages, or a part of the stage screen, folded under one line (audit F47) ---- */

@@ -12,7 +12,7 @@ import type { ProjectId, StaffRole } from "@/lib/firm-data";
 import { ARCHITECT_SEND_HREF, TODAY_HREF } from "@/lib/staff-routes";
 import { todayItems } from "@/lib/today-count";
 import { CloseOutCard } from "./close-out";
-import { LatestPhotos, Notifications, PidCard, ProgressHead, StageList, WaitingRows } from "./role-kit";
+import { Notifications, PidCard, ProgressHead, StageList, WaitingRows } from "./role-kit";
 
 // The one project screen for the site (the project engineer and the Project Manager) and the
 // architect (Poetry, 12 Dec, D7). The same screen for each of them, so they stay in step; only
@@ -21,11 +21,12 @@ import { LatestPhotos, Notifications, PidCard, ProgressHead, StageList, WaitingR
 //   - On top, the whole house: its figure, where the work stands ("Stage 4 of 10 · First floor
 //     block work") and, in red, a customer delay. The Project Manager also reads one line of
 //     who is holding things up.
-//   - Then what waits on the viewer here: the first three rows of his Today for this house.
-//     The architect also gets "Send instruction to site".
-//   - From about 1024 px two columns: the ten stages listed one under another on the left (each
-//     opens its stage screen), the latest photos large and the notifications on the right, and
-//     under them the project sheet (PID): floor to floor height, plinth, lintel, walls, spec.
+//   - From about 1024 px two columns under it (17 Dec). On the left the ten stages, one under
+//     another, each opening its stage screen. On the right what needs the viewer and what
+//     happened: the first three rows of his Today for this house (the architect also gets
+//     "Send instruction to site"), the notifications, then the project sheet (PID): floor to
+//     floor height, plinth, lintel, walls, spec. On a phone the same order, one under another,
+//     with what waits on him first. The photos live in Site updates, not here.
 //   - Under the ten stages, once all of them are complete: Close-out, the final inspection and
 //     the handover, which the house's Project Manager records (close-out.tsx).
 //
@@ -50,7 +51,6 @@ export function RoleProjectScreen({ projectId, role }: { projectId: ProjectId; r
   const design = rows.every((r) => r.state === "design");
   const delay = firm.customerDelay(projectId);
   const items = sortAttention(todayItems(firm, role, me, projectId));
-  const photos = firm.latestPhotos(projectId, 4);
   const notes = firm.notificationsFor(me, projectId).slice(0, NOTES_SHOWN);
   const sheet = firm.projectSheet(projectId);
   // The Project Manager reads who is holding things up on this house, in one line.
@@ -78,25 +78,23 @@ export function RoleProjectScreen({ projectId, role }: { projectId: ProjectId; r
         )}
       </ProgressHead>
 
-      <WaitingRows items={items.slice(0, ROWS_SHOWN)} total={items.length} allHref={TODAY_HREF[role]}>
-        {maySend && (
-          <Link href={ARCHITECT_SEND_HREF(projectId, sendStage)} className="btn btn-glass gap-2">
-            <Icon name="send" />
-            Send instruction to site
-          </Link>
-        )}
-      </WaitingRows>
-
-      <div className="grid items-start gap-4 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @5xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        <div className="grid content-start gap-4">
+      <div className="role-columns">
+        <div className="role-side">
+          <WaitingRows items={items.slice(0, ROWS_SHOWN)} total={items.length} allHref={TODAY_HREF[role]}>
+            {maySend && (
+              <Link href={ARCHITECT_SEND_HREF(projectId, sendStage)} className="btn btn-glass gap-2">
+                <Icon name="send" />
+                Send instruction to site
+              </Link>
+            )}
+          </WaitingRows>
+          <Notifications items={notes} />
+          {sheet && <PidCard projectId={projectId} sheet={sheet} />}
+        </div>
+        <div className="role-main">
           <StageList rows={rows} design={design} />
           {/* After stage 10: the final inspection and the handover, recorded by the house's Project Manager. */}
           <CloseOutCard projectId={projectId} me={me} />
-        </div>
-        <div className="grid content-start gap-4">
-          <LatestPhotos projectId={projectId} photos={photos} />
-          <Notifications items={notes} />
-          {sheet && <PidCard projectId={projectId} sheet={sheet} />}
         </div>
       </div>
     </div>

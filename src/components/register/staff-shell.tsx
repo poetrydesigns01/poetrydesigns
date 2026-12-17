@@ -78,23 +78,30 @@ const TAB_PATHS: Record<TabIcon, string> = {
   more: "M5 10h.01M10 10h.01M15 10h.01",
 };
 
+/** A place's icon, the same drawing in the rail and on the phone's tab bar. */
+function PlaceIcon({ icon }: { icon: TabIcon }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      className="size-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={icon === "more" ? 2.6 : 1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d={TAB_PATHS[icon]} />
+    </svg>
+  );
+}
+
 /** A tab's icon, with its count on its corner so the word keeps the tab's width. */
 function TabMark({ icon, n }: { icon: TabIcon; n: number }) {
   return (
     <span className="relative inline-grid">
-      <svg
-        viewBox="0 0 20 20"
-        className="size-5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={icon === "more" ? 2.6 : 1.6}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-        focusable="false"
-      >
-        <path d={TAB_PATHS[icon]} />
-      </svg>
+      <PlaceIcon icon={icon} />
       {n > 0 && (
         <span className="tab-count absolute -top-1.5 left-[calc(100%-6px)]" aria-hidden="true">
           {n}
@@ -457,7 +464,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
               {/* One left edge, 24 px in, for the mark, the avatar, the places and the foot.
                   The role is said once, under the person's name. */}
               <p className="flex px-6">
-                <Brand size="rail" />
+                <Brand size="rail" designs />
               </p>
               <div className="mt-6 px-2.5">
                 <PersonMenu role={role} variant="rail" />
@@ -471,7 +478,10 @@ export function StaffShell({ children }: { children: ReactNode }) {
                         className="rail-place"
                         aria-current={place.href === active ? "page" : undefined}
                       >
-                        <span>{place.label}</span>
+                        <span className="rail-place-name">
+                          <PlaceIcon icon={place.icon} />
+                          <span className="truncate">{place.label}</span>
+                        </span>
                         <Count n={countOf(place)} ring="rail-count" />
                       </Link>
                     </li>

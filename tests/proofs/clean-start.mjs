@@ -188,7 +188,6 @@ console.log("log", f.log.slice(0, 12).map((l) => l.action).join(" | "));
     fx.roleStages(p.id);
     for (let k = 1; k <= 10; k++) fx.stageScreen(p.id, k, "manjunath");
     fx.drawingsByStage(p.id);
-    fx.latestPhotos(p.id, 4);
     fx.projectSheet(p.id);
     fx.siteFeed(p.id);
   }
