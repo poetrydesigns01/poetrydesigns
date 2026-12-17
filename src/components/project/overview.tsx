@@ -136,7 +136,9 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
           sub={
             openStage ? (
               <span className={openStage.late ? "late-text" : undefined}>
-                {stageFigure(openStage.n, openStage.percent)} · {openStage.clockWords}
+                {/* Each half keeps its words together, so "Day 14 of 28" never splits at a line end. */}
+                <span className="whitespace-nowrap">{stageFigure(openStage.n, openStage.percent)}</span> ·{" "}
+                <span className="whitespace-nowrap">{openStage.clockWords}</span>
               </span>
             ) : (
               progress.words || stageChip(p)

@@ -138,7 +138,7 @@ export type DrawingCommentView = {
 /**
  * A reply to a question someone asked on a drawing, until they have opened the drawing (a
  * drawing.seen of theirs after it) or written on it again. Today tells the asker with it:
- * "Ananya answered on E-201".
+ * "Ananya answered on P-201".
  */
 export type DrawingAnswerView = {
   /** The reply's comment id. */

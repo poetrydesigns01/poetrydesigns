@@ -24,7 +24,7 @@ export const PHONE_NOTE = "Phone or WhatsApp copies don't count.";
 
 const first = (name: string) => name.split(" ")[0] || name;
 
-/** "Waiting for S-212, E-201 in the app". */
+/** "Waiting for S-212, P-201 in the app". */
 function gateLine(gate: DrawingGate): string {
   const sheets = gate.missing.map((m) => m.sheet);
   const shown = sheets.length > 3 ? `${sheets.slice(0, 3).join(", ")} +${sheets.length - 3}` : sheets.join(", ");

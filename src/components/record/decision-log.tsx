@@ -177,7 +177,7 @@ export function DecisionLog({ entries }: { entries: LogEntry[] }) {
 
                 <div aria-hidden="true" className="min-w-0" title={stageWords(entry.action)}>
                   <p className="flex min-w-0 items-center gap-2">
-                    <span className="truncate text-15 font-semibold">{row.item}</span>
+                    <span className="line-clamp-2 min-w-0 break-words text-15 font-semibold sm:line-clamp-1">{row.item}</span>
                     {!own && (
                       <span
                         title={by}

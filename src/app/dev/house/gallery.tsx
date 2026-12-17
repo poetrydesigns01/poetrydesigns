@@ -59,7 +59,7 @@ import { derive, type StoreyGroup } from "@/lib/projection";
 const ALL_KEYS: LegendKey[] = ["built", "paid", "approved", "to-come", "peg", "seal", "trying", "line"];
 const GROUPS: StoreyGroup[] = ["ground", "first", "second"];
 const MARKERS: NonNullable<HouseScene["markers"]>[] = ["all", "needs-you", "agreed", "none"];
-const HOLD_TARGETS = ["pay:3", "change:terrace-jacuzzi", "change:living-glazing"];
+const HOLD_TARGETS = ["pay:3", "change:terrace-jacuzzi"];
 /** The house the gallery's client writers act on: the sample's Iyer Residence, whose projection it shows. */
 const GALLERY_HOUSE: ProjectId = "iyer";
 const FIGURES = [8710000, 8950000, 9034000, 10277800, 999999];
@@ -773,10 +773,10 @@ function runChecks(): Check[] {
   const firm = deriveFirm(START);
   const table: [ProjectId, string[], string?][] = [
     ["iyer", ["₹87,10,000", "₹39,19,500 (45%)", "₹31,75,000", "₹7,44,500, 19%", "₹30,48,500", "₹30,20,000", "₹28,500"]],
-    ["iyer-cottage", ["₹43,20,000", "in design", "₹85,000", "in design", "₹2,16,000", "₹85,000", "₹1,31,000"]],
+    ["iyer-cottage", ["₹43,20,000", "in design", "₹45,000", "in design", "₹2,16,000", "₹45,000", "₹1,71,000"]],
     [
       "bhat",
-      ["₹70,20,000", "₹45,63,000 (65%)", "₹47,90,000", "−₹2,27,000, −5%", "₹43,76,000", "₹46,40,000", "−₹2,64,000"],
+      ["₹70,20,000", "₹45,63,000 (65%)", "₹46,40,000", "−₹2,27,000, −5%", "₹43,76,000", "₹46,40,000", "−₹2,64,000"],
       "Received counts hours bought, as 3.7 defines it: the ₹15,000 of hours Bhat bought is in it, so the table's ₹43,61,000 and −₹2,79,000 are read as ₹43,76,000 and −₹2,64,000.",
     ],
     ["fernandes", ["₹79,30,000", "₹79,30,000 (100%)", "₹61,85,400", "₹17,44,600, 22%", "₹79,30,000", "₹61,85,400", "₹17,44,600"]],
@@ -803,8 +803,8 @@ function runChecks(): Check[] {
   }
 
   const counts: [PersonId, ProjectId | "all", number][] = [
-    ["suresh", "iyer", 3],
-    ["manjunath", "iyer", 1],
+    ["suresh", "iyer", 2],
+    ["manjunath", "iyer", 0],
     ["vikram", "all", 3],
     ["ananya", "all", 2],
     ["rohan", "all", 3],
@@ -817,7 +817,7 @@ function runChecks(): Check[] {
   const p0 = derive(START);
   add("Client: agreed value", inr(p0.agreedValue), "₹87,10,000");
   add("Client: milestone 3 with GST", inr(p0.milestones[3].agreedTotal), "₹10,27,780");
-  add("Client: things waiting", p0.waiting.length, 5);
+  add("Client: things waiting", p0.waiting.length, 3);
 
   // The payment chain, to the end.
   const paid = simulate(START, [
@@ -1155,7 +1155,7 @@ function InstrumentsBlock() {
 
       <Block title="Task courses">
         <div className="grid gap-8 md:grid-cols-2">
-          {(["ananya", "karan"] as const).map((person) => {
+          {(["ananya"] as const).map((person) => {
             const blocks = courses[person] ?? [];
             const tasks = blocks.map((b) => ({ title: b.title, late: b.lateDays, revisions: b.revisions }));
             return (

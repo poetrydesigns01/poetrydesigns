@@ -212,12 +212,15 @@ export function ProgressPanel({
   person,
   id,
   n,
+  bare = false,
 }: {
   projectId: ProjectId;
   person: PersonId;
   id?: string;
   /** One stage's photos only, on its own screen; the form posts for it. */
   n?: number;
+  /** Under a row that already says "Photos" and when they are due (the stage screen): no head of its own. */
+  bare?: boolean;
 }) {
   const demo = useDemo();
   const firm = useFirm();
@@ -245,12 +248,20 @@ export function ProgressPanel({
   const play = (url: string, name: string) => setPlaying({ url, name });
 
   return (
-    <section id={id} className="site-jump glass grid gap-3 p-2 sm:p-3" aria-labelledby={headId}>
-      <PanelHead id={headId} title={staged ? "Photos" : "Progress"} icon="camera">
-        {weekly.applies && openHere && weekly.dueWords && (
-          <StatusChip tone={weekly.tone}>{weekly.state === "late" ? `Photos ${weekly.dueWords}` : weekly.dueWords}</StatusChip>
-        )}
-      </PanelHead>
+    <section
+      id={id}
+      className="site-jump glass grid gap-3 p-2 sm:p-3"
+      aria-labelledby={bare ? undefined : headId}
+      aria-label={bare ? (staged ? "Photos" : "Progress") : undefined}
+    >
+      {!bare && (
+        <PanelHead id={headId} title={staged ? "Photos" : "Progress"} icon="camera">
+          {weekly.applies && openHere && weekly.dueWords && (
+            <StatusChip tone={weekly.tone}>{weekly.state === "late" ? `Photos ${weekly.dueWords}` : weekly.dueWords}</StatusChip>
+          )}
+        </PanelHead>
+      )}
+
 
       {latest ? (
         <div className="grid gap-2 px-1">

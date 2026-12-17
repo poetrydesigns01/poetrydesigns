@@ -161,7 +161,8 @@ export function EstimateSheet({
           <p className="lettering text-ink-soft">Issued {formatDate(input.issuedOn)}</p>
         </header>
 
-        <h2 className="mt-6 text-22 font-semibold">Estimate for {input.name}</h2>
+        {/* The sheet's own title, full size on paper; on screen the page's heading already says it, so it is smaller. */}
+        <h2 className="mt-6 text-17 font-semibold print:text-22">Estimate for {input.name}</h2>
         {input.clients.length > 0 && (
           <p className={`mt-1 text-ink-soft ${quiet ? "text-17" : "text-15"}`}>For {input.clients.join(" and ")}.</p>
         )}

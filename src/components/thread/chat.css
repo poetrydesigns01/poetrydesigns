@@ -153,7 +153,21 @@
   }
 }
 
+/* A cream band over the top of the messages (outside the scroller, so it never scrolls): what
+   scrolls up fades under it, and the date pill rides above it (z-index 2 against 1). It stops
+   short of the scrollbar. */
+.chat-scroll-band {
+  position: absolute;
+  inset: 0 8px auto 0;
+  z-index: 1;
+  height: 2.5rem;
+  border-radius: 0;
+  background: linear-gradient(to bottom, rgb(253 249 243 / 0.96) 55%, rgb(253 249 243 / 0));
+  pointer-events: none;
+}
+
 .chat-day-pill {
+
   position: relative;
   padding: 3px 12px 2px;
   border: 1px solid rgb(255 255 255 / 0.7);

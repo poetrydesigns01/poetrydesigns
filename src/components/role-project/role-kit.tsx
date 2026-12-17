@@ -158,7 +158,7 @@ export function WaitingRows({
 }) {
   const id = useId();
   return (
-    <section className={`${inset ? "glass-inner p-2" : "glass p-2 sm:p-3"} grid content-start gap-1`} aria-labelledby={id}>
+    <section className={`${inset ? "glass-inner p-2" : "glass p-2 sm:p-3"} @container grid content-start gap-1`} aria-labelledby={id}>
       <PanelHead id={id} title="Waiting on you here" icon="clock" count={total > 0 ? total : undefined}>
         {total > items.length && (
           <Link href={allHref} className="link inline-flex min-h-11 items-center px-2 text-15 text-ink">
@@ -172,16 +172,21 @@ export function WaitingRows({
         <ul className="grid gap-0.5">
           {items.map((item) => (
             <li key={item.id}>
-              <Link href={item.href} className="flex min-h-14 items-center gap-3 rounded-xl px-2 py-2 hover:bg-white/50">
+              {/* In a narrow block (beside the name, a phone) the action chip goes under the words,
+                  so the title and the instruction under it keep the row's width, two lines each. */}
+              <Link
+                href={item.href}
+                className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 rounded-xl px-2 py-2 hover:bg-white/50 @sm:grid-cols-[auto_minmax(0,1fr)_auto]"
+              >
                 <span className="role-dot" data-tone={TIER_TONE[item.tier]}>
                   <Icon name={item.tier === "urgent" ? "alert" : "clock"} className="size-4" />
                   <span className="sr-only">{item.tier === "urgent" ? "Urgent" : item.tier === "waiting" ? "Waiting" : ""}</span>
                 </span>
-                <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="grid min-w-0 gap-0.5">
                   <span className="line-clamp-2 text-15 font-semibold text-ink">{item.what}</span>
-                  {item.detail && <span className="truncate text-13 text-ink-soft">{item.detail}</span>}
+                  {item.detail && <span className="line-clamp-2 text-13 text-ink-soft">{item.detail}</span>}
                 </span>
-                {item.action && <span className="glass-chip shrink-0">{item.action}</span>}
+                {item.action && <span className="glass-chip col-start-2 justify-self-start @sm:col-start-auto @sm:justify-self-end">{item.action}</span>}
               </Link>
             </li>
           ))}

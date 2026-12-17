@@ -39,7 +39,7 @@ export function NextActionCard({ actions, count }: { actions: NextAction[]; coun
   const more = moreLinks(actions.slice(2));
 
   return (
-    <section className="glass-dark flex flex-col gap-4 p-5 sm:p-6" aria-labelledby="next-title">
+    <section className="glass-dark flex min-w-0 flex-col gap-4 p-5 sm:p-6" aria-labelledby="next-title">
       <p className="flex items-center gap-2">
         <span className="lettering text-lime/75">{LIST_WORDS.client}</span>
         {count > 0 && (
@@ -60,7 +60,9 @@ export function NextActionCard({ actions, count }: { actions: NextAction[]; coun
           <div>
             <StatusChip tone={next.chip.tone}>{next.chip.words}</StatusChip>
           </div>
-          <div className="mt-auto grid gap-2">
+          {/* One track that cannot grow past the card, so the "Then" line truncates inside it. */}
+          <div className="mt-auto grid grid-cols-[minmax(0,1fr)] gap-2">
+
             <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
               <Link href={next.href} className="btn btn-primary gap-2">
                 {next.cta}

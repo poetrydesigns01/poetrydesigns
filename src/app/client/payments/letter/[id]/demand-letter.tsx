@@ -139,9 +139,11 @@ export function DemandLetter({ n }: { n: number }) {
           <Line term="GST 18%" value={inr(stage.gst)} money />
           <Line term="Received earlier" value={inr(earlier)} money />
           {part && <Line term={`Received against this ${stage.n === 0 ? "sign-up" : "instalment"}, ${PRICE_WORDS.withGst}`} value={inr(stage.received)} money />}
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-6 border-t border-ink/30 pt-4">
+          {/* On a phone the label stands over the amount, so neither breaks; beside it from 640 px. */}
+          <div className="grid gap-x-6 gap-y-1 border-t border-ink/30 pt-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline">
             <dt className="font-semibold">Payable now, {PRICE_WORDS.withGst}</dt>
             <dd className="figure text-32">{inr(part ? stage.outstanding : stage.total)}</dd>
+
           </div>
         </dl>
 

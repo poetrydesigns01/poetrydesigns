@@ -17,6 +17,7 @@ import { financeThirdPlace } from "@/lib/posts";
 import { ARCHITECT_PLACE_HREF, HOME_HREF, HOME_LABEL, SITE_PLACE_HREF, STAFF_ROOT, TODAY_HREF, TODAY_LABEL } from "@/lib/staff-routes";
 import { placeItems, todayItems } from "@/lib/today-count";
 import { PersonMenu } from "./person-menu";
+import { PlaceIcon, type TabIcon } from "./place-icon";
 import { scopeFor, viewerIdOf } from "./project-switch";
 import { PauseBar, PauseProvider } from "./recording-pause";
 
@@ -35,56 +36,6 @@ import { PauseBar, PauseProvider } from "./recording-pause";
 // requests (and Team for a senior architect). The site's places list every house the person
 // holds at once, so they count every house too; the architect's Today and Tasks follow the
 // project switch.
-
-/** The tab bar's line icons (20 px grid, drawn in the tab's colour). */
-type TabIcon =
-  | "home"
-  | "today"
-  | "tasks"
-  | "drawings"
-  | "requests"
-  | "team"
-  | "talk"
-  | "onboard"
-  | "alert"
-  | "box"
-  | "rupee"
-  | "truck"
-  | "users"
-  | "phone"
-  | "setup"
-  | "log"
-  | "chart"
-  | "more"
-  | "signout"
-  | "privacy"
-  | "shut"
-  | "open";
-
-const TAB_PATHS: Record<TabIcon, string> = {
-  home: "M3 9 10 3.5 17 9v8H3zM8 17v-5h4v5",
-  today: "M3.5 5h13v12h-13zM3.5 8.5h13M7 3v4M13 3v4",
-  tasks: "M9 5.5h8M9 10h8M9 14.5h8M3 5.5l1.2 1.2L6.5 4.5M3 10l1.2 1.2L6.5 9M3 14.5l1.2 1.2 2.3-2.2",
-  drawings: "M3.5 16.5V3.5l13 13zM7 13v-3l3 3z",
-  requests: "M4 7h11.5M12.5 4l3 3-3 3M16 13H4.5M7.5 10l-3 3 3 3",
-  team: "M7.5 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 17c0-3 2.5-5 5.5-5s5.5 2 5.5 5M13.5 3.5a3 3 0 0 1 0 5.5M15 12c2 .6 3 2.4 3 5",
-  talk: "M3.5 4.5h13v9H8l-4.5 3.5z",
-  onboard: "M5 2.5h6.5L15 6v11.5H5zM11.5 2.5V6H15M10 9v5M7.5 11.5h5",
-  alert: "M10 3 18 17H2zM10 8v4M10 14.5v.01",
-  box: "M3 7.5 10 4l7 3.5v7L10 18l-7-3.5zM3 7.5l7 3.5 7-3.5M10 11v7",
-  rupee: "M6 4h8M6 7.5h8M6 4h2.5a3.5 3.5 0 0 1 0 7H6l6 6",
-  truck: "M2 5h10v8H2zM12 8h3.5L18 10.5V13h-6M5 15.5a1.5 1.5 0 1 0 0-.01M14.5 15.5a1.5 1.5 0 1 0 0-.01",
-  users: "M7.5 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 17c0-3 2.5-5 5.5-5s5.5 2 5.5 5M13.5 3.5a3 3 0 0 1 0 5.5M15 12c2 .6 3 2.4 3 5",
-  phone: "M5 3h3l1.5 4-2 1.2a9 9 0 0 0 4.3 4.3L13 10.5l4 1.5v3a2 2 0 0 1-2 2A12 12 0 0 1 3 5a2 2 0 0 1 2-2z",
-  setup: "M4 6h12M4 14h12M8 4v4M13 12v4",
-  log: "M5 2.5h6.5L15 6v11.5H5zM11.5 2.5V6H15M7.5 10h5M7.5 13h5",
-  chart: "M3 17h14M5.5 14V9M10 14V5M14.5 14v-6",
-  more: "M5 10h.01M10 10h.01M15 10h.01",
-  signout: "M8 3.5H4.5v13H8M12.5 6.5 16 10l-3.5 3.5M16 10H7.5",
-  privacy: "M10 2.5 16 5v5c0 4-2.7 6.5-6 7.5-3.3-1-6-3.5-6-7.5V5zM7.5 10l1.8 1.8 3.2-3.3",
-  shut: "M3.5 3.5h13v13h-13zM8 3.5v13M13.5 8l-2 2 2 2",
-  open: "M3.5 3.5h13v13h-13zM8 3.5v13M11.5 8l2 2-2 2",
-};
 
 // The rail folds to its icons and opens again (17 Dec). The choice is the browser's own, kept
 // between visits; the server and the hydrating pass draw it open.
@@ -130,32 +81,13 @@ function useRailShut(): boolean {
   );
 }
 
-/** A place's icon, the same drawing in the rail and on the phone's tab bar. */
-function PlaceIcon({ icon }: { icon: TabIcon }) {
-  return (
-    <svg
-      viewBox="0 0 20 20"
-      className="size-5"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={icon === "more" ? 2.6 : 1.6}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d={TAB_PATHS[icon]} />
-    </svg>
-  );
-}
-
 /** A tab's icon, with its count on its corner so the word keeps the tab's width. */
 function TabMark({ icon, n }: { icon: TabIcon; n: number }) {
   return (
     <span className="relative inline-grid">
       <PlaceIcon icon={icon} />
       {n > 0 && (
-        <span className="tab-count absolute -top-1.5 left-[calc(100%-6px)]" aria-hidden="true">
+        <span className="tab-count absolute -top-2 left-[calc(100%-4px)]" aria-hidden="true">
           {n}
         </span>
       )}
@@ -334,11 +266,13 @@ function Count({ n, ring }: { n: number; ring: "rail-count" | "tab-count" }) {
 }
 
 /**
- * The "More" tab on a phone: the places that did not fit, the guide and signing out. The tab
+ * The "More" tab on a phone: the places that did not fit, each with the rail's icon (the rail
+ * has no guide since 17 Dec, so neither has this sheet). Sign out and Privacy are said once, in
+ * the person menu at the head of the screen. The tab
  * carries the sum of their counts, and each place its own, so a drawing to accept or a
  * delivery to mark is not hidden behind it.
  */
-function MoreSheet({ places, role, active, countOf }: { places: Place[]; role: StaffRole; active: string | null; countOf: (place: Place) => number }) {
+function MoreSheet({ places, active, countOf }: { places: Place[]; active: string | null; countOf: (place: Place) => number }) {
   const ref = useRef<HTMLDetailsElement>(null);
   const summaryRef = useRef<HTMLElement>(null);
   const holds = places.some((place) => place.href === active);
@@ -354,7 +288,7 @@ function MoreSheet({ places, role, active, countOf }: { places: Place[]; role: S
     if (ref.current) ref.current.open = false;
   };
 
-  const item = "flex min-h-12 items-center rounded-xl px-3 text-17 hover:bg-white/70";
+  const item = "flex min-h-12 items-center gap-3 rounded-xl px-3 text-17 hover:bg-white/70";
 
   return (
     <details
@@ -388,19 +322,12 @@ function MoreSheet({ places, role, active, countOf }: { places: Place[]; role: S
                 aria-current={place.href === active ? "page" : undefined}
                 onNavigate={close}
               >
+                <PlaceIcon icon={place.icon} />
                 <span className="flex-1">{place.label}</span>
                 <Count n={countOf(place)} ring="rail-count" />
               </Link>
             </li>
           ))}
-          <li className={places.length > 0 ? "mt-1 border-t border-ink/10 pt-1" : undefined}>
-            <Link href={`/help/${role}`} className={item} onNavigate={close}>
-              Guide
-            </Link>
-          </li>
-          <li>
-            <SignOutButton className={`${item} w-full text-left`} onDone={close} />
-          </li>
         </ul>
       </div>
     </details>
@@ -558,10 +485,10 @@ export function StaffShell({ children }: { children: ReactNode }) {
                   ))}
                 </ul>
               </nav>
-              {/* The guide is on the phone's More sheet and menu; the rail keeps the way out (17 Dec). */}
+              {/* No guide in the rail (17 Dec), nor on the phone's menus: the rail keeps the way out. */}
               <ul className="rail-foot text-15">
                 <li>
-                  <SignOutButton className="rail-foot-link w-full">
+                  <SignOutButton className="rail-foot-link">
                     <span className="rail-place-name" title={railShut ? "Sign out" : undefined}>
                       <PlaceIcon icon="signout" />
                       <span className="rail-label">Sign out</span>
@@ -607,9 +534,10 @@ export function StaffShell({ children }: { children: ReactNode }) {
                   <SaidCount n={countOf(place)} />
                 </Link>
               ))}
-              {/* The guide and signing out are in the person menu at the top of the board, so a
-                  "More" tab is only spent on places that did not fit. */}
-              {more.length > 0 ? <MoreSheet places={more} role={role} active={active} countOf={countOf} /> : null}
+              {/* Signing out and the privacy note are in the person menu at the top of the board,
+                  so a "More" tab is only spent on places that did not fit. */}
+
+              {more.length > 0 ? <MoreSheet places={more} active={active} countOf={countOf} /> : null}
             </nav>
 
             <PauseBar />

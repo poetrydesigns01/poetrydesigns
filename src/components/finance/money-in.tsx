@@ -226,7 +226,7 @@ export function MoneyIn() {
                 <li key={c.id} data-row-id={`change-pay:${c.id}`} className={`glass-row ${ROW}`}>
                   <span className="grid min-w-0">
                     <ProjectLink id={c.projectId} name={c.projectName} className="flex items-center justify-self-start text-15 font-semibold max-md:min-h-11" />
-                    <span className="truncate text-13 text-ink-soft">
+                    <span className="line-clamp-2 text-13 text-ink-soft sm:line-clamp-1">
                       Change payment · {c.what} · stage {c.n}
                     </span>
                   </span>
@@ -255,7 +255,7 @@ export function MoneyIn() {
               <li key={r.id} className={`glass-row ${ROW}`}>
                 <span className="grid min-w-0">
                   <ProjectLink id={r.projectId} name={firm.project(r.projectId)?.name ?? r.projectId} className="flex items-center justify-self-start text-15 font-semibold max-md:min-h-11" />
-                  <span className="truncate text-13 text-ink-soft">
+                  <span className="line-clamp-2 text-13 text-ink-soft sm:line-clamp-1">
                     {[`Architect fee, ${r.title.toLowerCase()}`, r.fee?.invoiceNo].filter(Boolean).join(" · ")}
                   </span>
                 </span>
@@ -388,7 +388,7 @@ function StageRow({
     <li id={moneyRowAnchor(stage.projectId, stage.n)} data-row-id={rowId(stage)} className={`glass-row scroll-mt-24 ${ROW}`}>
       <span className="grid min-w-0">
         <ProjectLink id={stage.projectId} name={name} className="flex items-center justify-self-start text-15 font-semibold max-md:min-h-11" />
-        <span className="truncate text-13 text-ink-soft">
+        <span className="line-clamp-2 text-13 text-ink-soft sm:line-clamp-1">
           {stage.instalmentLabel} · {weekWords(stage)}
         </span>
       </span>

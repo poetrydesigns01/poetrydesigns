@@ -7,7 +7,7 @@ import { Specification } from "./specification";
 // The revised specification that came with a change. The sample's changes are drawn ahead; any
 // other id opens too, and the page says plainly when her house has no such change.
 
-const OPEN = ["terrace-jacuzzi", "living-glazing", "study-room"];
+const OPEN = ["terrace-jacuzzi", "study-room"];
 
 export function generateStaticParams() {
   return OPEN.map((id) => ({ id }));

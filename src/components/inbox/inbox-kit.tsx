@@ -128,7 +128,7 @@ export function InboxRow({
         <IconRound name={icon} tone={tone} />
         <span className="grid min-w-0 gap-0.5">
           <span className="line-clamp-2 text-15 font-semibold text-ink sm:line-clamp-1">{what}</span>
-          {sub && <span className="line-clamp-2 text-13 text-ink-soft sm:line-clamp-1">{sub}</span>}
+          {sub && <span className="line-clamp-2 text-13 text-ink-soft">{sub}</span>}
         </span>
         {chip ? <span className="justify-self-end">{chip}</span> : <span />}
       </Link>

@@ -196,14 +196,14 @@ function week(
 }
 
 /**
- * The weeks posted before the record begins, oldest first. Every site posted on each Saturday
- * from 24 Oct but one: Bhat Residence has nothing for 7 Nov, so its photos are late.
+ * The weeks posted before the record begins, oldest first: one on each side of Iyer's stage
+ * change, and Bhat Residence's last on 31 Oct, with nothing for 7 Nov, so its photos are late.
  */
 export const seedProgress: ProgressEntry[] = [
   // Iyer Residence: the ground floor roof slab finished on 28 Oct; the first floor walls since.
-  // The last stage 3 week is four days before the stage change and the first stage 4 week three
-  // days after it, so a tab's whole-week move (at most three days off its day shift) keeps
-  // every upload inside its stage.
+  // The stage 3 week is four days before the stage change and the stage 4 week ten days after
+  // it, so a tab's whole-week move (at most three days off its day shift) keeps every upload
+  // inside its stage.
   week("iyer", "2026-10-24T17:10", "manjunath", 3, 95, "The roof slab is cast and curing. The shuttering comes off this week.", [
     "curing",
     "slab-pour",
@@ -211,15 +211,6 @@ export const seedProgress: ProgressEntry[] = [
     "columns",
     "steel",
   ]),
-  week(
-    "iyer",
-    "2026-10-31T16:40",
-    "suresh",
-    4,
-    25,
-    "The first floor walls have started. Blocks are up to sill level on the north and east sides.",
-    ["blocks", "sand", "columns", "blocks", "curing", "blocks"],
-  ),
   week(
     "iyer",
     "2026-11-07T17:25",
@@ -231,13 +222,6 @@ export const seedProgress: ProgressEntry[] = [
     [{ name: "first-floor-walkround.mp4", seconds: 42 }],
   ),
   // Bhat Residence: nothing for 7 Nov.
-  week("bhat", "2026-10-24T18:20", "ravi", 4, 35, "The first floor walls are at sill level. Blocks for the next lift came on Friday.", [
-    "blocks",
-    "sand",
-    "blocks",
-    "columns",
-    "blocks",
-  ]),
   week("bhat", "2026-10-31T18:10", "ravi", 4, 55, "The front walls are at lintel level. The rear rooms are still at sill level.", [
     "blocks",
     "blocks",

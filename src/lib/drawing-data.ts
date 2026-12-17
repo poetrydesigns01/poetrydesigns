@@ -132,7 +132,6 @@ export const extraDrawings: ExtraDrawingSeed[] = [
   { id: "dr-iyer-s212", projectId: "iyer", sheet: "S-212", title: "Lintel and sunshade detail, first floor", stage: 4, discipline: "Structural", before: "m5-ff-slab", askedOn: "2026-11-03", days: 7, by: "ananya" },
   { id: "dr-iyer-e201", projectId: "iyer", sheet: "E-201", title: "Electrical conduit layout, first floor slab", stage: 4, discipline: "Electrical", before: "m5-ff-slab", askedOn: "2026-11-06", days: 6, by: "ananya" },
   { id: "dr-iyer-p201", projectId: "iyer", sheet: "P-201", title: "Plumbing sleeves, first floor slab", stage: 4, discipline: "Plumbing", before: "m5-ff-slab", askedOn: "2026-10-30", days: 7, by: "ananya" },
-  { id: "dr-bhat-s202", projectId: "bhat", sheet: "S-202", title: "First floor roof slab reinforcement", stage: 1, discipline: "Structural", before: "m5-ff-slab", askedOn: "2026-10-21", days: 7, by: "lakshmi" },
 ];
 
 /** Older drawing ids (the site's first drawing list) folded into a list drawing: old id to `${projectId}-${itemId}`. */
@@ -163,8 +162,9 @@ type FlagSeed = {
 // the stage before is all uploaded, each drawing due its days later (the project's plot band).
 // Most go out on time; a few are late on purpose: Iyer A-09 (2 days), Bhat A-08, E-11 and F-16
 // (Karan), the cottage's S-07 (2) and A-01 (Karan, 7). Today the cottage's stage 3 and Sharma's
-// stage 1 are running, and the sheets the site asked for since (extraDrawings) carry the live
-// story.
+// stage 1 are running, and the sheets Iyer's site asked for since (extraDrawings: S-202
+// received, S-212 waiting to be accepted, E-201 due soon, P-201 late with a question) carry the
+// live story.
 const FACTS: Partial<Record<ProjectId, Fact[]>> = {
   // Opened 14 Jul 2025, 3,600 sq ft plot.
   fernandes: [
@@ -221,7 +221,6 @@ const FACTS: Partial<Record<ProjectId, Fact[]>> = {
     ["d15", "2026-06-22", "2026-06-23"],
     ["d16", "2026-06-26", "2026-06-27"],
     ["d17", "2026-06-27", "2026-06-29"],
-    ["dr-bhat-s202", "2026-10-28", "2026-10-29T16:00"],
   ],
   // Opened 2 Oct 2026, a quarter acre; no site engineer, so Lakshmi receives. Stage 3 runs.
   "iyer-cottage": [
@@ -236,17 +235,9 @@ const FACTS: Partial<Record<ProjectId, Fact[]>> = {
   ],
 };
 
-// A null keeps a removed flag's place, so the flags after it keep their ids (fl-seed-5, -6).
+// A null keeps a removed flag's place, so the flags after it keep their ids (fl-seed-2, -3, -5, -6).
 const FLAGS: (FlagSeed | null)[] = [
-  {
-    projectId: "fernandes",
-    item: "d11",
-    flag: "missing",
-    note: "Fan points are not marked in the bedrooms.",
-    at: "2025-11-02T10:00",
-    by: "suresh",
-    answer: { answer: "close", note: "Fan points are on sheet 2 of E-11, sent with it.", at: "2025-11-03T12:00" },
-  },
+  null,
   {
     projectId: "iyer",
     item: "d11",

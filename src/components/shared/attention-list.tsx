@@ -61,7 +61,7 @@ export function AttentionList({
                 <span className={`line-clamp-2 text-15 sm:line-clamp-1 ${item.tier === "urgent" ? "font-semibold text-ink" : "text-ink"}`}>
                   {item.what}
                 </span>
-                {sub && <span className="truncate text-13 text-ink-soft">{sub}</span>}
+                {sub && <span className="line-clamp-2 text-13 text-ink-soft sm:line-clamp-1">{sub}</span>}
               </span>
               <span className="flex items-center gap-2">
                 {item.figure && <span className="figure hidden text-15 text-ink sm:inline">{item.figure}</span>}

@@ -117,7 +117,8 @@ export function PerformancePage() {
             caption={`Team, ${period.label}`}
             rows={teamRows}
             rowKey={(a) => a.personId}
-            wide="lg"
+            // Seven columns need the width beside the rail from 1280 px; below that, the cards.
+            wide="xl"
             lead={(a) => (
               <Link href={reportHref(a)} className="group -my-2 flex min-h-11 items-center gap-2">
                 <Initials name={a.name} />
@@ -149,10 +150,11 @@ export function PerformancePage() {
                 label: "Worst",
                 cell: (a) =>
                   a.approvals.worst ? (
-                    <span className="grid min-w-0 max-w-56">
+                    <span className="grid min-w-36 max-w-56">
                       <Delay days={a.approvals.worst.delayDays} />
-                      <span className="truncate text-13 font-normal text-ink-soft">{a.approvals.worst.what}</span>
+                      <span className="line-clamp-2 text-13 font-normal text-ink-soft">{a.approvals.worst.what}</span>
                     </span>
+
                   ) : (
                     <span className="font-normal text-ink-soft">–</span>
                   ),

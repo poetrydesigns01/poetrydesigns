@@ -219,9 +219,15 @@ function SheetLayout({
   ];
 
   return (
-    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,210mm)_minmax(16rem,19rem)]">
-      <aside className="no-print grid min-w-0 gap-3 xl:sticky xl:top-6 xl:col-start-2 xl:row-start-1" aria-label="Show">
-        <Segments label="Show" value={at} options={options} onChange={setShow} />
+    // The paper keeps its A4 width; the aside takes the rest of the row, out to the page's right
+    // edge (where the Print button above ends), so its switch has the room for one line.
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,210mm)_minmax(16rem,1fr)]">
+      <aside className="no-print grid w-full min-w-0 max-w-[210mm] gap-3 xl:sticky xl:top-6 xl:col-start-2 xl:row-start-1 xl:max-w-none" aria-label="Show">
+        {/* Stacked above the paper, the switch is as wide as its choices; beside it, the column. */}
+        <div className="flex min-w-0 xl:block">
+          <Segments label="Show" value={at} options={options} onChange={setShow} scroll />
+        </div>
+
         {sheet.changed.length > 0 && (
           <section aria-labelledby={`${ids}-changed`} className="glass grid gap-3 p-4">
             <h2 id={`${ids}-changed`} className="lettering text-ink-soft">

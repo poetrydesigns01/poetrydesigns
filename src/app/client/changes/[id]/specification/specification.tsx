@@ -18,7 +18,7 @@ import { today } from "@/lib/clock";
 // The architect's recommended changes are in the older projection, which holds the sample's
 // first house only; on any other house, or for an id it does not know, one plain card says so.
 
-const OPEN = ["terrace-jacuzzi", "living-glazing", "study-room"];
+const OPEN = ["terrace-jacuzzi", "study-room"];
 
 export function Specification({ id }: { id: string }) {
   const projection = useProjection();

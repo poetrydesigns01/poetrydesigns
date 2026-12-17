@@ -9,10 +9,12 @@ import { SignOutButton } from "@/components/sign-out";
 import { sessionPersonOf, useDemo, useFirm } from "@/lib/demo-store";
 import type { Firm } from "@/lib/firm";
 import { isHeadArchitect, type Person, type StaffRole } from "@/lib/firm-data";
+import { PlaceIcon } from "./place-icon";
 import { viewerIdOf } from "./project-switch";
 
 // Who you are on this screen. In the rail it is the person block; on a phone, the initials
-// button in the board opens it, with the guide, signing out and the privacy note.
+// button in the board opens it, with signing out and the privacy note, each with the rail's
+// icon and in the rail's one size (no guide, as in the rail since 17 Dec).
 
 /** "Head Architect", or "Senior architect, Project Head": the title, and the Project Head flag when it holds. */
 function personTitle(person: Person, firm: Firm): string {
@@ -74,9 +76,7 @@ export function PersonMenu({
     }
   };
 
-  const item = "flex min-h-11 w-full cursor-pointer items-center rounded-xl px-2.5 text-left text-17 hover:bg-white/70";
-  // A quiet line under signing out: what the portal keeps, for anyone who asks.
-  const quiet = "flex min-h-11 w-full items-center rounded-xl px-2.5 text-left text-15 text-ink-soft hover:bg-white/70";
+  const item = "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 text-left text-17 hover:bg-white/70";
 
   const panel = (
     <div
@@ -90,18 +90,18 @@ export function PersonMenu({
       </p>
       <ul className="border-t border-ink/10 pt-1">
         <li>
-          <Link href={`/help/${role}`} className={item} onNavigate={() => close(false)}>
-            Guide
-          </Link>
+          <SignOutButton className={item} onDone={() => close(false)}>
+            <PlaceIcon icon="signout" />
+            Sign out
+          </SignOutButton>
         </li>
         <li>
-          <SignOutButton className={item} onDone={() => close(false)} />
-        </li>
-        <li>
-          <Link href="/privacy" className={quiet} onNavigate={() => close(false)}>
+          <Link href="/privacy" className={item} onNavigate={() => close(false)}>
+            <PlaceIcon icon="privacy" />
             Privacy
           </Link>
         </li>
+
       </ul>
     </div>
   );

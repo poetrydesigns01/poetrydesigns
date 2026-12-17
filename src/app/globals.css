@@ -80,7 +80,7 @@
   --part: 28px;
 
   /* The staff frame and the pause. */
-  --rail-w: 236px;
+  --rail-w: 244px;
   --tab-h: 56px;
   --pause-ms: 5000ms;
 }
@@ -972,8 +972,7 @@ body {
 }
 
 /* While she holds to approve a change, a solid outline closes over the dashed one. */
-[data-holding="change:terrace-jacuzzi"] .ghost[data-change="terrace-jacuzzi"][data-state="trying"] .ghost-solid,
-[data-holding="change:living-glazing"] .ghost[data-change="living-glazing"][data-state="trying"] .ghost-solid {
+[data-holding="change:terrace-jacuzzi"] .ghost[data-change="terrace-jacuzzi"][data-state="trying"] .ghost-solid {
   opacity: var(--hold, 0);
   transition: none;
 }
@@ -2085,6 +2084,11 @@ body {
   text-align: left;
 }
 
+/* A button does not stretch like a link: it takes the row's width less its margins. */
+button.rail-foot-link {
+  width: calc(100% - 20px);
+}
+
 .rail-foot-link:hover {
   background: rgb(255 255 255 / 0.55);
   color: var(--color-ink);
@@ -2138,10 +2142,35 @@ body {
     padding: 0;
   }
 
+  .staff-shell[data-rail="shut"] button.rail-foot-link {
+    width: calc(100% - 24px);
+  }
+
+  .staff-shell[data-rail="shut"] .rail-foot-link .rail-place-name {
+    justify-content: center;
+  }
+
+  /* Folded, a count sits on its icon's top right corner, solid and ringed in the rail's glass,
+     so it reads clear of the drawing under it (as on the phone's tab bar). */
   .staff-shell[data-rail="shut"] .rail-place .rail-count {
     position: absolute;
-    top: 4px;
-    right: 6px;
+    /* Measured from the place's middle, where the icon sits, so it holds on a 56 px site row. */
+    top: calc(50% - 17px);
+    left: calc(50% + 3px);
+
+    min-width: 18px;
+    height: 18px;
+    padding-inline: 4px;
+    background: var(--color-laterite);
+    box-shadow: 0 0 0 2px var(--color-paper);
+    color: #fff;
+    font-size: 11px;
+  }
+
+  .staff-shell[data-rail="shut"] .rail-place[aria-current="page"] .rail-count {
+    background: var(--color-lime);
+    box-shadow: 0 0 0 2px var(--color-rosewood);
+    color: var(--color-rosewood);
   }
 }
 
@@ -2172,7 +2201,8 @@ body {
 .rail-place-name {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+
   min-width: 0;
 }
 
@@ -2223,10 +2253,16 @@ body {
   padding-inline: 5px;
 }
 
+/* On the phone's tab bar a count sits on its icon's corner, solid and ringed in the bar's
+   paper, the same badge as the folded rail's, so it reads clear of the drawing under it. */
 .tab-count {
-  min-width: 16px;
-  height: 16px;
-  padding-inline: 3px;
+  min-width: 18px;
+  height: 18px;
+  padding-inline: 4px;
+  background: var(--color-laterite);
+  box-shadow: 0 0 0 2px var(--color-paper);
+  color: #fff;
+  font-size: 11px;
 }
 
 .rail-place[aria-current="page"] .rail-count {
@@ -2327,9 +2363,11 @@ body {
 }
 
 .staff-tab[aria-current="page"] .tab-count {
-  background: rgb(250 248 245 / 0.2);
-  color: var(--color-lime);
+  background: var(--color-lime);
+  box-shadow: 0 0 0 2px var(--color-rosewood);
+  color: var(--color-rosewood);
 }
+
 
 /* The board: the head of every staff page, one compact rosewood glass hero. Its text sits
    in .board-text; from 1024 px the project chip and the picture stand in .board-side at the
@@ -2602,7 +2640,7 @@ input.staff-field::-webkit-calendar-picker-indicator {
 
 /* Site screens are used outdoors on a phone: the shell's own controls are 56 px there too. */
 .staff-shell[data-site] .rail-place,
-.staff-shell[data-site] .rail-foot a,
+.staff-shell[data-site] .rail-foot-link,
 .staff-shell[data-site] .staff-rail summary,
 .staff-shell[data-site] details a,
 .staff-shell[data-site] details button {
@@ -2821,12 +2859,15 @@ input.staff-field::-webkit-calendar-picker-indicator {
   background: var(--glass-fill-strong);
 }
 
-/* A menu often opens inside a glass bar, where its own blur has nothing to frost, and over
-   busy content: it is nearly opaque. */
+/* A menu often opens inside a glass bar (the phone's tab bar, the board), where its own blur
+   has nothing to frost and a near-opaque fill lets the cards behind read through: it is solid
+   paper, so its items are all that shows. */
 .glass-pop {
   border-radius: 16px;
-  background: rgb(255 252 247 / 0.97);
+  background: rgb(255 252 247);
   box-shadow: var(--glass-shadow-pop);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .glass-dark {
@@ -3133,9 +3174,17 @@ input.staff-field::-webkit-calendar-picker-indicator {
   transition: background-color var(--dur-tap) var(--ease-lime);
 }
 
+/* A laptop's bar holds the logo, six places and the name menu: the places sit closer. */
+@media (max-width: 1279.98px) {
+  .client-place {
+    padding: 0 10px;
+  }
+}
+
 .client-place:hover {
   background: rgb(255 255 255 / 0.55);
 }
+
 
 .client-place[aria-current="page"] {
   background: var(--color-rosewood);

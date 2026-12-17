@@ -30,14 +30,17 @@ function first(name: string): string {
   return name.split(" ")[0] ?? name;
 }
 
-/** One waiting row: a few words, one line under them, a chip, and where it is answered. */
+/**
+ * One waiting row: a few words, one line under them, a chip, and where it is answered. In a
+ * narrow column the chip goes under the words rather than squeezing them.
+ */
 function WaitRow({ href, what, sub, chip }: { href: string; what: string; sub: string; chip?: ReactNode }) {
   return (
-    <li>
-      <Link href={href} className="glass-row grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-2">
-        <span className="min-w-0">
-          <span className="block truncate text-15 font-semibold text-ink">{what}</span>
-          {sub && <span className="block truncate text-13 text-ink-soft">{sub}</span>}
+    <li className="min-w-0">
+      <Link href={href} className="glass-row flex min-h-11 flex-wrap items-center justify-end gap-x-3 gap-y-1 px-3 py-2">
+        <span className="min-w-0 flex-[1_1_100%] @min-[18rem]:flex-[1_1_8rem]">
+          <span className="line-clamp-3 text-15 font-semibold text-ink">{what}</span>
+          {sub && <span className="line-clamp-2 text-13 text-ink-soft">{sub}</span>}
         </span>
         {chip}
       </Link>
@@ -54,15 +57,18 @@ function attentionRow(item: AttentionItem, action?: AttentionAction) {
   const chip = <WaitChip waitedDays={item.waitedDays} tier={item.tier} />;
   const extra = action?.(item) ?? null;
   if (extra === null || extra === false) return <WaitRow key={item.id} href={item.href} what={item.what} sub={sub} chip={chip} />;
+  // The chip and buttons stand beside the words where the column has the room, and under them
+  // in a narrow column (a phone, the Head Architect's three across: a container query), so the words keep
+  // the row's full width and never shrink to a sliver.
   return (
-    <li key={item.id} className="glass-row grid grid-cols-[minmax(0,1fr)_auto]">
-      <Link href={item.href} className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-xl px-3 py-2">
+    <li key={item.id} className="glass-row flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 py-1 pr-3">
+      <Link href={item.href} className="flex min-h-11 min-w-0 basis-full items-center rounded-xl px-3 py-1 @md:flex-1 @md:basis-0">
         <span className="min-w-0">
-          <span className="block truncate text-15 font-semibold text-ink">{item.what}</span>
-          {sub && <span className="block truncate text-13 text-ink-soft">{sub}</span>}
+          <span className="line-clamp-3 text-15 font-semibold text-ink">{item.what}</span>
+          {sub && <span className="line-clamp-2 text-13 text-ink-soft">{sub}</span>}
         </span>
-        {chip}
       </Link>
+      {chip}
       {extra}
     </li>
   );
@@ -94,7 +100,7 @@ function Capped({ rows, limit = COLUMN_ROWS }: { rows: ReactNode[]; limit?: numb
   const shown = all ? rows : rows.slice(0, limit);
   return (
     <>
-      <ul className="grid gap-1">{shown}</ul>
+      <ul className="@container grid grid-cols-1 gap-1">{shown}</ul>
       {rows.length > limit && (
         <button
           type="button"
@@ -215,8 +221,9 @@ export function TeamStatus({ viewer, watch = [] }: { viewer: PersonId; watch?: D
     <section aria-labelledby="head-team" className="grid gap-2">
       <h2 id="head-team" className="flex items-center justify-between gap-3 px-1 text-17 font-semibold text-ink">
         Team
-        <Link href={DRAWING_HREF.team} className="link inline-flex min-h-11 items-center gap-1 text-15 font-normal text-ink-soft">
+        <Link href={DRAWING_HREF.team} className="link inline-flex min-h-11 min-w-11 items-center justify-center gap-1 px-1 text-15 font-normal text-ink-soft">
           All <IconArrow />
+
         </Link>
       </h2>
       <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

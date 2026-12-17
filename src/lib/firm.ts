@@ -3528,7 +3528,7 @@ function seedThreadReadsFor(id: ProjectId): { by: PersonId; at: string }[] {
 }
 
 /** The draft ids BD can open, for static params. "new-3" is Kavya's draft for Ritu Bhandari. */
-export const DRAFT_IDS: DraftId[] = ["kulkarni", "new", "new-2", "new-3"];
+export const DRAFT_IDS: DraftId[] = ["kulkarni", "new-3"];
 
 /** The sample's own drafts: they keep the posts rule for step 4 and show no "From the ..." hints. */
 export const SEED_DRAFT_IDS: ReadonlySet<DraftId> = new Set(DRAFT_IDS);

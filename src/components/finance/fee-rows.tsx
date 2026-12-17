@@ -100,7 +100,7 @@ export function FeeRows({ rows, finance, person }: { rows: ClientRequestView[]; 
           <li key={r.id} className={`glass-row ${ROW}`}>
             <span className="grid min-w-0">
               <ProjectLink id={r.projectId} name={name} className="flex items-center justify-self-start text-15 font-semibold max-md:min-h-11" />
-              <span className="truncate text-13 text-ink-soft">
+              <span className="line-clamp-2 text-13 text-ink-soft">
                 {r.title} · {hoursText(fee.hours)}
               </span>
             </span>

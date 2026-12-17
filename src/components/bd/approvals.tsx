@@ -193,8 +193,10 @@ function HeadApprovalRow({ row }: { row: HeadRow }) {
         href={row.href}
         className="grid min-w-0 gap-0.5 rounded-xl px-1.5 py-1 outline-none focus-visible:ring-2 focus-visible:ring-laterite"
       >
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-15 font-semibold text-ink">{row.title}</span>
+        {/* The amount and the chip go to a second line before they crush the project's name. */}
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="min-w-[10ch] flex-[1_1_9rem] truncate text-15 font-semibold text-ink">{row.title}</span>
+
           <span className="figure shrink-0 text-15 text-ink">{row.change}</span>
           <WaitChip waitedDays={row.waitedDays} tier={row.tier} />
         </span>

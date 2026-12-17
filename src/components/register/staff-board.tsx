@@ -78,7 +78,7 @@ export function StaffBoard({
           row is the anchor of the project list, so the list opens under the whole row. */}
       <div className="relative -mt-1 flex min-h-12 items-center justify-between gap-2 border-b border-lime/10 pb-2 lg:hidden">
         <p className="flex min-w-0 shrink-0">
-          <Brand />
+          <Brand designs />
         </p>
         <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
           {chip && <ProjectSwitch role={role} />}

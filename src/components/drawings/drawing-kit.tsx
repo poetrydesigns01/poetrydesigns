@@ -157,7 +157,7 @@ export function DrawingRow({
   }, [target]);
 
   // The reply to my own question stays on the row while I am here. Coming to the drawing from
-  // its row on Today, or opening its questions, marks it read: "Ananya answered on E-201" then
+  // its row on Today, or opening its questions, marks it read: "Ananya answered on P-201" then
   // leaves Today and the Drawings count. A marker only, so no pause.
   const answer = d.answers.find((a) => a.to === me) ?? null;
   const [shown, setShown] = useState(answer);
@@ -206,25 +206,29 @@ export function DrawingRow({
         rowRef?.(el);
       }}
       id={anchor ? drawingAnchor(d.id) : d.id}
-      className={`${shell} scroll-mt-28 px-3 py-2.5 ${focused || target ? "ring-2 ring-laterite/60" : ""}`}
+      className={`${shell} @container scroll-mt-28 px-3 py-2.5 ${focused || target ? "ring-2 ring-laterite/60" : ""}`}
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 md:grid md:grid-cols-[4.75rem_minmax(0,1fr)_auto_auto]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 @xl:grid @xl:grid-cols-[4.75rem_minmax(0,1fr)_auto] @4xl:grid-cols-[4.75rem_minmax(0,1fr)_auto_auto]">
         <span className="flex w-[4.75rem] shrink-0 flex-col items-start gap-1">
           <span className="figure text-15 text-ink">{d.sheet}</span>
           <GfcChip tag={d.tag} words={d.tagWords} />
         </span>
         <div className="min-w-0 flex-[1_1_12rem]">
           {href ? (
-            <Link href={href} className="link line-clamp-2 text-15 font-semibold text-ink md:line-clamp-1">
+            // On a phone the title is the row's way in: a 44 px tap target (the padding reaches into
+            // the row's own space, so the row keeps its height).
+            <Link href={href} className="link relative line-clamp-2 text-15 font-semibold text-ink max-md:-my-[11px] max-md:py-[11px] md:line-clamp-1">
               {d.title}
             </Link>
           ) : (
             <p className="line-clamp-2 text-15 font-semibold text-ink md:line-clamp-1">{d.title}</p>
           )}
-          <p className="truncate text-13 text-ink-soft">
+          {/* Two lines on a narrow row, so the condition after the days ("starts when …") stays in sight. */}
+          <p className="line-clamp-2 text-13 text-ink-soft">
             {drawingWhen(d)}
             {sub ? ` · ${sub}` : ""}
           </p>
+
           <TimelineMeter d={d} className="mt-1" />
           {d.siteRisk && (d.state === "pending" || d.correcting) && <p className="truncate text-13 text-brass-deep">{d.siteWords}</p>}
           {d.state === "pending" && d.chasedWords && <p className="truncate text-13 text-ink-soft">{d.chasedWords}</p>}
@@ -232,7 +236,7 @@ export function DrawingRow({
         <span className="flex items-center gap-1.5">
           <StatusChip tone={chip.tone}>{chip.words}</StatusChip>
         </span>
-        <span className="ml-auto flex flex-wrap items-center justify-end gap-1.5 md:ml-0">
+        <span className="ml-auto flex flex-wrap items-center justify-end gap-1.5 empty:hidden @xl:col-[2/-1] @4xl:col-auto @4xl:ml-0">
           {canAccept && (
             <button type="button" className={open === "accept" ? rowBtn : rowPrimary} aria-expanded={open === "accept"} onClick={() => toggle("accept")}>
               {open === "accept" ? (

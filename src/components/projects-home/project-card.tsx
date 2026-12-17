@@ -129,7 +129,8 @@ export function ProjectCardTile({
           {card.sub && <span className="lettering truncate text-ink-soft">{card.sub}</span>}
         </span>
         <span className="grid min-w-0 gap-1.5 px-0.5">
-          <span className="truncate text-13 text-ink">{card.stageWords}</span>
+          {/* Two lines on a phone, where tiles stand two across; every tile keeps both, so the bars line up. */}
+          <span className="line-clamp-2 text-13 text-ink max-sm:min-h-[2lh] sm:line-clamp-1">{card.stageWords}</span>
           <Progress percent={card.percent} />
         </span>
         {waiting && <span className="sr-only">{waiting}</span>}

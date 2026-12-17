@@ -85,9 +85,23 @@ export function SiteFeed({
 
       <div className={`chat-scroll min-h-0 flex-1 overflow-y-auto px-3 pt-2 pb-4 ${fill === "panel" ? "chat-scroll-tight" : "sm:px-5"}`} tabIndex={0} aria-label="Updates, newest first">
         {items.length === 0 ? (
-          <p className="grid h-full place-items-center text-15 text-ink-soft">No photos yet</p>
+          <div className="grid h-full content-center justify-items-center gap-2 px-4 py-8 text-center">
+            <span className="grid size-12 place-items-center rounded-full bg-ink/8 text-ink-soft" aria-hidden>
+              <CameraIcon size={24} />
+            </span>
+            <p className="text-17 font-semibold text-ink">No photos yet</p>
+            <p className="max-w-[16rem] text-15 text-ink-soft">
+              {role === "site" && open
+                ? "Post the first photos from the open stage."
+                : "Photos and videos from the site show here as the site team posts them."}
+            </p>
+          </div>
+
         ) : (
-          <ol className="grid gap-3">
+          // One track that cannot grow past the panel, so a post's photos shrink to it instead of
+          // pushing the card out under the scrollbar.
+          <ol className="grid grid-cols-[minmax(0,1fr)] gap-3">
+
             {items.map((item) => {
               const photos = photosOfItem(item);
               const person = firm.person(item.by);
@@ -95,7 +109,7 @@ export function SiteFeed({
               const caption = `${item.byName}, ${when}${item.stage ? ` · Stage ${item.stage}` : ""}`;
               return (
                 <li key={item.id}>
-                  <article className="glass-inner grid gap-2 p-2.5">
+                  <article className="glass-inner grid grid-cols-[minmax(0,1fr)] gap-2 p-2.5">
                     <p className="flex flex-wrap items-baseline gap-x-2 px-1 text-13">
                       <span className="font-semibold" style={{ color: colourOf(item.by) }}>
                         {item.byName}

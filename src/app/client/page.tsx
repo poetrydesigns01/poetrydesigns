@@ -114,7 +114,7 @@ export default function ClientHome() {
 
           <NpsCard />
 
-          <div className="grid gap-4 md:grid-cols-2 lg:gap-5">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2 lg:gap-5">
             <NextActionCard actions={home.actions} count={home.count} />
             <NextStepCard step={step} />
           </div>
@@ -144,7 +144,7 @@ export default function ClientHome() {
 
         <NpsCard />
 
-        <div className="grid gap-4 md:grid-cols-2 lg:gap-5">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2 lg:gap-5">
           <NextActionCard actions={home.actions} count={home.count} />
           <ElevationPanel
             progress={home.progress}

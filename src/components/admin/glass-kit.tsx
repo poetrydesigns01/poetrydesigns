@@ -4,7 +4,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import type { Tone } from "@/lib/portal";
 import { ageWords } from "@/lib/firm";
 import { inr } from "@/lib/format";
@@ -214,16 +214,33 @@ export function Segments<T extends string>({
   /** On a phone keep one line that scrolls sideways, rather than wrapping. */
   scroll?: boolean;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // A line that scrolls keeps the chosen segment in sight (it may sit past the edge), moving
+  // the line only, never the page.
+  useEffect(() => {
+    const row = ref.current;
+    if (!scroll || !row || row.scrollWidth <= row.clientWidth) return;
+    const on = row.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!on) return;
+    const left = on.offsetLeft - row.offsetLeft;
+    if (left < row.scrollLeft || left + on.offsetWidth > row.scrollLeft + row.clientWidth - 24) {
+      row.scrollLeft = Math.max(0, left - 24);
+    }
+  }, [scroll, value]);
   return (
     <div
+      ref={ref}
       role="group"
       aria-label={label}
+      // The line that scrolls fades at its right edge, as the finance filter bars do, so a cut
+      // chip reads as "more this way", not as clipped.
       className={`glass flex max-w-full gap-1 rounded-3xl p-1 ${
         scroll
-          ? "max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:rounded-full max-sm:[scrollbar-width:none] sm:flex-wrap max-sm:[&::-webkit-scrollbar]:hidden max-sm:[&>button]:shrink-0"
+          ? "max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:rounded-full max-sm:[scrollbar-width:none] max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-1.5rem),transparent)] sm:flex-wrap max-sm:[&::-webkit-scrollbar]:hidden max-sm:[&>button]:shrink-0"
           : "flex-wrap"
       }`}
     >
+
       {options.map((o) => {
         const on = o.id === value;
         return (
@@ -232,7 +249,7 @@ export function Segments<T extends string>({
             type="button"
             aria-pressed={on}
             onClick={() => onChange(o.id)}
-            className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full px-4 text-15 ${
+            className={`inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-15 ${
               on ? "bg-rosewood font-semibold text-lime" : "text-ink hover:bg-white/60"
             }`}
           >

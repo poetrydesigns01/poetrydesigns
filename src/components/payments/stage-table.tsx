@@ -27,7 +27,7 @@ import { CheckIcon, ClockIcon, LetterIcon, LockIcon } from "./icons";
 
 const ROW =
   "grid grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-3 " +
-  "md:grid-cols-[2.25rem_minmax(0,1fr)_7.5rem_8.5rem_10rem] lg:grid-cols-[2.25rem_minmax(0,1fr)_7.5rem_7.5rem_8.5rem_9.5rem]";
+  "md:grid-cols-[2.25rem_minmax(0,1fr)_7.5rem_8.5rem_10rem] lg:grid-cols-[2.25rem_minmax(0,1fr)_9.5rem_7.5rem_8.5rem_9.5rem]";
 
 /**
  * The date the client reads for an instalment: the letter's due date once a letter is raised
@@ -190,7 +190,7 @@ function StageRow({
           {stage.instalmentLabel}
           {percent !== undefined && <span className="figure font-normal text-ink-soft"> · {percent}%</span>}
         </span>
-        <span className="truncate text-13 text-ink-soft">
+        <span className="line-clamp-2 text-13 text-ink-soft sm:line-clamp-1">
           {stage.unlocks ? (
             <>
               <span className="sr-only">Opens </span>
@@ -205,7 +205,7 @@ function StageRow({
         <span className="figure text-13 text-ink-soft lg:hidden">{dueWords(stage)}</span>
       </span>
 
-      <span className="figure hidden text-15 text-ink lg:block">{dueWords(stage)}</span>
+      <span className="figure hidden whitespace-nowrap text-15 text-ink lg:block">{dueWords(stage)}</span>
 
       <span className={`figure text-right text-15 md:pr-4 ${stage.locked ? "text-ink-soft" : "text-ink"}`}>{inr(stage.total)}</span>
 

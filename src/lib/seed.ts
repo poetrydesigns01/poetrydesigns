@@ -219,7 +219,7 @@ const sampleSets = new Map<number, SeedSet>();
  * weekly site uploads (`progress[].at`, `progressFrom`), which move by whole weeks
  * (saturdayShift) so they stay on Saturdays. The site staff's own photo posts tell the same site
  * work as those uploads, so they move by the same whole weeks and keep their order with them
- * ("slab cast today" before the Saturday photos of the slab curing); one that would land after
+ * (a post about a pour before the Saturday photos of it); one that would land after
  * the tab's day is held on it. Worked out once per shift.
  */
 function sampleSet(shift: number): SeedSet {

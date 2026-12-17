@@ -65,7 +65,7 @@ export function WorkOrders({
         caption={title}
         rows={orders}
         rowKey={(w) => w.id}
-        wide="lg"
+        wide="@4xl"
         empty="No labour or services asked for."
         chip={(w) => <StatusChip tone={w.tone}>{w.statusWords}</StatusChip>}
         lead={(w) => <Trade w={w} />}
@@ -74,10 +74,12 @@ export function WorkOrders({
           {
             label: "Task",
             cell: (w) => (
-              <span className="grid font-normal">
+              // Room for a task's name and its house on one line each, however many columns follow.
+              <span className="grid min-w-36 font-normal">
                 <span className="truncate">{w.taskTitle}</span>
-                <span className="text-13 text-ink-soft">{firm.project(w.projectId)?.name}</span>
+                <span className="truncate text-13 text-ink-soft">{firm.project(w.projectId)?.name}</span>
               </span>
+
             ),
           },
           { label: "Start", cell: (w) => <Start w={w} />, width: "w-32" },

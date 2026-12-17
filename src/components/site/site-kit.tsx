@@ -200,7 +200,8 @@ export function StatStrip({ label, items }: { label: string; items: StatItem[] }
               >
                 {s.value}
               </span>
-              <span className="truncate text-13 text-ink-soft">{s.label}</span>
+              {/* Two lines before a label loses the words its figure depends on ("before GST"). */}
+              <span className="line-clamp-2 text-13 leading-snug text-ink-soft">{s.label}</span>
             </span>
           </>
         );

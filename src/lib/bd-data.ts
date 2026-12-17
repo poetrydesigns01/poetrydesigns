@@ -224,34 +224,6 @@ export const seedProspects: ProspectSeed[] = [
     levels: [{ level: 1, at: "2026-10-24T11:00" }],
   },
   {
-    id: "pr-06",
-    advisor: "kavya",
-    registeredAt: "2026-11-10T12:30",
-    enquiry: {
-      ...BASE,
-      capture: "phone",
-      owner: "Rahul Hegde",
-      layoutName: "Hennur Gardens",
-      locality: "Hennur",
-      service: "design",
-      assetClass: "villa",
-      occupation: "Restaurateur",
-      plotDimensions: "30 x 40 ft",
-      plotArea: 1200,
-      facing: "S",
-      startBy: "",
-      email: "rahul.hegde@example.com",
-      phone: "+91 90080 64431",
-      bedrooms: 3,
-      carParks: 1,
-      product: "conventional",
-      budget: 5000000,
-      enquiredOn: "2026-11-10",
-      familySize: 4,
-    },
-    levels: [],
-  },
-  {
     // Kavya's: signed up on 9 Nov; her draft (new-3) waits for Rohan to approve the rate.
     id: "pr-12",
     advisor: "kavya",
@@ -290,37 +262,8 @@ export const seedProspects: ProspectSeed[] = [
       signUp: { amount: 375830, on: "2026-11-09", reference: "UTR ...4120" },
     },
   },
-  // New leads from Meta's lead forms in the last two days: nobody has called them yet. They
-  // come in to the Business Head, who keeps one or gives it to an executive.
-  {
-    id: "pr-14",
-    advisor: "rohan",
-    registeredAt: "2026-11-11T08:05",
-    enquiry: {
-      ...BASE,
-      capture: "online",
-      source: "instagram",
-      owner: "Tanvi Shetty",
-      layoutName: "Devanahalli Aero Greens",
-      locality: "Devanahalli",
-      service: "turnkey",
-      assetClass: "villa",
-      occupation: "Interior stylist",
-      plotDimensions: "40 x 60 ft",
-      plotArea: 2400,
-      facing: "N",
-      startBy: "2027-06-01",
-      email: "tanvi.shetty@example.com",
-      phone: "+91 97410 62289",
-      bedrooms: 4,
-      carParks: 2,
-      product: "eco",
-      budget: 9000000,
-      enquiredOn: "2026-11-11",
-      familySize: 3,
-    },
-    levels: [],
-  },
+  // A new lead from Meta's lead forms: nobody has called it yet. New leads come in to the
+  // Business Head, who keeps one or gives it to an executive.
   {
     // Came in to Rohan, who gave it to Kavya the same afternoon.
     id: "pr-15",
@@ -597,43 +540,6 @@ export const seedDeskEvents: SeedDeskEvent[] = [
     reference: "UTR ...4410",
     on: "2026-10-16",
   },
-  // Fernandes: 2 hours before handover, paid.
-  {
-    id: "s-req-14",
-    at: "2026-06-02T18:00",
-    by: "kavya",
-    kind: "client-request.raised",
-    request: { id: "req-fernandes-1", projectId: "fernandes", stage: "m9", type: "hours", hours: 2, title: "2 more advisory hours", askedBy: "Neil Fernandes" },
-  },
-  {
-    id: "s-req-15",
-    at: "2026-06-03T09:30",
-    by: "vikram",
-    kind: "client-request.approved",
-    projectId: "fernandes",
-    requestId: "req-fernandes-1",
-    fee: { hours: 2, rate: 3500, amount: 7000, gst: 1260, total: 8260 },
-  },
-  { id: "s-req-16", at: "2026-06-03T19:00", by: "kavya", kind: "fee.approved", projectId: "fernandes", requestId: "req-fernandes-1" },
-  {
-    id: "s-req-17",
-    at: "2026-06-05T10:00",
-    by: "divya",
-    kind: "fee.billed",
-    projectId: "fernandes",
-    requestId: "req-fernandes-1",
-    invoiceNo: "PD/AF/2025-26/0014",
-  },
-  {
-    id: "s-req-18",
-    at: "2026-06-08T12:00",
-    by: "divya",
-    kind: "fee.received",
-    projectId: "fernandes",
-    requestId: "req-fernandes-1",
-    reference: "UTR ...2290",
-    on: "2026-06-08",
-  },
   // Sharma: Vikram, its Project Head, invited Ananya to help with the concept plan.
   {
     id: "s-arch-1",
@@ -647,16 +553,9 @@ export const seedDeskEvents: SeedDeskEvent[] = [
   // Client feedback after milestones (and at handover).
   ...(
     [
-      ["fernandes", 3, 8, "2025-11-25T20:00", undefined],
-      ["fernandes", 6, 9, "2026-01-20T19:30", undefined],
-      ["fernandes", 10, 9, "2026-06-15T18:00", undefined],
       ["fernandes", NPS_HANDOVER, 10, "2026-08-16T11:00", "Smooth handover. The keys came with a full set of drawings."],
-      ["bhat", 2, 8, "2026-08-20T20:00", undefined],
-      ["bhat", 3, 6, "2026-09-16T21:10", "Extra steel was billed without asking us first."],
       ["bhat", 4, 5, "2026-10-03T19:45", "The granite cost was a surprise."],
       ["iyer", NPS_DESIGN, 10, "2026-07-12T21:00", undefined],
-      ["iyer", 1, 9, "2026-08-31T20:30", undefined],
-      ["iyer", 2, 9, "2026-10-05T21:15", undefined],
       ["iyer", 3, 9, "2026-10-26T20:45", "Love the weekly photos."],
     ] as [ProjectId, number, number, string, string | undefined][]
   ).map(
@@ -682,12 +581,7 @@ type ContactSeed = { projectId: ProjectId; from: string; at: string; repliedBy: 
 
 export const seedContacts: ContactSeed[] = [
   { projectId: "bhat", from: "Sunil Bhat", at: "2026-10-02T18:00", repliedBy: "kavya", repliedAt: "2026-10-04T11:00" },
-  { projectId: "bhat", from: "Kavitha Bhat", at: "2026-10-22T20:30", repliedBy: "lakshmi", repliedAt: "2026-10-23T09:45" },
-  // Answered by phone the next morning: the sample's chat holds no message from him to reply to.
-  { projectId: "bhat", from: "Sunil Bhat", at: "2026-11-09T19:10", repliedBy: "kavya", repliedAt: "2026-11-10T10:15" },
   { projectId: "iyer-cottage", from: "Meera Iyer", at: "2026-10-20T21:30", repliedBy: "rohan", repliedAt: "2026-10-21T09:00" },
-  { projectId: "sharma", from: "Rakesh Sharma", at: "2026-11-08T17:00", repliedBy: "rohan", repliedAt: "2026-11-08T17:40" },
-  { projectId: "fernandes", from: "Neil Fernandes", at: "2026-09-10T11:00", repliedBy: "kavya", repliedAt: "2026-09-10T15:00" },
   { projectId: "iyer", from: "Meera Iyer", at: "2026-09-14T22:00", repliedBy: "vikram", repliedAt: "2026-09-15T09:40" },
 ];
 

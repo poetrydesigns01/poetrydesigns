@@ -166,7 +166,6 @@ export const ANCHORS: Record<string, { storey: number; x: number; y: number; gro
   "design:kitchen-spec": at("design:kitchen-spec", 1, 351, 326),
   // Stands on the terrace, which is the top of the first floor, on the clear slab beside the tub.
   "change:terrace-jacuzzi": at("change:terrace-jacuzzi", 2, 98, 150),
-  "change:living-glazing": at("change:living-glazing", 1, 235, 300),
   "change:study-room": at("change:study-room", 2, 454, 214),
   "design:first-floor-plan": at("design:first-floor-plan", 2, 96, 214),
   "design:ground-floor-plan": at("design:ground-floor-plan", 1, 125, 330),
@@ -178,7 +177,6 @@ export const ANCHORS: Record<string, { storey: number; x: number; y: number; gro
 export const GHOSTS: Record<string, { storey: number; box?: Rect; outline?: Rect; replaces?: Rect; band?: Line }> = {
   // A six-seater tub is about a metre tall and two and a half long, at 33 units to a metre.
   "terrace-jacuzzi": { storey: 2, box: rect(112, 118, 84, 34), band: line(104, 152, 204, 152) },
-  "living-glazing": { storey: 1, outline: rect(122, 280, 238, 92), replaces: rect(140, 286, 190, 86) },
 };
 
 const ALL_PASSES: Pass[] = ["plaster", "kota", "teak", "paint", "nameplate"];

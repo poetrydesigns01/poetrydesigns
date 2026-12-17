@@ -182,7 +182,8 @@ function NameMenu({
         >
           {initialsOf(name)}
         </span>
-        <span className="max-sm:sr-only">{name}</span>
+        {/* From 1024 to 1279 px the places need the bar's width: the initials say who it is. */}
+        <span className="max-sm:sr-only lg:max-xl:sr-only">{name}</span>
         <Count count={hours} />
       </summary>
       <ul className="glass-pop absolute right-0 top-full z-40 mt-2 w-[min(17rem,calc(100vw-32px))] p-1.5 text-ink">
@@ -284,7 +285,9 @@ export function ClientNav() {
           <Link href="/client" className="flex min-h-11 min-w-0 items-center lg:shrink-0">
             <Brand context={houseName} layout="adaptive" />
           </Link>
-          <nav aria-label="Main" className="hidden min-w-0 flex-1 justify-center gap-1 lg:flex">
+          {/* Centred while the places fit, else from the left edge (safe), never under the logo. */}
+          <nav aria-label="Main" className="hidden min-w-0 flex-1 gap-1 [justify-content:safe_center] lg:flex">
+
             {PLACES.map((place) => (
               <Link
                 key={place.href}

@@ -103,12 +103,14 @@ export function ArchitectDrawings() {
   }
 
   const head = postHolder(firm, "headArchitect");
+  const headline = rows.length > 0 ? `${rows.length} waiting on you` : "Nothing waiting";
   return (
     <>
       <StaffBoard
         place="Drawings"
-        headline={rows.length > 0 ? `${rows.length} waiting on you` : "Nothing waiting"}
-        state={inbox.words}
+        headline={headline}
+        // Said once: a subline that only repeats the headline is left out.
+        state={inbox.words && inbox.words !== headline ? inbox.words : undefined}
         chip={false}
         primary={shelf}
       />

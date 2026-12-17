@@ -30,7 +30,6 @@ export const REQUEST_LEAD_DAYS = 7;
 export const changeStartsAt: Record<string, number> = {
   "study-room": 1,
   "terrace-jacuzzi": 6,
-  "living-glazing": 10,
 };
 
 // ---- Design items ----
@@ -238,13 +237,8 @@ type WorkOrderSeed = {
 
 export const seedWorkOrders: WorkOrderSeed[] = [
   { id: "WO-2026-040", projectId: "iyer", taskId: "iyer-m4-ff-blocks", trade: "Masonry crew", crew: "Mallesh and team", days: 24, startOn: "2026-10-28", status: "on-site", requestedAt: "2026-10-16T09:00", by: "suresh" },
-  { id: "WO-2026-041", projectId: "iyer", taskId: "iyer-m4-ff-blocks", trade: "Curing helper", crew: "Ramesh", days: 21, startOn: "2026-10-23", status: "on-site", requestedAt: "2026-10-21T09:00", by: "suresh" },
   { id: "WO-2026-042", projectId: "iyer", taskId: "iyer-m4-door-frames", trade: "Carpenter", days: 3, startOn: "2026-11-19", status: "requested", requestedAt: "2026-11-09T08:30", by: "suresh" },
   { id: "WO-2026-043", projectId: "iyer", taskId: "iyer-m5-ff-slab", trade: "Shuttering crew", crew: "Mallesh and team", days: 6, startOn: "2026-11-23", status: "booked", requestedAt: "2026-11-04T09:30", by: "suresh" },
-  { id: "WO-2026-044", projectId: "iyer", taskId: "iyer-m5-ff-slab", trade: "Bar bending crew", days: 5, startOn: "2026-11-26", status: "requested", requestedAt: "2026-11-10T08:10", by: "manjunath" },
-  { id: "WO-2026-045", projectId: "iyer", taskId: "iyer-m5-ff-slab", trade: "Pour crew and pump", days: 1, startOn: "2026-12-03", status: "requested", requestedAt: "2026-11-10T08:35", by: "manjunath" },
-  { id: "WO-2026-047", projectId: "bhat", taskId: "bhat-m4-ff-blocks", trade: "Masonry crew", crew: "Shivappa and team", days: 24, startOn: "2026-10-12", status: "on-site", requestedAt: "2026-10-05T09:00", by: "ravi" },
-  { id: "WO-2026-048", projectId: "bhat", taskId: "bhat-m5-ff-slab", trade: "Shuttering crew", days: 6, startOn: "2026-11-23", status: "booked", requestedAt: "2026-11-06T09:00", by: "ravi" },
 ];
 
 /** A material a task will need that has not been requested yet. `material` is a catalogue id. */
@@ -281,7 +275,7 @@ export const seedSiteTasks: SiteTaskSeed[] = [
     area: "First floor",
     requests: ["MR-2026-0138", "MR-2026-0127", "MR-2026-0136"],
     materials: [{ material: "blocks", sub: "6 inch", qty: 1200, unit: "nos", neededBy: "2026-11-16" }],
-    workOrders: ["WO-2026-040", "WO-2026-041"],
+    workOrders: ["WO-2026-040"],
   }),
   siteTask("iyer", "m4-door-frames", {
     area: "All floors",
@@ -300,21 +294,14 @@ export const seedSiteTasks: SiteTaskSeed[] = [
       { material: "aggregate", sub: "20 mm", qty: 900, unit: "cu ft", neededBy: "2026-12-01" },
       { material: "sand", sub: "M-sand for concrete", qty: 700, unit: "cu ft", neededBy: "2026-12-01" },
     ],
-    workOrders: ["WO-2026-043", "WO-2026-044", "WO-2026-045"],
+    workOrders: ["WO-2026-043"],
   }),
   // Bhat Residence: stage 4 still open and late; stage 5 waits on it.
   siteTask("bhat", "m4-ff-blocks", {
     area: "First floor",
     requests: ["MR-2026-0141"],
     materials: [],
-    workOrders: ["WO-2026-047"],
-  }),
-  siteTask("bhat", "m4-door-frames", { area: "All floors", requests: [], materials: [], workOrders: [] }),
-  siteTask("bhat", "m5-ff-slab", {
-    area: "First floor roof",
-    requests: [],
-    materials: [],
-    workOrders: ["WO-2026-048"],
+    workOrders: [],
   }),
 ];
 

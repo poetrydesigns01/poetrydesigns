@@ -568,18 +568,6 @@ export const vendors: Vendor[] = [
     ],
   },
   {
-    id: "v04",
-    name: "Ganesh Building Materials",
-    gstin: "29AAGFG1357G1Z4",
-    phone: "+91 98860 11004",
-    area: "Devanahalli",
-    rates: [
-      { material: "aggregate", sub: "20 mm", rate: 58, unit: "cu ft", on: "2026-10-30" },
-      { material: "sand", sub: "M-sand for concrete", rate: 65, unit: "cu ft", on: "2026-10-30" },
-      { material: "cement", sub: "OPC 53 grade", rate: 395, unit: "bag", on: "2026-10-02" },
-    ],
-  },
-  {
     id: "v05",
     name: "Kaveri Sand Suppliers",
     gstin: "29AAHFK9753K1Z1",
@@ -588,41 +576,6 @@ export const vendors: Vendor[] = [
     rates: [
       { material: "sand", sub: "M-sand for concrete", rate: 60, unit: "cu ft", on: "2026-10-28" },
       { material: "sand", sub: "P-sand for plastering", rate: 68, unit: "cu ft", on: "2026-10-28" },
-    ],
-  },
-  {
-    id: "v06",
-    name: "Hosur Concrete Blocks",
-    gstin: "29AAIFH8642H1Z7",
-    phone: "+91 98860 11006",
-    area: "Hosur",
-    rates: [
-      { material: "blocks", sub: "4 inch", rate: 40, unit: "each", on: "2026-11-01" },
-      { material: "blocks", sub: "6 inch", rate: 48, unit: "each", on: "2026-09-12" },
-      { material: "blocks", sub: "8 inch", rate: 56, unit: "each", on: "2026-09-12" },
-    ],
-  },
-  {
-    id: "v07",
-    name: "Tile Mart Bengaluru",
-    gstin: "29AAJFT7531T1Z3",
-    phone: "+91 98860 11007",
-    area: "Hebbal",
-    rates: [
-      { material: "tiles", sub: "Vitrified 800 × 800 mm", rate: 60, unit: "sq ft", on: "2026-10-30" },
-      { material: "tiles", sub: "Vitrified 600 × 600 mm", rate: 62, unit: "sq ft", on: "2026-09-30" },
-      { material: "tiles", sub: "Anti-skid 300 × 300 mm", rate: 58, unit: "sq ft", on: "2026-09-30" },
-    ],
-  },
-  {
-    id: "v08",
-    name: "Volt Electricals",
-    gstin: "29AAKFV6420V1Z6",
-    phone: "+91 98860 11008",
-    area: "SP Road",
-    rates: [
-      { material: "conduit", sub: "25 mm", rate: 145, unit: "length", on: "2026-09-18" },
-      { material: "conduit", sub: "20 mm", rate: 118, unit: "length", on: "2026-09-18" },
     ],
   },
 ];
@@ -1121,8 +1074,6 @@ export const seedReceipts: Receipt[] = [
   { id: "r-iyer-0", projectId: "iyer", n: 0, amount: 490880, source: "client", reference: "UTR ...2214", on: "2026-05-27", by: "divya" },
   { id: "r-iyer-1a", projectId: "iyer", n: 1, amount: 1300000, source: "bank", reference: "UTR ...8812", on: "2026-07-16", by: "divya" },
   { id: "r-iyer-1b", projectId: "iyer", n: 1, amount: 264680, source: "client", reference: "UTR ...8830", on: "2026-07-16", by: "divya" },
-  { id: "r-iyer-2a", projectId: "iyer", n: 2, amount: 1300000, source: "bank", reference: "UTR ...0417", on: "2026-09-07", by: "divya" },
-  { id: "r-iyer-2b", projectId: "iyer", n: 2, amount: 241670, source: "client", reference: "UTR ...0433", on: "2026-09-07", by: "divya" },
   { id: "r-bhat-6a", projectId: "bhat", n: 6, amount: 590000, source: "bank", reference: "UTR ...6120", on: "2026-11-10", by: "divya" },
 ];
 
@@ -1158,17 +1109,6 @@ export const seedBills: BillSeed[] = [
     gst: 8100,
     on: "2026-10-12",
     label: "Soil test, Geo Soil Labs",
-  },
-  {
-    id: "b-cottage-survey",
-    projectId: "iyer-cottage",
-    n: 0,
-    vendorName: "Survey Point",
-    billNo: "SP/1044",
-    amount: 40000,
-    gst: 7200,
-    on: "2026-10-14",
-    label: "Plot survey, Survey Point",
   },
   {
     id: "b-bct-1126",
@@ -1255,19 +1195,6 @@ export const seedRequests: RequestSeed[] = [
     deliveredBy: "suresh",
   },
   {
-    no: "MR-2026-0130",
-    projectId: "bhat",
-    n: 7,
-    by: "ravi",
-    at: "2026-10-29T09:10",
-    neededBy: "2026-11-20",
-    lines: [
-      { id: "0130-1", material: "tiles", sub: "Vitrified 800 × 800 mm", qty: 2500, unit: "sq ft", outsideEstimate: false },
-    ],
-    seenAt: "2026-10-29T14:00",
-    seenBy: "prakash",
-  },
-  {
     no: "MR-2026-0136",
     projectId: "iyer",
     n: 4,
@@ -1318,17 +1245,6 @@ export const seedPos: PoSeed[] = [
     lines: [{ lineId: "0127-1", qty: 1960, rate: 60, gstPercent: 18 }],
     file: "PO-2026-0409.pdf (sample)",
     billIn: "2026-11-02",
-  },
-  {
-    no: "PO-2026-0412",
-    requestNo: "MR-2026-0130",
-    projectId: "bhat",
-    n: 7,
-    vendorId: "v07",
-    at: "2026-10-30T11:00",
-    by: "prakash",
-    lines: [{ lineId: "0130-1", qty: 2500, rate: 60, gstPercent: 18 }],
-    file: "PO-2026-0412.pdf (sample)",
   },
   {
     no: "PO-2026-0418",
@@ -1383,7 +1299,7 @@ type RevisionSeed = {
   lands: { n: number; amount: number }[];
 };
 
-/** Raised before the demo. The two on Iyer are the client's pending changes. */
+/** Raised before the demo. CR-2026-007 on Iyer is the client's pending change. */
 export const seedRevisions: RevisionSeed[] = [
   {
     id: "CR-2026-005",
@@ -1396,19 +1312,6 @@ export const seedRevisions: RevisionSeed[] = [
     raisedBy: "vikram",
     changeId: "study-room",
     lands: [],
-  },
-  {
-    id: "CR-2026-006",
-    projectId: "iyer",
-    item: "Larger living room windows",
-    amount: 84000,
-    days: 4,
-    specSheet: "W-02, revised window schedule",
-    raisedAt: "2026-11-03T15:30",
-    raisedBy: "vikram",
-    changeId: "living-glazing",
-    heldUntil: "2026-11-18",
-    lands: [{ n: 10, amount: 84000 }],
   },
   {
     id: "CR-2026-007",
@@ -1519,77 +1422,6 @@ export const seedTasks: TaskSeed[] = [
     }),
   ),
   {
-    id: "t6",
-    title: "Verandah section",
-    project: "Iyer Farm Cottage",
-    deliverable: "PDF drawing",
-    assignedBy: "lakshmi",
-    assignedOn: "2026-11-09",
-    status: "in-progress",
-    loggedHours: 3,
-    person: "karan",
-    projectId: "iyer-cottage",
-    kind: "work",
-    dueAt: "2026-11-12T18:00",
-  },
-  {
-    id: "t7",
-    title: "Concept plan",
-    project: "Sharma Villa",
-    deliverable: "PDF and images",
-    // Set by Sharma's Project Head, who reviews it (Lakshmi is not on Sharma).
-    assignedBy: "vikram",
-    assignedOn: "2026-11-10",
-    status: "planned",
-    loggedHours: 0,
-    person: "karan",
-    projectId: "sharma",
-    kind: "work",
-    dueAt: "2026-11-16T18:00",
-  },
-  {
-    id: "t8",
-    title: "Block work check visit",
-    project: "Iyer Residence",
-    deliverable: "Site note in the thread",
-    assignedBy: "shalini",
-    assignedOn: "2026-11-10",
-    status: "planned",
-    loggedHours: 0,
-    person: "vikram",
-    projectId: "iyer",
-    kind: "work",
-    dueAt: "2026-11-13T17:00",
-  },
-  {
-    id: "s1",
-    title: "Bar bending schedule check, second floor slab",
-    project: "Iyer Residence",
-    deliverable: "Checked schedule and one photo in the thread",
-    assignedBy: "vikram",
-    assignedOn: "2026-11-09",
-    status: "in-progress",
-    loggedHours: 1,
-    person: "suresh",
-    projectId: "iyer",
-    kind: "work",
-    dueAt: "2026-11-11T17:00",
-  },
-  {
-    id: "m1",
-    title: "Log moisture readings on the first floor slab",
-    project: "Iyer Residence",
-    deliverable: "Readings sheet (PDF)",
-    assignedBy: "suresh",
-    assignedOn: "2026-11-07",
-    status: "in-progress",
-    loggedHours: 1.5,
-    person: "manjunath",
-    projectId: "iyer",
-    kind: "work",
-    dueAt: "2026-11-11T18:00",
-  },
-  {
     id: "m2",
     title: "Measure the door frame openings, first floor",
     project: "Iyer Residence",
@@ -1606,7 +1438,6 @@ export const seedTasks: TaskSeed[] = [
     short: "door frame measurement",
   },
   consultation("c-iyer", "iyer", "Iyer Residence", "vikram"),
-  consultation("c-cottage", "iyer-cottage", "Iyer Farm Cottage", "lakshmi"),
 ];
 
 const NAME_TO_ID: Record<string, PersonId> = { "Ananya Rao": "ananya", "Vikram Desai": "vikram" };
@@ -1623,11 +1454,6 @@ export const seedTime: TimeEntry[] = [
       ["ananya", "t4", "iyer", "2026-11-09", 2],
       ["ananya", "t1", "iyer", "2026-11-10", 1],
       ["ananya", "t1", "iyer", "2026-11-11", 1],
-      ["karan", "t6", "iyer-cottage", "2026-11-09", 1.5],
-      ["karan", "t6", "iyer-cottage", "2026-11-10", 1.5],
-      ["suresh", "s1", "iyer", "2026-11-10", 1],
-      ["manjunath", "m1", "iyer", "2026-11-09", 0.5],
-      ["manjunath", "m1", "iyer", "2026-11-10", 1],
       ["manjunath", "m2", "iyer", "2026-11-06", 1.5],
       ["manjunath", "m2", "iyer", "2026-11-10", 1.5],
     ] as [PersonId, string, ProjectId, string, number][]
@@ -1682,19 +1508,6 @@ export const performance: PerformanceRow[] = [
     ],
   },
   {
-    person: "karan",
-    tasks: 11,
-    onTime: 6,
-    late: 5,
-    onTimePercent: 55,
-    avgRevisions: 1.8,
-    avgDays: 4.4,
-    byCategory: [
-      { category: "city-villa", words: "6 tasks, 3.1 days, 67% on time" },
-      { category: "farmhouse", words: "5 tasks, 6.0 days, 40% on time" },
-    ],
-  },
-  {
     person: "manjunath",
     tasks: 9,
     onTime: 8,
@@ -1728,13 +1541,6 @@ export const courses: Partial<Record<PersonId, CourseBlock[]>> = {
     { title: "Portico column detail", projectId: "iyer", assigned: "2026-10-14", due: "2026-10-20", accepted: "2026-10-24", revisions: 2, lateDays: 4 },
     { title: "Kitchen specification, first version", projectId: "iyer", assigned: "2026-10-28", due: "2026-11-04", accepted: "2026-11-05", revisions: 1, lateDays: 1 },
     { title: "Second floor and terrace plan, second version", projectId: "iyer", assigned: "2026-11-02", due: "2026-11-09", accepted: "2026-11-09", revisions: 0, lateDays: 0 },
-  ],
-  karan: [
-    { title: "Roof truss layout", projectId: "iyer-cottage", assigned: "2026-10-12", due: "2026-10-19", accepted: "2026-10-26", revisions: 2, lateDays: 7 },
-    { title: "Farm cottage concept plan", projectId: "iyer-cottage", assigned: "2026-10-13", due: "2026-10-23", accepted: "2026-10-29", revisions: 2, lateDays: 6 },
-    { title: "Staircase section", projectId: "bhat", assigned: "2026-10-19", due: "2026-10-26", accepted: "2026-10-26", revisions: 0, lateDays: 0 },
-    { title: "Electrical layout, ground floor", projectId: "bhat", assigned: "2026-10-27", due: "2026-11-02", accepted: "2026-11-04", revisions: 1, lateDays: 2 },
-    { title: "Kitchen elevation", projectId: "iyer-cottage", assigned: "2026-11-02", due: "2026-11-06", accepted: "2026-11-10", revisions: 1, lateDays: 4 },
   ],
 };
 
@@ -1823,16 +1629,6 @@ export type ChatImage = {
 
 export const seedPosts: Post[] = [
   {
-    id: "p1",
-    projectId: "iyer",
-    by: "meera",
-    at: "2026-06-12T20:05",
-    text: "Meera Iyer approved the study next to the master bedroom. Recorded as Addendum 1.",
-    photos: [],
-    storey: "first",
-    kind: "decision",
-  },
-  {
     id: "p2",
     projectId: "iyer",
     by: "meera",
@@ -1850,16 +1646,6 @@ export const seedPosts: Post[] = [
     text: "Yes. The site team will keep two samples at site from 10 am.",
     photos: [],
     storey: null,
-    kind: "post",
-  },
-  {
-    id: "p4",
-    projectId: "iyer",
-    by: "suresh",
-    at: "2026-10-22T17:30",
-    text: "Ground floor roof slab cast today. Curing starts tomorrow for 21 days.",
-    photos: ["slab-pour", "shuttering", "curing"],
-    storey: "ground",
     kind: "post",
   },
   {
@@ -1924,14 +1710,11 @@ export const seedLog: LogEntry[] = [
   { id: "l2", at: "2026-05-26T18:20", by: "meera", projectId: "iyer", kind: "client", action: "Approved the payment schedule, sign-up and 10 instalments." },
   { id: "l6", at: "2026-06-12T20:05", by: "meera", projectId: "iyer", kind: "client", action: "Approved the study, Addendum 1, +₹3,90,000 and 9 days." },
   { id: "l3", at: "2026-06-24T20:45", by: "meera", projectId: "iyer", kind: "client", action: "Approved the final draft floor plan, version 1." },
-  { id: "l4", at: "2026-07-01T21:00", by: "meera", projectId: "iyer", kind: "client", action: "Approved the 3D final elevation, version 1." },
-  { id: "l7", at: "2026-07-02T20:10", by: "meera", projectId: "iyer", kind: "client", action: "Approved the design and cost, pre structure." },
   { id: "l9", at: "2026-07-10T21:00", by: "meera", projectId: "iyer", kind: "client", action: "Approved the revised pricing." },
   { id: "l8", at: "2026-07-13T18:40", by: "meera", projectId: "iyer", kind: "client", action: "Approved payment for Instalment 1, ₹15,64,680." },
   { id: "l10", at: "2026-09-01T21:02", by: "meera", projectId: "iyer", kind: "client", action: "Approved payment for Instalment 2, ₹15,41,670." },
   { id: "l26", at: "2026-09-28T20:15", by: "meera", projectId: "iyer", kind: "client", action: "Approved payment for Instalment 3, ₹10,27,780." },
   { id: "l27", at: "2026-10-13T19:40", by: "meera", projectId: "iyer", kind: "client", action: "Approved payment for Instalment 4, ₹10,27,780." },
-  { id: "l28", at: "2026-10-03T19:30", by: "meera", projectId: "iyer-cottage", kind: "client", action: "Approved the payment schedule, sign-up and 10 instalments." },
   {
     id: "l11",
     at: "2026-09-16T21:20",
@@ -1950,8 +1733,6 @@ export const seedLog: LogEntry[] = [
     action: "Gave Divya Shenoy finance access on all projects.",
     reason: "She records bills and payments.",
   },
-  { id: "l15", at: "2026-11-02T08:10", by: "suresh", projectId: "iyer", kind: "staff", action: "Raised MR-2026-0136." },
-  { id: "l16", at: "2026-11-02T09:12", by: "prakash", projectId: "iyer", kind: "staff", action: "Marked MR-2026-0136 seen." },
   {
     id: "l17",
     at: "2026-11-05T10:05",
@@ -2147,8 +1928,6 @@ export const seedDrafts: Draft[] = [
       ],
     },
   },
-  { id: "new", startedAt: "", by: "rohan" },
-  { id: "new-2", startedAt: "", by: "rohan" },
   // Kavya's: Ritu Bhandari paid the sign-up on 9 Nov. Her ₹2,450 is under the ₹2,600 sheet (CB8)
   // and waits for Rohan's approval (pricing-data.ts seedRateEvents), so the agreement waits too.
   {

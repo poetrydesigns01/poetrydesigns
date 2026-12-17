@@ -152,10 +152,10 @@ export function DrawingRegister({
                       <span className="lettering block text-ink-soft">Design</span>
                       <span className="block truncate text-17 font-semibold text-ink">Client design sheets</span>
                     </span>
-                    <span className="figure text-15 text-ink" aria-label={`${group.approved} of ${group.total} approved`}>
+                    <StatusChip tone={chip.tone}>{chip.words}</StatusChip>
+                    <span className="figure w-12 shrink-0 text-right text-15 text-ink" aria-label={`${group.approved} of ${group.total} approved`}>
                       {group.approved}/{group.total}
                     </span>
-                    <StatusChip tone={chip.tone}>{chip.words}</StatusChip>
                   </button>
                   {open && (
                     <div id={panelId} className="mt-2">
@@ -175,11 +175,15 @@ export function DrawingRegister({
               <span className="block truncate text-17 font-semibold text-ink">{s.work}</span>
             </span>
           );
+          // A stage with nothing to open keeps the chevron's room, so every title starts on one line.
           if (s.drawings.length === 0) {
             return (
-              <li key={s.n} id={key} className="glass flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 p-2 px-4 sm:p-3 sm:px-5">
-                {title}
-                <span className="text-13 text-ink-soft">{s.line.words}</span>
+              <li key={s.n} id={key} className="glass p-2 sm:p-3">
+                <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1.5">
+                  <span className="w-4 shrink-0" aria-hidden="true" />
+                  {title}
+                  <span className="text-13 text-ink-soft">{s.line.words}</span>
+                </div>
               </li>
             );
           }
@@ -197,10 +201,12 @@ export function DrawingRegister({
               >
                 <Chevron open={open} />
                 {title}
-                <span className="figure text-15 text-ink" aria-label={`${s.line.issued} of ${s.line.total} issued`}>
+                {/* The pill, then the count in a column of its own, so every count ends on one edge. */}
+                <StatusChip tone={s.line.tone}>{s.line.words}</StatusChip>
+                <span className="figure w-12 shrink-0 text-right text-15 text-ink" aria-label={`${s.line.issued} of ${s.line.total} issued`}>
                   {s.line.issued}/{s.line.total}
                 </span>
-                <StatusChip tone={s.line.tone}>{s.line.words}</StatusChip>
+
                 {needs && <span className="basis-full pl-7 text-13 text-ink-soft">{needs}</span>}
               </button>
               {open && (

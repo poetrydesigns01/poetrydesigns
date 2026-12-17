@@ -98,17 +98,21 @@ export function ProjectChatPanel({ projectId }: { projectId: ProjectId }) {
   const aside = both ? <FeedSwitch value={showing} onChange={setMode} /> : undefined;
   return (
     // As tall as the screen less the 16 px either side the rail keeps, and held in view while
-    // the tab scrolls; the messages scroll inside it.
-    <div className="hidden xl:sticky xl:top-4 xl:mt-4 xl:flex xl:h-[calc(100svh-2rem)] xl:min-h-[28rem] xl:flex-col">
-      {wide ? (
-        showing === "chat" ? (
-          <Chat projectId={projectId} viewer={feeds.viewer} title="Team and client" fill="panel" role={feeds.role} aside={aside} />
+    // the tab scrolls; the messages scroll inside it. The panel sticks inside a column that
+    // reaches down through the staff column's 64 px foot (.staff-main), so at the end of the
+    // page it still has the screen's height to stand in and its head never slides off the top.
+    <div className="hidden xl:-mb-16 xl:block xl:self-stretch">
+      <div className="xl:sticky xl:top-4 xl:mt-4 xl:flex xl:h-[calc(100svh-2rem)] xl:min-h-[28rem] xl:flex-col">
+        {wide ? (
+          showing === "chat" ? (
+            <Chat projectId={projectId} viewer={feeds.viewer} title="Team and client" fill="panel" role={feeds.role} aside={aside} />
+          ) : (
+            <SiteFeed projectId={projectId} role={feeds.role} fill="panel" aside={aside} />
+          )
         ) : (
-          <SiteFeed projectId={projectId} role={feeds.role} fill="panel" aside={aside} />
-        )
-      ) : (
-        <div className="glass h-full" />
-      )}
+          <div className="glass h-full" />
+        )}
+      </div>
     </div>
   );
 }

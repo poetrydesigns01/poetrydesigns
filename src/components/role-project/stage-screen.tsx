@@ -10,7 +10,7 @@ import { InstructionCard } from "@/components/inbox/instruction-card";
 import { useProjectViewer } from "@/components/project/viewer";
 import { StatusChip } from "@/components/register/status-chip";
 import { ProgressPanel } from "@/components/site/progress";
-import { Icon, PanelHead, ProgressBar, byUrgency, taskTone, type IconName } from "@/components/site/site-kit";
+import { Icon, ProgressBar, byUrgency, taskTone, type IconName } from "@/components/site/site-kit";
 import type { Tone } from "@/lib/portal";
 import { CompleteStage, ReopenStage } from "@/components/site/stage-form";
 import { OrderMaterials, StageRequests } from "@/components/site/stage-order";
@@ -19,7 +19,6 @@ import { useDemo, useFirm, useStoreReady } from "@/lib/demo-store";
 import type { PersonId, ProjectId, StaffRole } from "@/lib/firm-data";
 import type { InstructionView } from "@/lib/instructions";
 import type { SiteTaskView } from "@/lib/portal";
-import { projectTitle } from "@/lib/project-label";
 import { drawingAnchor, PROJECT_HREF, STAGE_SECTION } from "@/lib/project-routes";
 import type { SiteChangeView } from "@/lib/site-changes";
 import { ARCHITECT_PLACE_HREF, ARCHITECT_SEND_HREF, SITE_SEND_HREF, instructionAnchor } from "@/lib/staff-routes";
@@ -28,7 +27,8 @@ import { INSTRUCTION_ICON, holdLine, useLocationHash, whenWords } from "./role-k
 
 // One construction stage's own screen (Poetry, 12 Dec, D6): /staff/projects/<id>/stage/<n>. The
 // same screen for the project engineer, the Project Manager and the architect; the office reads
-// it too. One level down from the project screen, with the way back on top.
+// it too. One level down from the project screen; the project's head card above it holds the
+// way back to the project.
 //
 //   - The stage: its work, how far it has got and its clock in words (no money) and, in red, the
 //     customer delay. A held stage says why in a banner that opens the client change or Tasks.
@@ -173,11 +173,9 @@ export function RoleStageScreen({ projectId, n }: { projectId: ProjectId; n: num
   }, [ready, hash]);
 
   if (!project) return null;
-  const back = { label: projectTitle(project, viewer.role), href: PROJECT_HREF.project(projectId) };
   if (!screen) {
     return (
       <div className="site-screen">
-        <BackLink {...back} />
         <section className="glass grid justify-items-center gap-3 px-4 py-10 text-center" role="status">
           <p className="text-17 font-semibold text-ink">There is no stage {Number.isFinite(n) ? n : ""} here</p>
           <p className="text-15 text-ink-soft">A house has ten stages, 1 to 10.</p>
@@ -252,8 +250,6 @@ export function RoleStageScreen({ projectId, n }: { projectId: ProjectId; n: num
 
   return (
     <div className="site-screen @container">
-      <BackLink {...back} />
-
       <section className="glass-strong grid gap-3 p-4 sm:p-5" aria-labelledby={`${ids}-title`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="lettering text-ink-soft">Stage {n} of 10</p>
@@ -321,26 +317,25 @@ export function RoleStageScreen({ projectId, n }: { projectId: ProjectId; n: num
       )}
 
       <FoldPart part={parts[0]} open={openPart === STAGE_SECTION.photos}>
-        <ProgressPanel projectId={projectId} person={me} n={n} />
+        <ProgressPanel projectId={projectId} person={me} n={n} bare />
       </FoldPart>
 
+      {/* The row above already names the part and says how it stands, so what opens under it
+          has no head of its own: only its contents and the way on. */}
       <FoldPart part={parts[1]} open={openPart === STAGE_SECTION.drawings}>
-      <section className="glass grid gap-2 p-2 sm:p-3" aria-labelledby={`${ids}-drawings`}>
-        <PanelHead id={`${ids}-drawings`} title="Drawings" icon="sheet" count={screen.drawings.length || undefined}>
-          <Link href={PROJECT_HREF.drawings(projectId)} className="link inline-flex min-h-11 items-center px-2 text-15 text-ink">
+        <section className="glass grid gap-2 p-2 sm:p-3" aria-label="Drawings">
+          {screen.drawings.length > 0 && (
+            <ul className="grid gap-1.5">
+              {screen.drawings.map((d) => (
+                <DrawingRow key={d.id} d={d} me={me} anchor focused={hash === drawingAnchor(d.id)} />
+              ))}
+            </ul>
+          )}
+          <Link href={PROJECT_HREF.drawings(projectId)} className="link inline-flex min-h-11 items-center gap-1.5 justify-self-end px-2 text-15 text-ink">
             All drawings
+            <Icon name="chevron" className="size-4 -rotate-90" />
           </Link>
-        </PanelHead>
-        {screen.drawings.length === 0 ? (
-          <p className="px-2 pb-1 text-15 text-ink-soft">No drawings for this stage</p>
-        ) : (
-          <ul className="grid gap-1.5">
-            {screen.drawings.map((d) => (
-              <DrawingRow key={d.id} d={d} me={me} anchor focused={hash === drawingAnchor(d.id)} />
-            ))}
-          </ul>
-        )}
-      </section>
+        </section>
       </FoldPart>
 
       {hasOrder && partBy(STAGE_SECTION.order) && (
@@ -348,8 +343,8 @@ export function RoleStageScreen({ projectId, n }: { projectId: ProjectId; n: num
           {open && screen.mayOrder ? (
             <OrderMaterials projectId={projectId} person={me} other={false} n={n} />
           ) : (
-            <section className="glass grid gap-2 p-2 sm:p-3" aria-labelledby={`${ids}-order`}>
-              <PanelHead id={`${ids}-order`} title="Materials requested" icon="box" count={screen.requests.length || undefined} />
+            <section className="glass grid gap-2 p-2 sm:p-3" aria-label="Materials requested">
+
               <StageRequests requests={screen.requests} stage={n} hrefOf={site ? undefined : () => PROJECT_HREF.sheet(projectId)} />
             </section>
           )}
@@ -358,17 +353,14 @@ export function RoleStageScreen({ projectId, n }: { projectId: ProjectId; n: num
 
       {hasWork && partBy(STAGE_SECTION.work) && (
         <FoldPart part={partBy(STAGE_SECTION.work) as Part} open={openPart === STAGE_SECTION.work}>
-        <section className="grid gap-2" aria-labelledby={`${ids}-work`}>
-          <div className="glass px-2 py-1 sm:px-3">
-            <PanelHead id={`${ids}-work`} title="Work" icon="hammer" count={open && tasks.length > 0 ? tasks.length : undefined}>
-              {send && (
-                <Link href={send.href} className="link inline-flex min-h-11 items-center gap-1.5 px-2 text-15 text-ink">
-                  <Icon name="send" className="size-4.5" />
-                  {send.label}
-                </Link>
-              )}
-            </PanelHead>
-          </div>
+        <section className="grid gap-2" aria-label="Work">
+          {send && (
+            <Link href={send.href} className="btn btn-glass min-h-11 gap-2 justify-self-start px-4 text-15">
+              <Icon name="send" className="size-4.5" />
+              {send.label}
+            </Link>
+          )}
+
 
           {questions.length > 0 && (
             <ul className="grid gap-2" aria-label="Questions to the architect">
@@ -431,14 +423,5 @@ export function RoleStageScreen({ projectId, n }: { projectId: ProjectId; n: num
 
       {stage?.state === "complete" && screen.mayReopen && <ReopenStage projectId={projectId} projectName={project.name} n={n} person={me} />}
     </div>
-  );
-}
-
-function BackLink({ label, href }: { label: string; href: string }) {
-  return (
-    <Link href={href} className="link inline-flex min-h-11 items-center gap-1.5 justify-self-start px-1 text-15 text-ink">
-      <Icon name="back" className="size-5" />
-      {label}
-    </Link>
   );
 }

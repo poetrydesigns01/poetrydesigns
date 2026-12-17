@@ -55,7 +55,7 @@ export type DrawingInboxItem = {
   drawingId?: string;
   sheet: string;
   title: string;
-  /** "P-201 is 5 days late", "E-201 due in 3 days", "Accept S-212 rev 1", "Upload P-201", "Answer Manjunath on P-201". */
+  /** "P-201 is 5 days late", "S-212 due in 3 days", "Accept S-212 rev 1", "Upload P-201", "Answer Manjunath on P-201". */
   what: string;
   /** One short line: the title, who has it, a chase. */
   detail: string;
@@ -216,7 +216,7 @@ export function deriveInboxes(firmOf: () => Firm, events: FirmEvent[]): InboxApi
     chasedWords: d.chasedWords,
   });
 
-  /** The reply to the person's own question, until they open the drawing: "Ananya answered on E-201". */
+  /** The reply to the person's own question, until they open the drawing: "Ananya answered on P-201". */
   const answered = (d: DrawingView, a: DrawingView["answers"][number]): DrawingInboxItem => ({
     ...base(d),
     id: `answer:${a.id}`,

@@ -387,12 +387,12 @@ export function projectStageChip(p: ProjectView): { words: string; tone: Tone } 
 
 /** One row of the lead strip: a new lead nobody has called, or a follow-up that has fallen due. */
 export type LeadRow = {
-  /** The prospect's id ("pr-14"). */
+  /** The prospect's id ("pr-15"). */
   id: string;
-  /** The Today row its holder has for it: "prospect:pr-14". */
+  /** The Today row its holder has for it: "prospect:pr-15". */
   attentionId: string;
   kind: "new" | "follow-up";
-  /** The plot owner: "Tanvi Shetty". */
+  /** The plot owner: "Mohammed Faisal". */
   name: string;
   source: LeadSource;
   /** The source chip's word: "Facebook". */

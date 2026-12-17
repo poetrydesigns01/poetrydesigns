@@ -240,7 +240,6 @@ const GROUPS: Record<string, StoreyGroup> = {
   "design:ground-floor-plan": "ground",
   "design:front-elevation": "ground",
   "change:terrace-jacuzzi": "second",
-  "change:living-glazing": "ground",
   "change:study-room": "first",
   agreement: "ground",
 };

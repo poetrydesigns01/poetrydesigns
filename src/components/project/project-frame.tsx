@@ -217,6 +217,7 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
   // by the screen's role and by whoever signed in, so a remembered role never opens them.
   // Four tabs or fewer (the site's) stand two by two on a phone instead of scrolling.
   const few = tabs.length <= 4;
+  const nine = tabs.length > 8;
   const blocked = (role === "site" || !signedInMoney) && NOT_FOR_SITE.has(segment);
   const draft = p.phase === "draft";
   const title = projectTitle(p, role);
@@ -226,6 +227,9 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
   // On the Project tab the site and the architect read what waits on them here in the head
   // card, beside the name (17 Dec), where the board had room to spare.
   const waitingHere = !draft && opensProjectScreen(role) && segment === "" && !blocked;
+  // A stage's screen sits one level under the project: its way back is to the project, said once
+  // here in the head card (the stage screen has no back link of its own).
+  const back = segment === "stage" ? { label: title, href: base } : home;
 
   // The chat screen: only the chat, which brings its own way back.
   if (onChat && !draft) return <>{children}</>;
@@ -264,72 +268,89 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
             project keeps one header. */}
         <div className="glass glass-dark on-dark relative z-20 mt-3 flex items-center justify-between gap-2 px-4 pt-3 pb-2 lg:hidden">
           <p className="flex min-w-0">
-            <Brand />
+            <Brand designs />
           </p>
           <PersonMenu role={role} variant="button" spread />
         </div>
 
         {/* Beside the chat, 1280 to 1439 px, the instalments go under the name so the name keeps its line. */}
         {/* Without the instalments (the site's screens), the name has the board to itself. */}
-        <header
-          className={`glass mt-2 grid gap-x-6 gap-y-2 p-4 sm:mt-3 sm:p-5 lg:mt-4 ${
-            waitingHere
-              ? "lg:grid-cols-[minmax(0,1fr)_minmax(19rem,26rem)] lg:items-center xl:max-[1439px]:grid-cols-1"
-              : stages.length > 0
-                ? "lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)] lg:items-end xl:grid-cols-[minmax(0,1fr)_minmax(14rem,18rem)] xl:max-[1439px]:grid-cols-1"
-                : ""
-          }`}
-        >
-          {/* The way back and, below 1280 px, the chat, across the top of the board. */}
-          <div className="col-span-full flex items-center justify-between gap-2">
-            <Link href={home.href} className="link inline-flex min-h-11 min-w-0 items-center gap-1.5 text-15 text-ink-soft">
-              <Icon name="arrow" className="size-4 rotate-180" />
-              {home.label}
-            </Link>
-            {side && <ProjectChatButton projectId={p.id} />}
-          </div>
-          <div className="grid min-w-0 gap-2">
-            <div className="flex items-center gap-3">
-              <ProjectPicture project={p} thumbnail={firm.thumbnail(p.id)} className="w-16 shrink-0 sm:w-24" />
-              <h1 className={`display min-w-0 flex-1 text-balance break-words text-22 text-ink lg:text-32 ${ready ? "" : "invisible"}`}>{title}</h1>
-              {/* On a phone the map is one round button beside the name, not a line of its own. The
-                  pin is optional at onboarding: the Project Manager adds it on the first site visit. */}
-              {p.maps && (
-                <a
-                  href={p.maps}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={`${title} on the map`}
-                  className="glass-inner grid size-11 shrink-0 place-items-center rounded-full text-ink hover:bg-white/70 sm:hidden"
-                >
-                  <Icon name="pin" className="size-5" />
-                </a>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {ready && p.code && title !== p.code && <span className="glass-chip">{p.code}</span>}
-              <span className="glass-chip">{category}</span>
-              <StatusChip tone={draft ? "locked" : p.phase === "handed-over" ? "done" : "progress"}>
-                {draft ? "Draft" : stageChip(p)}
-              </StatusChip>
-              {p.maps && (
-                <a
-                  href={p.maps}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="link hidden min-h-11 items-center gap-1 px-1 text-13 text-ink-soft sm:inline-flex"
-                >
-                  <Icon name="pin" className="size-3.5" />
-                  Map
-                </a>
-              )}
-            </div>
-            {waitingHere && instalments}
-          </div>
+        {/* "Waiting on you here" stands beside the name whenever the card itself has the room
+            (a container query, so the rail and the chat panel beside it both count), and under
+            it when not; with nothing waiting it is not drawn and the name has the card. */}
+        <header className="glass @container mt-2 p-4 sm:mt-3 sm:p-5 lg:mt-4">
+          <div
+            className={`grid gap-x-6 gap-y-2 ${
+              waitingHere
+                ? "@min-[34rem]:items-center @min-[34rem]:has-[>section]:grid-cols-[minmax(15.5rem,1fr)_minmax(16rem,1fr)] @min-[48rem]:has-[>section]:grid-cols-[minmax(17rem,1fr)_minmax(15rem,0.85fr)]"
+                : stages.length > 0
+                  ? "lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)] lg:items-end xl:grid-cols-[minmax(0,1fr)_minmax(14rem,18rem)] xl:max-[1439px]:grid-cols-1"
+                  : ""
+            }`}
+          >
+            {/* The way back and, below 1280 px, the chat, across the top of the board. */}
+            <div className="col-span-full flex items-center justify-between gap-2">
+              <Link href={back.href} className="link inline-flex min-h-11 min-w-0 items-center gap-1.5 text-15 text-ink-soft">
+                <Icon name="arrow" className="size-4 rotate-180" />
+                <span className="truncate">{back.label}</span>
+              </Link>
 
-          {!waitingHere && instalments}
-          {waitingHere && <ProjectWaiting projectId={p.id} role={role} />}
+              {side && <ProjectChatButton projectId={p.id} />}
+            </div>
+            <div className="grid min-w-0 gap-2">
+              <div className="flex items-center gap-3">
+                <ProjectPicture
+                  project={p}
+                  thumbnail={firm.thumbnail(p.id)}
+                  className={`w-16 shrink-0 sm:w-24 ${waitingHere ? "@min-[34rem]:@max-[48rem]:w-16!" : ""}`}
+                />
+                <h1
+                  className={`display min-w-0 flex-1 text-balance break-words text-22 text-ink lg:text-32 ${
+                    waitingHere ? "@min-[34rem]:@max-[48rem]:text-[1.625rem]" : ""
+                  } ${ready ? "" : "invisible"}`}
+                >
+                  {title}
+                </h1>
+                {/* On a phone the map is one round button beside the name, not a line of its own. The
+                    pin is optional at onboarding: the Project Manager adds it on the first site visit. */}
+                {p.maps && (
+                  <a
+                    href={p.maps}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`${title} on the map`}
+                    className="glass-inner grid size-11 shrink-0 place-items-center rounded-full text-ink hover:bg-white/70 sm:hidden"
+                  >
+                    <Icon name="pin" className="size-5" />
+                  </a>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {ready && p.code && title !== p.code && <span className="glass-chip">{p.code}</span>}
+                <span className="glass-chip">{category}</span>
+                <StatusChip tone={draft ? "locked" : p.phase === "handed-over" ? "done" : "progress"}>
+                  {draft ? "Draft" : stageChip(p)}
+                </StatusChip>
+                {p.maps && (
+                  <a
+                    href={p.maps}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="link hidden min-h-11 items-center gap-1 px-1 text-13 text-ink-soft sm:inline-flex"
+                  >
+                    <Icon name="pin" className="size-3.5" />
+                    Map
+                  </a>
+                )}
+              </div>
+              {waitingHere && instalments}
+            </div>
+
+            {!waitingHere && instalments}
+            {waitingHere && <ProjectWaiting projectId={p.id} role={role} />}
+          </div>
         </header>
+
 
         {draft ? (
           <>
@@ -354,31 +375,38 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
           </>
         ) : (
           <>
-            {/* The pills wrap, on a phone too, so every tab is in sight: none hides off the edge of
-                a row that scrolls sideways with no scrollbar (F68). Beside the chat (1280 to 1439
-                px) the pills sit closer, so all nine keep one line. Every pill takes an even share of
-                its row (17 Dec). The site's four pills stand two by two on a phone, every one in
-                sight and big enough for a thumb, and in one row of equal widths from 640 px. */}
-            <nav
-              aria-label="Project record"
-              className="glass mt-4 rounded-3xl p-1"
-            >
+            {/* Every tab is in sight, on a phone too: none hides off the edge of a row that
+                scrolls sideways (F68). The site's four pills stand two by two on a phone and in one
+                row of equal widths from 640 px. The office's eight or nine stand in one row where
+                the nav has the room for them all (a container query, so the chat panel beside it
+                counts), and below that in an even grid, four across for eight and three for nine,
+                every row filled and of one height (17 Dec). */}
+            <nav aria-label="Project record" className="glass @container mt-4 rounded-3xl p-1">
               <ul
                 className={
                   few
                     ? "grid grid-cols-2 gap-1 sm:grid-flow-col sm:auto-cols-fr sm:grid-cols-none"
-                    : "flex flex-wrap gap-1 xl:gap-0.5 min-[1440px]:gap-1"
+                    : nine
+                      ? "grid auto-rows-fr grid-cols-3 gap-1 @min-[36rem]:flex @min-[36rem]:gap-0.5"
+                      : "grid auto-rows-fr grid-cols-4 gap-1 @min-[50rem]:flex @min-[50rem]:gap-0.5"
                 }
               >
                 {tabs.map((t) => (
-                  <li key={t.key} className={few ? undefined : "flex-auto"}>
+                  <li key={t.key} className={few ? undefined : nine ? "flex min-w-0 @min-[36rem]:flex-auto" : "flex min-w-0 @min-[50rem]:flex-auto"}>
                     <Link
                       href={`${base}${t.path}`}
                       aria-current={t === active ? "page" : undefined}
-                      className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-4 text-15 text-ink hover:bg-white/60 aria-[current=page]:bg-rosewood aria-[current=page]:font-semibold aria-[current=page]:text-lime ${
-                        few ? "w-full justify-center" : "w-full justify-center xl:px-2 min-[1440px]:px-3"
+                      className={`inline-flex min-h-11 items-center rounded-full text-ink hover:bg-white/60 aria-[current=page]:bg-rosewood aria-[current=page]:font-semibold aria-[current=page]:text-lime ${
+                        few
+                          ? "w-full justify-center whitespace-nowrap px-4 text-15"
+                          : nine
+                            ? // Nine in one row from 36rem, each on one line: the smaller type until 46rem
+                              // keeps "Specification sheet" whole beside the chat panel at 1280 px.
+                              "w-full justify-center px-1.5 py-1 text-center text-13 leading-tight text-balance @min-[36rem]:whitespace-nowrap @min-[46rem]:px-2 @min-[46rem]:text-15 @min-[54rem]:px-3"
+                            : "w-full justify-center px-1.5 py-1 text-center text-13 leading-tight text-balance sm:text-15 @min-[50rem]:whitespace-nowrap @min-[50rem]:px-3"
                       }`}
                     >
+
                       {t.label}
                     </Link>
                   </li>

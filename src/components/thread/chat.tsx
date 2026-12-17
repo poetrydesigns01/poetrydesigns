@@ -144,103 +144,108 @@ export function Chat({
         {aside && <div className="basis-full">{aside}</div>}
       </header>
 
-      <div
-        ref={scrollRef}
-        className={`chat-scroll min-h-0 flex-1 overflow-y-auto px-3 pt-2 pb-4 ${fill === "panel" ? "chat-scroll-tight" : "sm:px-5"}`}
-        role="log"
-        aria-label="Messages"
-        tabIndex={0}
-        onScroll={(event) => {
-          const el = event.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
-        }}
-      >
-        {chat.length === 0 ? (
-          <p className="grid h-full place-items-center text-15 text-ink-soft">No messages yet</p>
-        ) : (
-          byDay(chat).map((day) => (
-            <section key={day.date} className="relative pt-2" aria-label={dayWords(day.date)}>
-              <p className="chat-day pb-2">
-                <span className="chat-day-fade" aria-hidden />
-                <span className="chat-day-pill">{dayWords(day.date)}</span>
-              </p>
-              <ol className="grid">
-                {day.posts.map((post, i) => {
-                  const before = day.posts[i - 1];
-                  if (post.side === "system") {
-                    return (
-                      <li key={post.id} className="my-2 flex justify-center">
-                        <p className={`chat-note ${post.kind === "decision" ? "" : "chat-note-version"}`}>
-                          {post.kind === "decision" ? (
-                            <SealIcon size={16} className="mt-px flex-none text-kota" />
-                          ) : (
-                            <SheetIcon size={16} className="mt-px flex-none text-brass-deep" />
-                          )}
-                          <span>
-                            {post.kind !== "decision" && (
-                              <>
-                                <b className="font-semibold">{post.by === viewer ? "You" : post.first}</b>
-                                {" · "}
-                              </>
+      {/* A band of the panel's cream across the top of the messages: a message scrolling up fades
+          under it, so the date pill that rides there never lies on a bubble's words. */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <span className="chat-scroll-band" aria-hidden />
+        <div
+          ref={scrollRef}
+          className={`chat-scroll min-h-0 flex-1 overflow-y-auto px-3 pt-2 pb-4 ${fill === "panel" ? "chat-scroll-tight" : "sm:px-5"}`}
+          role="log"
+          aria-label="Messages"
+          tabIndex={0}
+          onScroll={(event) => {
+            const el = event.currentTarget;
+            stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
+          }}
+        >
+          {chat.length === 0 ? (
+            <p className="grid h-full place-items-center text-15 text-ink-soft">No messages yet</p>
+          ) : (
+            byDay(chat).map((day) => (
+              <section key={day.date} className="relative pt-2" aria-label={dayWords(day.date)}>
+                <p className="chat-day pb-2">
+                  <span className="chat-day-fade" aria-hidden />
+                  <span className="chat-day-pill">{dayWords(day.date)}</span>
+                </p>
+                <ol className="grid">
+                  {day.posts.map((post, i) => {
+                    const before = day.posts[i - 1];
+                    if (post.side === "system") {
+                      return (
+                        <li key={post.id} className="my-2 flex justify-center">
+                          <p className={`chat-note ${post.kind === "decision" ? "" : "chat-note-version"}`}>
+                            {post.kind === "decision" ? (
+                              <SealIcon size={16} className="mt-px flex-none text-kota" />
+                            ) : (
+                              <SheetIcon size={16} className="mt-px flex-none text-brass-deep" />
                             )}
-                            {words(post.by === viewer && post.selfText ? post.selfText : post.text)}{" "}
-                            <time dateTime={post.at} className="whitespace-nowrap text-ink-soft">
-                              {formatTime(post.at)}
-                            </time>
+                            <span>
+                              {post.kind !== "decision" && (
+                                <>
+                                  <b className="font-semibold">{post.by === viewer ? "You" : post.first}</b>
+                                  {" · "}
+                                </>
+                              )}
+                              {words(post.by === viewer && post.selfText ? post.selfText : post.text)}{" "}
+                              <time dateTime={post.at} className="whitespace-nowrap text-ink-soft">
+                                {formatTime(post.at)}
+                              </time>
+                            </span>
+                          </p>
+                        </li>
+                      );
+                    }
+                    const own = post.by === viewer;
+                    const first = !before || before.side === "system" || before.by !== post.by;
+                    const person = firm.person(post.by);
+                    const photos = photosOf(post);
+                    const caption = `${own ? "You" : post.name}, ${dayWords(day.date)} ${formatTime(post.at)}`;
+                    // The photos' own text: whose they are and when, as the caption says it.
+                    const from = `${own ? "Your photo" : `Photo from ${post.name}`}, ${dayWords(day.date)} ${formatTime(post.at)}`;
+                    return (
+                      <li key={post.id} className={`flex ${own ? "justify-end" : "justify-start"} ${first ? "mt-2.5" : "mt-1"}`}>
+                        <article
+                          className={`chat-bubble ${own ? "chat-bubble-own" : "chat-bubble-other"} ${first ? "chat-first" : ""} ${photos.length > 0 ? "chat-has-photos" : ""}`}
+                        >
+                          {own ? (
+                            <span className="sr-only">You: </span>
+                          ) : first ? (
+                            <p className={`truncate text-13 ${photos.length > 0 ? "px-1.5 pt-0.5 pb-1" : ""}`}>
+                              <span className="font-semibold" style={{ color: colourOf(post.by) }}>
+                                {post.name}
+                              </span>
+                              {person && <span className="text-ink-soft"> · {roleWords(person)}</span>}
+                            </p>
+                          ) : (
+                            <span className="sr-only">{post.name}: </span>
+                          )}
+                          {photos.length > 0 && (
+                            <PhotoGrid
+                              photos={photos}
+                              from={from}
+                              onOpen={(index) => setLightbox({ photos, index, caption, from })}
+                            />
+                          )}
+                          {post.text && (
+                            <p className={`text-15 whitespace-pre-wrap text-ink ${photos.length > 0 ? "px-1.5 pt-1 pb-0.5" : ""}`}>
+                              {words(post.text)}
+                              <span className="chat-time-room" aria-hidden />
+                            </p>
+                          )}
+                          <span className={`chat-time ${post.text ? "" : "chat-time-on-photo"}`}>
+                            <time dateTime={post.at}>{formatTime(post.at)}</time>
+                            {own && post.ticks && <Ticks state={post.ticks} />}
                           </span>
-                        </p>
+                        </article>
                       </li>
                     );
-                  }
-                  const own = post.by === viewer;
-                  const first = !before || before.side === "system" || before.by !== post.by;
-                  const person = firm.person(post.by);
-                  const photos = photosOf(post);
-                  const caption = `${own ? "You" : post.name}, ${dayWords(day.date)} ${formatTime(post.at)}`;
-                  // The photos' own text: whose they are and when, as the caption says it.
-                  const from = `${own ? "Your photo" : `Photo from ${post.name}`}, ${dayWords(day.date)} ${formatTime(post.at)}`;
-                  return (
-                    <li key={post.id} className={`flex ${own ? "justify-end" : "justify-start"} ${first ? "mt-2.5" : "mt-1"}`}>
-                      <article
-                        className={`chat-bubble ${own ? "chat-bubble-own" : "chat-bubble-other"} ${first ? "chat-first" : ""} ${photos.length > 0 ? "chat-has-photos" : ""}`}
-                      >
-                        {own ? (
-                          <span className="sr-only">You: </span>
-                        ) : first ? (
-                          <p className={`truncate text-13 ${photos.length > 0 ? "px-1.5 pt-0.5 pb-1" : ""}`}>
-                            <span className="font-semibold" style={{ color: colourOf(post.by) }}>
-                              {post.name}
-                            </span>
-                            {person && <span className="text-ink-soft"> · {roleWords(person)}</span>}
-                          </p>
-                        ) : (
-                          <span className="sr-only">{post.name}: </span>
-                        )}
-                        {photos.length > 0 && (
-                          <PhotoGrid
-                            photos={photos}
-                            from={from}
-                            onOpen={(index) => setLightbox({ photos, index, caption, from })}
-                          />
-                        )}
-                        {post.text && (
-                          <p className={`text-15 whitespace-pre-wrap text-ink ${photos.length > 0 ? "px-1.5 pt-1 pb-0.5" : ""}`}>
-                            {words(post.text)}
-                            <span className="chat-time-room" aria-hidden />
-                          </p>
-                        )}
-                        <span className={`chat-time ${post.text ? "" : "chat-time-on-photo"}`}>
-                          <time dateTime={post.at}>{formatTime(post.at)}</time>
-                          {own && post.ticks && <Ticks state={post.ticks} />}
-                        </span>
-                      </article>
-                    </li>
-                  );
-                })}
-              </ol>
-            </section>
-          ))
-        )}
+                  })}
+                </ol>
+              </section>
+            ))
+          )}
+        </div>
       </div>
 
       {writes && (

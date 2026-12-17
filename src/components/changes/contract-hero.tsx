@@ -65,13 +65,14 @@ export function ContractHero({ projectId, withProjection }: { projectId: Project
         )}
       </div>
 
+      {/* "before GST" stays one unit: on a narrow tile it goes under the amount whole. */}
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:contents">
         <div className="glass-inner px-3 py-2.5 lg:px-4 lg:py-3">
           <dt className="lettering text-lime/75">{PRICE_WORDS.contract}</dt>
           <dd className="grid">
             <span className="figure text-17 lg:text-22">{inr(money ? money.signed.total : withGst(signed).total)}</span>
             <span className="text-13 text-lime/75">
-              <span className="figure">{inr(signed)}</span> {PRICE_WORDS.beforeGst}
+              <span className="figure">{inr(signed)}</span> <span className="whitespace-nowrap">{PRICE_WORDS.beforeGst}</span>
             </span>
           </dd>
         </div>
@@ -80,7 +81,7 @@ export function ContractHero({ projectId, withProjection }: { projectId: Project
           <dd className="grid">
             <span className="figure text-17 lg:text-22">{inrDelta(addedTotal)}</span>
             <span className="text-13 text-lime/75">
-              <span className="figure">{inrDelta(addedCost)}</span> {PRICE_WORDS.beforeGst}
+              <span className="figure">{inrDelta(addedCost)}</span> <span className="whitespace-nowrap">{PRICE_WORDS.beforeGst}</span>
             </span>
           </dd>
         </div>

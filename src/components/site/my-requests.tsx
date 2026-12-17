@@ -39,7 +39,7 @@ function RequestRow({ r, showWho, action, waiting = false }: { r: RequestView; s
         <span className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-0.5">
           <span className="truncate text-15 font-semibold text-ink">{requestTitle(r, firm)}</span>
           <StatusChip tone={siteStatusTone(r)}>{r.siteStatusWords}</StatusChip>
-          <span className="truncate text-13 text-ink-soft">{sub}</span>
+          <span className="line-clamp-2 text-13 text-ink-soft sm:line-clamp-1">{sub}</span>
           <span className={`text-13 ${r.late && !r.deliveredAt ? "late-text" : "text-ink-soft"}`}>
             {when}
             {r.late && !r.deliveredAt ? " · late" : ""}
