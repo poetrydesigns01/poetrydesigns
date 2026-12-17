@@ -2025,6 +2025,7 @@ body {
     margin: 16px 0 16px 12px;
     overflow-y: auto;
     padding: 22px 0 12px;
+    overflow-x: hidden;
     border: 1px solid var(--glass-line);
     border-radius: var(--radius-card);
     background: var(--glass-fill);
@@ -2035,10 +2036,119 @@ body {
   }
 }
 
-/* 24 px in: the rail's one left edge, shared with the mark, the avatar and the places. */
+/* The logo and the fold button on one line, 24 px in. */
+.rail-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0 8px 0 22px;
+}
+
+.rail-toggle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  color: var(--color-ink-soft);
+  cursor: pointer;
+  transition: background-color var(--dur-tap) var(--ease-lime);
+}
+
+.rail-toggle:hover {
+  background: rgb(255 255 255 / 0.6);
+  color: var(--color-ink);
+}
+
+.rail-toggle:focus-visible {
+  outline: 2px solid var(--color-laterite);
+  outline-offset: -2px;
+}
+
+/* The foot: signing out and the privacy note, each with its icon, on the places' left edge. */
 .rail-foot {
   margin-top: auto;
-  padding: 12px 24px 0;
+  padding: 12px 0 0;
+}
+
+.rail-foot-link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0 10px;
+  padding: 0 14px;
+  border-radius: var(--radius-inner);
+  color: var(--color-ink-soft);
+  font-size: var(--text-15);
+  text-align: left;
+}
+
+.rail-foot-link:hover {
+  background: rgb(255 255 255 / 0.55);
+  color: var(--color-ink);
+}
+
+.rail-foot-link:focus-visible {
+  outline-offset: -3px;
+}
+
+/* ---- The rail folded to its icons (17 Dec) ----
+   The names stay for a screen reader (and on hover), out of sight; counts sit on the icon. */
+@media (min-width: 1024px) {
+  .staff-shell {
+    transition: grid-template-columns 200ms var(--ease-lime);
+  }
+
+  .staff-shell[data-rail="shut"] {
+    --rail-w: 88px;
+  }
+
+  .staff-shell[data-rail="shut"] .rail-label,
+  .staff-shell[data-rail="shut"] .brand-lockup {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .staff-shell[data-rail="shut"] .rail-top {
+    flex-direction: column;
+    gap: 12px;
+    padding: 0;
+  }
+
+  .staff-shell[data-rail="shut"] .brand-mark {
+    margin-right: 0;
+  }
+
+  .staff-shell[data-rail="shut"] .rail-person {
+    display: flex;
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .staff-shell[data-rail="shut"] .rail-place,
+  .staff-shell[data-rail="shut"] .rail-foot-link {
+    justify-content: center;
+    margin-inline: 12px;
+    padding: 0;
+  }
+
+  .staff-shell[data-rail="shut"] .rail-place .rail-count {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .staff-shell {
+    transition: none;
+  }
 }
 
 /* A place in the rail: a rounded pill; the one you are in is filled rosewood. */

@@ -14,6 +14,7 @@ import { todayPlace, useStaffRole } from "@/components/register/staff-shell";
 import { StatusChip } from "@/components/register/status-chip";
 import { NotFoundCard } from "@/components/shared/not-found-card";
 import { ProjectPicture } from "@/components/shared/project-tile";
+import { ProjectWaiting } from "@/components/role-project/project-waiting";
 import { useDemo, useFirm, useSeesClientChat, useSeesMoney, useSeesSiteFeed, useStoreReady } from "@/lib/demo-store";
 import { instalmentsPaid } from "@/lib/money";
 import { templateOf, type ProjectId, type StaffRole } from "@/lib/firm-data";
@@ -222,6 +223,9 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
   // The panel beside the tabs: the client chat for those in it, the site's photo updates for the
   // site (and the architects and admin, who may read them); finance has neither.
   const side = !draft && (clientChat || (siteFeed && seesSiteFeed(role)));
+  // On the Project tab the site and the architect read what waits on them here in the head
+  // card, beside the name (17 Dec), where the board had room to spare.
+  const waitingHere = !draft && opensProjectScreen(role) && segment === "" && !blocked;
 
   // The chat screen: only the chat, which brings its own way back.
   if (onChat && !draft) return <>{children}</>;
@@ -232,6 +236,18 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
   const stages = draft || !moneyHere ? [] : firm.payments(p.id);
   // The sign-up said apart from the ten instalments: "Sign-up + 4 of 10 paid".
   const paid = instalmentsPaid(stages);
+
+  // How many instalments are paid, for those who see money. Beside "Waiting on you here" it
+  // goes under the name, so what waits keeps the right of the board.
+  const instalments = !draft && moneyHere && stages.length > 0 && (
+    <div className="glass-inner hidden gap-2 p-3 sm:grid">
+      <p className="flex items-baseline justify-between gap-3">
+        <span className="lettering text-ink-soft">Instalments</span>
+        <span className="figure text-15">{paid.words}</span>
+      </p>
+      <Meter value={(paid.paid + (paid.signUp ? 1 : 0)) / (paid.of + 1)} tone="done" label={`Instalments: ${paid.words}`} />
+    </div>
+  );
 
   return (
     // From 1280 px: the record on the left, the chat on the right, held in view.
@@ -257,9 +273,11 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
         {/* Without the instalments (the site's screens), the name has the board to itself. */}
         <header
           className={`glass mt-2 grid gap-x-6 gap-y-2 p-4 sm:mt-3 sm:p-5 lg:mt-4 ${
-            stages.length > 0
-              ? "lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)] lg:items-end xl:grid-cols-[minmax(0,1fr)_minmax(14rem,18rem)] xl:max-[1439px]:grid-cols-1"
-              : ""
+            waitingHere
+              ? "lg:grid-cols-[minmax(0,1fr)_minmax(19rem,26rem)] lg:items-center xl:max-[1439px]:grid-cols-1"
+              : stages.length > 0
+                ? "lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)] lg:items-end xl:grid-cols-[minmax(0,1fr)_minmax(14rem,18rem)] xl:max-[1439px]:grid-cols-1"
+                : ""
           }`}
         >
           {/* The way back and, below 1280 px, the chat, across the top of the board. */}
@@ -306,17 +324,11 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
                 </a>
               )}
             </div>
+            {waitingHere && instalments}
           </div>
 
-          {!draft && moneyHere && stages.length > 0 && (
-            <div className="glass-inner hidden gap-2 p-3 sm:grid">
-              <p className="flex items-baseline justify-between gap-3">
-                <span className="lettering text-ink-soft">Instalments</span>
-                <span className="figure text-15">{paid.words}</span>
-              </p>
-              <Meter value={(paid.paid + (paid.signUp ? 1 : 0)) / (paid.of + 1)} tone="done" label={`Instalments: ${paid.words}`} />
-            </div>
-          )}
+          {!waitingHere && instalments}
+          {waitingHere && <ProjectWaiting projectId={p.id} role={role} />}
         </header>
 
         {draft ? (
@@ -344,9 +356,9 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
           <>
             {/* The pills wrap, on a phone too, so every tab is in sight: none hides off the edge of
                 a row that scrolls sideways with no scrollbar (F68). Beside the chat (1280 to 1439
-                px) the pills sit closer, so all nine keep one line. The site's
-                four pills stand two by two on a phone, every one in sight and big enough for a
-                thumb, and in one row from 640 px. */}
+                px) the pills sit closer, so all nine keep one line. Every pill takes an even share of
+                its row (17 Dec). The site's four pills stand two by two on a phone, every one in
+                sight and big enough for a thumb, and in one row of equal widths from 640 px. */}
             <nav
               aria-label="Project record"
               className="glass mt-4 rounded-3xl p-1"
@@ -354,17 +366,17 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
               <ul
                 className={
                   few
-                    ? "grid grid-cols-2 gap-1 sm:flex sm:flex-wrap"
+                    ? "grid grid-cols-2 gap-1 sm:grid-flow-col sm:auto-cols-fr sm:grid-cols-none"
                     : "flex flex-wrap gap-1 xl:gap-0.5 min-[1440px]:gap-1"
                 }
               >
                 {tabs.map((t) => (
-                  <li key={t.key}>
+                  <li key={t.key} className={few ? undefined : "flex-auto"}>
                     <Link
                       href={`${base}${t.path}`}
                       aria-current={t === active ? "page" : undefined}
                       className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-4 text-15 text-ink hover:bg-white/60 aria-[current=page]:bg-rosewood aria-[current=page]:font-semibold aria-[current=page]:text-lime ${
-                        few ? "w-full justify-center sm:w-auto" : "xl:px-2 min-[1440px]:px-3"
+                        few ? "w-full justify-center" : "w-full justify-center xl:px-2 min-[1440px]:px-3"
                       }`}
                     >
                       {t.label}

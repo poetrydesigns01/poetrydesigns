@@ -107,18 +107,18 @@ export function PersonMenu({
   );
 
   if (variant === "rail") {
-    // The rail already has the guide and signing out in its foot, so the person block is a
-    // plain block. The avatar stands on the rail's one left edge, under the mark.
+    // The rail already has signing out in its foot, so the person block is a plain block. The
+    // avatar stands on the rail's one left edge, under the mark; a folded rail keeps the avatar.
     return (
-      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 rounded-xl px-3.5 py-2">
+      <div className="rail-person grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 rounded-xl px-3.5 py-2" title={person.name}>
         <span
           aria-hidden="true"
           className="row-span-2 grid size-9 place-items-center rounded-full bg-rosewood text-13 font-semibold text-lime"
         >
           {initials(person.name)}
         </span>
-        <span className="truncate text-15 font-semibold leading-snug">{person.name}</span>
-        <span className="line-clamp-2 text-13 leading-snug text-ink-soft">{viewing ? `Viewing ${viewing.first}'s screen` : personTitle(person, firm)}</span>
+        <span className="rail-label truncate text-15 font-semibold leading-snug">{person.name}</span>
+        <span className="rail-label line-clamp-2 text-13 leading-snug text-ink-soft">{viewing ? `Viewing ${viewing.first}'s screen` : personTitle(person, firm)}</span>
       </div>
     );
   }

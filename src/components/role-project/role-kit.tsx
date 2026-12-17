@@ -144,6 +144,7 @@ export function WaitingRows({
   total,
   allHref,
   children,
+  inset = false,
 }: {
   items: AttentionItem[];
   /** Every row for the house; the list shows the first few. */
@@ -152,10 +153,12 @@ export function WaitingRows({
   allHref: string;
   /** A button under the rows (the architect's "Send instruction to site"). */
   children?: ReactNode;
+  /** Set inside another card (the project's head card), on the inner glass. */
+  inset?: boolean;
 }) {
   const id = useId();
   return (
-    <section className="glass grid gap-1 p-2 sm:p-3" aria-labelledby={id}>
+    <section className={`${inset ? "glass-inner p-2" : "glass p-2 sm:p-3"} grid content-start gap-1`} aria-labelledby={id}>
       <PanelHead id={id} title="Waiting on you here" icon="clock" count={total > 0 ? total : undefined}>
         {total > items.length && (
           <Link href={allHref} className="link inline-flex min-h-11 items-center px-2 text-15 text-ink">

@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { Brand } from "@/components/brand";
 import { Settle } from "@/components/settle";
 import { SignOutButton } from "@/components/sign-out";
@@ -55,7 +55,11 @@ type TabIcon =
   | "setup"
   | "log"
   | "chart"
-  | "more";
+  | "more"
+  | "signout"
+  | "privacy"
+  | "shut"
+  | "open";
 
 const TAB_PATHS: Record<TabIcon, string> = {
   home: "M3 9 10 3.5 17 9v8H3zM8 17v-5h4v5",
@@ -76,7 +80,55 @@ const TAB_PATHS: Record<TabIcon, string> = {
   log: "M5 2.5h6.5L15 6v11.5H5zM11.5 2.5V6H15M7.5 10h5M7.5 13h5",
   chart: "M3 17h14M5.5 14V9M10 14V5M14.5 14v-6",
   more: "M5 10h.01M10 10h.01M15 10h.01",
+  signout: "M8 3.5H4.5v13H8M12.5 6.5 16 10l-3.5 3.5M16 10H7.5",
+  privacy: "M10 2.5 16 5v5c0 4-2.7 6.5-6 7.5-3.3-1-6-3.5-6-7.5V5zM7.5 10l1.8 1.8 3.2-3.3",
+  shut: "M3.5 3.5h13v13h-13zM8 3.5v13M13.5 8l-2 2 2 2",
+  open: "M3.5 3.5h13v13h-13zM8 3.5v13M11.5 8l2 2-2 2",
 };
+
+// The rail folds to its icons and opens again (17 Dec). The choice is the browser's own, kept
+// between visits; the server and the hydrating pass draw it open.
+const RAIL_KEY = "poetry-rail";
+const railListeners = new Set<() => void>();
+
+function readRailShut(): boolean {
+  try {
+    return window.localStorage.getItem(RAIL_KEY) === "shut";
+  } catch {
+    return false;
+  }
+}
+
+function subscribeRail(listener: () => void) {
+  railListeners.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    railListeners.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+function setRailShut(shut: boolean) {
+  try {
+    if (shut) window.localStorage.setItem(RAIL_KEY, "shut");
+    else window.localStorage.removeItem(RAIL_KEY);
+  } catch {
+    // Storage switched off: the rail still folds for this page.
+  }
+  railShutNow = shut;
+  railListeners.forEach((listener) => listener());
+}
+
+/** Kept in memory too, so the rail folds even where storage is switched off. */
+let railShutNow: boolean | null = null;
+
+function useRailShut(): boolean {
+  return useSyncExternalStore(
+    subscribeRail,
+    () => railShutNow ?? readRailShut(),
+    () => false,
+  );
+}
 
 /** A place's icon, the same drawing in the rail and on the phone's tab bar. */
 function PlaceIcon({ icon }: { icon: TabIcon }) {
@@ -420,6 +472,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
   const scope = pathname === HOME_HREF[role] || role === "site" ? "all" : chosen;
   const waiting = todayItems(firm, role, personId, scope);
   const ready = useStoreReady();
+  const railShut = useRailShut();
 
   // Today counts the rows its board lists. Projects carries no count: each card says its own.
   // A list place counts the Today rows that open on it or on a page that belongs to it, for
@@ -455,17 +508,33 @@ export function StaffShell({ children }: { children: ReactNode }) {
           <div
             className="staff-shell glass-world"
             data-site={role === "site" ? "" : undefined}
+            data-rail={railShut ? "shut" : undefined}
           >
             {/* For a keyboard: straight past the places to the screen itself (F68). */}
             <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-full focus:bg-rosewood focus:px-4 focus:py-3 focus:text-15 focus:text-lime">
               Skip to the screen
             </a>
-            <aside className="staff-rail">
+            <aside id="staff-rail" className="staff-rail">
               {/* One left edge, 24 px in, for the mark, the avatar, the places and the foot.
-                  The role is said once, under the person's name. */}
-              <p className="flex px-6">
-                <Brand size="rail" designs />
-              </p>
+                  The role is said once, under the person's name. Folded, the rail keeps the
+                  mark, the avatar and the icons; each place's name stays for a screen reader
+                  and shows on hover. */}
+              <div className="rail-top">
+                <p className="flex min-w-0">
+                  <Brand size="rail" designs />
+                </p>
+                <button
+                  type="button"
+                  className="rail-toggle"
+                  aria-controls="staff-rail"
+                  aria-expanded={!railShut}
+                  title={railShut ? "Open the sidebar" : "Fold the sidebar"}
+                  onClick={() => setRailShut(!railShut)}
+                >
+                  <PlaceIcon icon={railShut ? "open" : "shut"} />
+                  <span className="sr-only">{railShut ? "Open the sidebar" : "Fold the sidebar"}</span>
+                </button>
+              </div>
               <div className="mt-6 px-2.5">
                 <PersonMenu role={role} variant="rail" />
               </div>
@@ -477,10 +546,11 @@ export function StaffShell({ children }: { children: ReactNode }) {
                         href={place.href}
                         className="rail-place"
                         aria-current={place.href === active ? "page" : undefined}
+                        title={railShut ? place.label : undefined}
                       >
                         <span className="rail-place-name">
                           <PlaceIcon icon={place.icon} />
-                          <span className="truncate">{place.label}</span>
+                          <span className="rail-label truncate">{place.label}</span>
                         </span>
                         <Count n={countOf(place)} ring="rail-count" />
                       </Link>
@@ -488,18 +558,22 @@ export function StaffShell({ children }: { children: ReactNode }) {
                   ))}
                 </ul>
               </nav>
+              {/* The guide is on the phone's More sheet and menu; the rail keeps the way out (17 Dec). */}
               <ul className="rail-foot text-15">
                 <li>
-                  <Link href={`/help/${role}`} className="link inline-flex min-h-11 items-center text-ink-soft">
-                    Guide
-                  </Link>
+                  <SignOutButton className="rail-foot-link w-full">
+                    <span className="rail-place-name" title={railShut ? "Sign out" : undefined}>
+                      <PlaceIcon icon="signout" />
+                      <span className="rail-label">Sign out</span>
+                    </span>
+                  </SignOutButton>
                 </li>
                 <li>
-                  <SignOutButton className="link inline-flex min-h-11 items-center text-ink-soft" />
-                </li>
-                <li>
-                  <Link href="/privacy" className="link inline-flex min-h-11 items-center text-13 text-ink-soft">
-                    Privacy
+                  <Link href="/privacy" className="rail-foot-link" title={railShut ? "Privacy" : undefined}>
+                    <span className="rail-place-name">
+                      <PlaceIcon icon="privacy" />
+                      <span className="rail-label">Privacy</span>
+                    </span>
                   </Link>
                 </li>
               </ul>

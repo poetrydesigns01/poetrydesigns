@@ -149,8 +149,8 @@ a.role-line:focus-visible {
 }
 
 /* ---- The project screen's two columns (17 Dec) ----
-   On a phone one column, in the order the work asks for: what waits on the viewer, the stages,
-   then the notifications and the project sheet. From 768 px of screen the stages take the left
+   On a phone one column, in the order the work asks for: the stages, then the notifications
+   and the project sheet (what waits on the viewer is in the head card, by the name). From 768 px of screen the stages take the left
    column and the rest stands beside them on the right. */
 
 .role-columns {
@@ -166,10 +166,6 @@ a.role-line:focus-visible {
 
 .role-side > * {
   order: 3;
-}
-
-.role-side > :first-child {
-  order: 1;
 }
 
 .role-main > * {

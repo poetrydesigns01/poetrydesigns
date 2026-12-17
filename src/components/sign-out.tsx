@@ -5,6 +5,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import type { ReactNode } from "react";
 import { useFinishPause } from "@/components/register/recording-pause";
 import { useDemo } from "@/lib/demo-core";
 
@@ -26,11 +27,11 @@ function useSignOut(before?: () => void): () => void {
 }
 
 /** A "Sign out" button, styled by the menu it sits in. */
-export function SignOutButton({ className, onDone }: { className?: string; onDone?: () => void }) {
+export function SignOutButton({ className, onDone, children }: { className?: string; onDone?: () => void; children?: ReactNode }) {
   const signOut = useSignOut(onDone);
   return (
     <button type="button" className={`cursor-pointer ${className ?? ""}`} onClick={signOut}>
-      Sign out
+      {children ?? "Sign out"}
     </button>
   );
 }
