@@ -42,6 +42,8 @@ export type SeedSet = {
   registerNotes: typeof firmData.registerNotes;
   tasks: typeof firmData.seedTasks;
   time: typeof firmData.seedTime;
+  /** The site engineers' sign-ins and sign-outs before the record began (Poetry, 19 Dec). */
+  signIns: typeof firmData.seedSignIns;
   performance: typeof firmData.performance;
   courses: typeof firmData.courses;
   credits: typeof firmData.seedCredits;
@@ -101,6 +103,7 @@ const SAMPLE_BASE: SeedSet = {
   registerNotes: firmData.registerNotes,
   tasks: firmData.seedTasks,
   time: firmData.seedTime,
+  signIns: firmData.seedSignIns,
   performance: firmData.performance,
   courses: firmData.courses,
   credits: firmData.seedCredits,
@@ -264,6 +267,7 @@ const EMPTY: SeedSet = {
   registerNotes: [],
   tasks: [],
   time: [],
+  signIns: [],
   performance: [],
   courses: {},
   credits: [],

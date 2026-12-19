@@ -4,7 +4,7 @@
 "use client";
 
 import Link from "next/link";
-import { dayWords, stageChip } from "@/components/admin/admin-data";
+import { dayWords } from "@/components/admin/admin-data";
 import { Count, Empty, Icon, Initials, inrShort, Panel, StatCard } from "@/components/admin/glass-kit";
 import { StatusChip } from "@/components/register/status-chip";
 import { ThumbnailUpload } from "@/components/shared/thumbnail-upload";
@@ -13,36 +13,33 @@ import type { FeeView } from "@/lib/fees";
 import { SITE_ROLE_WORDS, type PersonId, type ProjectId } from "@/lib/firm-data";
 import { datePart, formatShortDate, hours, inr, listWords } from "@/lib/format";
 import type { Tone } from "@/lib/portal";
-import { instalmentsPaid } from "@/lib/money";
-import { PROJECT_HREF } from "@/lib/project-routes";
 import { withProjectCodes } from "@/lib/project-label";
 import { canSeeMoney, canSeeNetCost } from "@/lib/visibility";
-import { PRICE_WORDS, stageFigure } from "@/lib/words";
+import { PRICE_WORDS } from "@/lib/words";
 import { ClientSignIn, clientsToSignIn } from "./client-sign-in";
 import { NewClientPanels, TeamSuggestedPanel } from "./onboard-panels";
-import { currentStage, Fact, StageStrip, Stats } from "./record-kit";
+import { Fact, Stats } from "./record-kit";
 import { requestTitle } from "./requests";
 import { SiteWeeks } from "./site-progress";
 import { InviteCard } from "./team";
 import { useProjectViewer } from "./viewer";
 
-// The project at a glance: three figures (the contract value as signed, before GST, with the net
-// cost under it once an addendum moved it; how complete the whole project is, "42%", the same
-// figure as its card and the client's home, with the open stage's own figure and clock under it),
-// the week on site (the photos, % complete and remarks the site posted on Saturday, as the
-// client sees them), the contract as a list of facts, the team as rows (the Project Manager and
-// the project engineers by their own titles), the
-// hand-off note, the instalments as one strip with the one that matters now, the client's
-// latest score (0 to 10; the NPS counts each client's latest answer, so a project shows that
-// score, not an NPS of its own), the architect fees, and (for the Project Head and the admin)
-// the project's picture. The clients' sign-in (S5) leads the page while one of them still has
-// to sign in and the viewer sends invites (business development, the admin); otherwise it sits
-// under the team.
+// The project's facts, folded under its stages for business development, finance and the admin
+// (Poetry, 19 Dec: one project page for every role; the stages, with how complete each is, run
+// down it, and the instalments moved to the Money tab). Two figures (the contract value as
+// signed, before GST, with the net cost under it once an addendum moved it; the expected
+// handover), the week on site (the photos, % complete and remarks the site posted on Saturday,
+// as the client sees them), the contract as a list of facts, the team as rows (the Project
+// Manager and the site engineers by their own titles), the hand-off note, the client's latest
+// score (0 to 10; the NPS counts each client's latest answer, so a project shows that score, not
+// an NPS of its own), the architect fees, and (for the Project Head and the admin) the project's
+// picture. ProjectTopPanels go above the stages: an invitation to answer, the clients' sign-in
+// (S5; first while one of them still has to sign in and the viewer sends invites, business
+// development or the admin), a suggested team to confirm, and a new client's first design
+// meeting, documents and details (their anchors, "#design-meeting", stay in view).
 //
-// Business development, finance and the admin read it (the site and the architects open the
-// shared project screen instead). The Net cost is theirs alone (canSeeNetCost); a role that
-// sees no money at all (canSeeMoney) reads the built-up area for the contract value, the house
-// for the contract, and no instalments, rate or fees.
+// The Net cost is theirs alone (canSeeNetCost); a role that sees no money at all (canSeeMoney)
+// reads the built-up area for the contract value, the house for the contract, and no rate or fees.
 
 type Member = { id: PersonId; role: string };
 
@@ -61,7 +58,29 @@ const FEE_CHIP: Record<FeeView["state"], { words: string; tone: Tone }> = {
   waived: { words: "Waived", tone: "done" },
 };
 
-export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
+/** What goes above the stages: an invitation to answer, the clients still to sign in, a suggested team to confirm. */
+export function ProjectTopPanels({ projectId }: { projectId: ProjectId }) {
+  const firm = useFirm();
+  const viewer = useProjectViewer();
+  const p = firm.project(projectId);
+  if (!p || p.phase === "draft") return null;
+  const invite = firm.architectTeam(p.id).members.find((m) => m.personId === viewer.id && m.state === "invited");
+  const sendsInvites = viewer.role === "bd" || viewer.admin;
+  const signInFirst = sendsInvites && clientsToSignIn(firm, p.id);
+  return (
+    <>
+      {invite && <InviteCard projectId={p.id} invite={invite} />}
+      {signInFirst && <ClientSignIn projectId={p.id} canSend={sendsInvites} />}
+      {/* A team the portal suggested when the workspace opened before step 4, until it is confirmed. */}
+      <TeamSuggestedPanel projectId={p.id} />
+      {/* A new client's first design meeting, documents and details, once there is any. */}
+      <NewClientPanels projectId={p.id} />
+      {!signInFirst && <ClientSignIn projectId={p.id} canSend={sendsInvites} />}
+    </>
+  );
+}
+
+export function ProjectFacts({ projectId }: { projectId: ProjectId }) {
   const firm = useFirm();
   const viewer = useProjectViewer();
   const money = useSeesMoney() && canSeeMoney(viewer.role);
@@ -69,7 +88,6 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
   const p = firm.project(projectId);
   if (!p || p.phase === "draft") return null;
 
-  const invite = firm.architectTeam(p.id).members.find((m) => m.personId === viewer.id && m.state === "invited");
   const nps = firm.npsForProject(p.id);
   const latest = nps.latest;
   const earlier = nps.answers.slice(1, 4);
@@ -78,13 +96,7 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
   // The area as signed: the original value at the signed rate (as the Estimate works it out).
   const signedArea = p.ratePerSqFt > 0 ? Math.round(p.originalValue / p.ratePerSqFt) : 0;
 
-  const stages = money ? firm.payments(p.id) : [];
-  const now = currentStage(stages);
   const timeline = firm.timeline(p.id);
-  // One whole-project figure, the same as the cards and the client's home: "42% complete". The
-  // open stage's own figure always names its stage: "Stage 4: 55% · Day 17 of 28".
-  const progress = firm.projectProgressView(p.id);
-  const openStage = firm.stageBoard(p.id)?.open ?? null;
 
   const team: Member[] = [];
   const add = (id: PersonId, role: string) => {
@@ -95,21 +107,16 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
   add(p.team.head, "Project Head");
   add(firm.advisorOf(p.id), "Contact");
   p.team.architects.forEach((id) => add(id, "Architect"));
-  p.team.engineers.forEach((id) => add(id, firm.isProjectManager(id) ? SITE_ROLE_WORDS.role : SITE_ROLE_WORDS.engineer));
+  const manager = firm.projectManagerOf(p.id);
+  if (manager) add(manager, SITE_ROLE_WORDS.role);
+  p.team.engineers.filter((id) => id !== manager).forEach((id) => add(id, firm.isProjectManager(id) ? SITE_ROLE_WORDS.role : SITE_ROLE_WORDS.engineer));
   p.team.procurement.forEach((id) => add(id, "Procurement"));
   const onboarder = firm.person(p.onboardedBy)?.name ?? p.onboardedBy;
-  const sendsInvites = viewer.role === "bd" || viewer.admin;
-  const signInFirst = sendsInvites && clientsToSignIn(firm, p.id);
 
   // Columns follow the tab's own width: from 1280 px the chat panel sits beside it.
   return (
     <div className="grid gap-5 @container">
-      {invite && <InviteCard projectId={p.id} invite={invite} />}
-      {signInFirst && <ClientSignIn projectId={p.id} canSend={sendsInvites} />}
-      {/* A team the portal suggested when the workspace opened before step 4, until it is confirmed. */}
-      <TeamSuggestedPanel projectId={p.id} />
-
-      <Stats cols={3} label="At a glance">
+      <Stats cols={2} label="At a glance">
         {/* The contract stays as signed; addenda move the net cost (Poetry, 4 Dec). */}
         {money ? (
           <StatCard
@@ -131,22 +138,6 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
           />
         )}
         <StatCard
-          label="Complete"
-          value={`${progress.percent}%`}
-          sub={
-            openStage ? (
-              <span className={openStage.late ? "late-text" : undefined}>
-                {/* Each half keeps its words together, so "Day 14 of 28" never splits at a line end. */}
-                <span className="whitespace-nowrap">{stageFigure(openStage.n, openStage.percent)}</span> ·{" "}
-                <span className="whitespace-nowrap">{openStage.clockWords}</span>
-              </span>
-            ) : (
-              progress.words || stageChip(p)
-            )
-          }
-          icon="hammer"
-        />
-        <StatCard
           label="Handover"
           value={timeline ? dayWords(timeline.handoverExpected) : "–"}
           sub={
@@ -161,39 +152,6 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
       </Stats>
 
       <SiteWeeks projectId={p.id} />
-
-      {stages.length > 0 && (
-        <Panel
-          title="Instalments"
-          aside={
-            <Link href={PROJECT_HREF.stages(p.id)} className="link inline-flex min-h-11 items-center gap-1 text-15">
-              Stages <Icon name="arrow" />
-            </Link>
-          }
-        >
-          <div className="grid gap-4 px-1">
-            <p className="text-15 text-ink">{instalmentsPaid(stages).words}</p>
-            <StageStrip stages={stages} />
-            {now && (
-              <div className="glass-inner flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-3">
-                <span className="grid min-w-0">
-                  <span className="lettering text-ink-soft">{now.instalmentLabel}</span>
-                  <span className="truncate text-15 font-semibold">{now.name}</span>
-                </span>
-                <span className="flex flex-wrap items-center gap-3">
-                  {/* Received in part: what is left, and what came in, as Money in says it. */}
-                  <span className="grid justify-items-end">
-                    <span className="figure text-17">{inr(now.partWords ? now.outstanding : now.total)}</span>
-                    <span className="text-13 text-ink-soft">{PRICE_WORDS.withGst}</span>
-                    {now.partWords && <span className="figure text-13 text-ink-soft">{now.partWords}</span>}
-                  </span>
-                  <StatusChip tone={now.tone}>{now.status}</StatusChip>
-                </span>
-              </div>
-            )}
-          </div>
-        </Panel>
-      )}
 
       <div className="grid gap-5 @2xl:grid-cols-2">
         <Panel title={money ? "Contract" : "House"}>
@@ -279,11 +237,6 @@ export function ProjectOverview({ projectId }: { projectId: ProjectId }) {
           )}
         </Panel>
       </div>
-
-      {/* A new client's first design meeting, documents and details, once there is any. */}
-      <NewClientPanels projectId={p.id} />
-
-      {!signInFirst && <ClientSignIn projectId={p.id} canSend={sendsInvites} />}
 
       <div className={`grid items-start gap-5 @xl:grid-cols-2 ${mayPicture ? "@4xl:grid-cols-3" : ""}`}>
         <Panel title="Client score" aside={latest ? <span className="glass-chip">{latest.point}</span> : undefined}>

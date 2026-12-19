@@ -19,8 +19,8 @@ import { Icon, PanelHead, type IconName } from "./site-kit";
 import { PROGRESS_ANCHOR } from "./stage-board";
 import { stageFigure, stageName } from "@/lib/words";
 
-// Marking the open stage complete. The tile turns orange and the next stage opens by itself
-// once the office has done its part. One checklist, with no money in it (the site never sees a
+// Marking the open stage complete. The tile turns orange and the next stage opens once the
+// office has done its part (the money in and procurement's green signal). One checklist, with no money in it (the site never sees a
 // payment, Poetry 12 Dec): the work at 100%, the stage's photos posted, no work waiting on
 // drawings. The photos are the ones already posted for the stage (the newest week's): nothing
 // is picked again here. A stage held by a client change or a stop or hold order cannot be

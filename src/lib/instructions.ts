@@ -242,7 +242,7 @@ export type InstructionApi = {
   canLiftInstruction: (id: string, by: PersonId) => boolean;
   /** May `by` answer it: the sender, to a recipient's pause reason (F40); an architect on the house, to the site's question (F41). */
   canAnswerInstruction: (id: string, by: PersonId) => boolean;
-  /** May `by` ask the architect a question on this house (F41): its Project Manager or one of its project engineers, while it is being built. */
+  /** May `by` ask the architect a question on this house (F41): its Project Manager or one of its site engineers, while it is being built. */
   canAskArchitect: (projectId: ProjectId, by: PersonId) => boolean;
   /** Who the site's question goes to: the house's Project Head, else the Head Architect. */
   questionRecipients: (projectId: ProjectId) => PersonId[];

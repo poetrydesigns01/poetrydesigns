@@ -7,7 +7,7 @@ import { useId, useMemo, useState, type FormEvent } from "react";
 import { Chip, ChipGroup, field } from "@/components/register/chips";
 import { usePause } from "@/components/register/recording-pause";
 import { useDemo, useFirm } from "@/lib/demo-store";
-import type { CatalogueEdit, CatalogueUnit, PersonId } from "@/lib/firm-data";
+import { catalogueGroupOf, type CatalogueEdit, type CatalogueUnit, type PersonId } from "@/lib/firm-data";
 import { formatStampShort } from "@/lib/format";
 import { StatusChip } from "@/components/register/status-chip";
 import { Count, Icon, Panel, ROW_ACTION } from "./glass-kit";
@@ -15,7 +15,7 @@ import { catalogueRowsOf, catalogueWords, cleanValue, UNITS, type CatalogueRow }
 import { StruckNote, TwoStepDelete } from "./two-step-delete";
 import { unitWords } from "@/lib/words";
 
-// The material catalogue the project engineers pick from: each material with its unit and
+// The material catalogue the site engineers pick from: each material with its unit and
 // sizes. The admin adds and renames through the pause and deletes in two steps with a
 // reason; a deleted line stays, struck, with who deleted it and why.
 
@@ -27,13 +27,20 @@ export function CatalogueTab() {
 
   return (
     <div className="grid gap-5">
-      <Panel title="Materials" aside={<Count n={names.length} />} strong>
-        <ul className="grid gap-1">
-          {rows.map((row) => (
-            <CatalogueItemRow key={row.id} row={row} names={names} />
-          ))}
-        </ul>
-      </Panel>
+      {/* Two groups (Poetry, 19 Dec): the building materials, then the tools and sundries every stage offers as Add-ons. */}
+      {(["Building materials", "Tools and sundries"] as const).map((group) => {
+        const mine = rows.filter((row) => catalogueGroupOf(row.id) === group);
+        if (mine.length === 0) return null;
+        return (
+          <Panel key={group} title={group === "Building materials" ? "Materials" : group} aside={<Count n={mine.filter((r) => !r.struck).length} />} strong={group === "Building materials"}>
+            <ul className="grid gap-1">
+              {mine.map((row) => (
+                <CatalogueItemRow key={row.id} row={row} names={names} />
+              ))}
+            </ul>
+          </Panel>
+        );
+      })}
       <AddMaterial names={names} />
     </div>
   );

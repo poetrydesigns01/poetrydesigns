@@ -16,7 +16,10 @@ import { Count, Icon, Panel, ROW_ACTION } from "./glass-kit";
 import { unitWords } from "@/lib/words";
 
 // Setup > Stage materials (S9): for each project type, the materials each construction stage
-// orders. It is the list the Project Manager's order sheet offers when a stage opens. A change
+// orders. It is the list the site's order sheet offers when a stage opens. Poetry, 19 Dec: two
+// lists a stage, Regular and Add-ons (the small tools and sundries every stage offers: chisel,
+// mug, tub, micro cement, from the catalogue's Tools and sundries); a site engineer orders only
+// from these, the house's Project Manager anything in the catalogue. A change
 // reaches projects opened afterwards; a project already open keeps the list it started with,
 // and the tab says so. Every line is a catalogue material and size, so a new material is added
 // in Setup > Catalogue first.
@@ -144,16 +147,28 @@ function StageRow({
       </div>
       {!open &&
         (lines.length > 0 ? (
-          <ul aria-label={`${title} materials`} className="flex flex-wrap gap-1.5">
-            {lines.map((l) => (
-              <li key={lineKey(l)} className="glass-chip">
-                {materialName(item(l.material), l.material)}, {l.sub}
-                <span className="text-ink-soft"> · {unitWords(l.unit)}</span>
-              </li>
-            ))}
-          </ul>
+          (["regular", "addon"] as const).map((section) => {
+            const mine = lines.filter((l) => (l.section ?? "regular") === section);
+            return (
+              <div key={section} className="grid gap-1">
+                <p className="lettering text-ink-soft">{section === "regular" ? "Regular" : "Add-ons"}</p>
+                {mine.length > 0 ? (
+                  <ul aria-label={`${title} ${section === "regular" ? "regular materials" : "add-ons"}`} className="flex flex-wrap gap-1.5">
+                    {mine.map((l) => (
+                      <li key={lineKey(l)} className="glass-chip">
+                        {materialName(item(l.material), l.material)}, {l.sub}
+                        <span className="text-ink-soft"> · {unitWords(l.unit)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-13 text-ink-soft">None</p>
+                )}
+              </div>
+            );
+          })
         ) : (
-          <p className="text-15 text-ink-soft">Nothing listed. The site orders through the full request form.</p>
+          <p className="text-15 text-ink-soft">Nothing listed. Only the Project Manager can order for this stage.</p>
         ))}
       {!open && last && (
         <p className="text-13 text-ink-soft">
@@ -187,7 +202,8 @@ function MaterialsEditor({
   const ids = useId();
   const saveRef = useRef<HTMLButtonElement>(null);
   const catalogue = firm.catalogue;
-  const [lines, setLines] = useState<StageMaterialLine[]>(start.map((l) => ({ ...l })));
+  const [lines, setLines] = useState<StageMaterialLine[]>(start.map((l) => ({ ...l, section: l.section ?? "regular" })));
+  const [section, setSection] = useState<"regular" | "addon">("regular");
   const [material, setMaterial] = useState("");
   const [sub, setSub] = useState("");
   const [reason, setReason] = useState("");
@@ -215,7 +231,7 @@ function MaterialsEditor({
       setAddError("That material and size is already on the list.");
       return;
     }
-    setLines((list) => [...list, { material: chosen.id, sub: size, unit: chosen.unit }]);
+    setLines((list) => [...list, { material: chosen.id, sub: size, unit: chosen.unit, section }]);
     setMaterial("");
     setSub("");
     setAddError("");
@@ -229,7 +245,8 @@ function MaterialsEditor({
       setError("A material and size is on the list twice. Remove one.");
       return;
     }
-    const same = keys.length === start.length && keys.every((k, i) => k === lineKey(start[i]));
+    const same =
+      keys.length === start.length && keys.every((k, i) => k === lineKey(start[i]) && (lines[i].section ?? "regular") === (start[i].section ?? "regular"));
     if (same) {
       setError("Nothing has changed yet.");
       return;
@@ -256,7 +273,10 @@ function MaterialsEditor({
               <li key={`${lineKey(l)}-${i}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto]">
                 <p className="col-span-2 self-center text-15 font-semibold text-ink sm:col-span-1">
                   {name}
-                  <span className="font-normal text-ink-soft"> · {unitWords(l.unit)}</span>
+                  <span className="font-normal text-ink-soft">
+                    {" "}
+                    · {unitWords(l.unit)} · {l.section === "addon" ? "Add-on" : "Regular"}
+                  </span>
                 </p>
                 <label className="block min-w-0">
                   <span className="sr-only">Size of {name}</span>
@@ -286,7 +306,13 @@ function MaterialsEditor({
 
       <fieldset className="grid gap-3 border-t border-ink/10 pt-4">
         <legend className="text-15 font-semibold text-ink">Add a material</legend>
-        <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+        <div className="grid items-end gap-3 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto]">
+          <Field label="List" htmlFor={`${ids}-section`}>
+            <select id={`${ids}-section`} className={`${field} cursor-pointer`} value={section} onChange={(e) => setSection(e.target.value === "addon" ? "addon" : "regular")}>
+              <option value="regular">Regular</option>
+              <option value="addon">Add-ons</option>
+            </select>
+          </Field>
           <Field label="Material" htmlFor={`${ids}-material`} error={addError || undefined}>
             <select
               id={`${ids}-material`}

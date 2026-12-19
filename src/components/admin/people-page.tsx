@@ -17,6 +17,7 @@ import { useDemo, useFirm, type NewEvent } from "@/lib/demo-store";
 import { inviteStatusWords } from "@/lib/clean-start";
 import { postHolderId, SITE_ROLE_WORDS, type Person, type PersonId, type ProjectId, type StaffRole } from "@/lib/firm-data";
 import { listWords } from "@/lib/format";
+import { lastSignedInWords, sessionWords, SESSIONS_SHOWN } from "@/lib/sign-ins";
 import { DEACTIVATE_PROBLEM_WORDS, deactivateProblem, handOverWords, holdingsOf, takersOf, type HoldKind } from "@/lib/leaving";
 import { peopleGroupOf, POST_ROLE, POST_TITLES, postsOf, titleOf } from "@/lib/posts";
 import { FINANCE_AREA, PEOPLE_GROUPS, type PeopleGroup } from "@/lib/words";
@@ -34,8 +35,8 @@ import { PostsPanel } from "./posts-panel";
 // Deactivate lists what the person holds (houses, posts, open work) and asks who takes each
 // part; the one confirm hands it over and switches their sign-in off. The admin cannot
 // deactivate herself, and the last active admin cannot be deactivated.
-// The site team is the Project Manager and the project engineers under him: each row reads its
-// own title, a project engineer says who he reports to, and a new person on that team is a project
+// The site team is the Project Manager and the site engineers under him: each row reads its
+// own title, a site engineer says who he reports to, and a new person on that team is a project
 // engineer. Staff are grouped as the firm works: business development, architects, site,
 // procurement, accounts (the accountant, not under procurement) and admin; then clients. A person with a score shows it as a chip: the drawing score of an architect, the
 // delay score of the site team (the admin's screen; never for a junior architect or a project
@@ -56,7 +57,7 @@ function titleFor(role: StaffRole, senior: boolean): string {
     case "architect":
       return senior ? "Senior architect" : "Junior architect";
     case "site":
-      // The Project Manager is one person; anyone else on the site team is a project engineer.
+      // The Project Manager is one person; anyone else on the site team is a site engineer.
       return SITE_ROLE_WORDS.engineer;
     case "finance":
       // The procurement lead is a post (People > Posts), not a title that comes with seniority.
@@ -182,9 +183,29 @@ function SignInStatus({ person }: { person: PersonView }) {
   const firm = useFirm();
   const invite = firm.inviteOf(person.id);
   const on = firm.signedInOn(person.id);
+  // Logins tracked (Poetry, 19 Dec): the newest sign-in in this tab's record, for the staff.
+  const sessions = person.role === "client" ? [] : firm.signInsOf(person.id);
+  if (sessions.length > 0) return <span className="glass-chip chip-done">{lastSignedInWords(sessions, firm.today)}</span>;
   if (invite && (invite.signedInAt || !on)) return <InviteStatus personId={person.id} />;
   if (on) return <span className="glass-chip chip-done">{inviteStatusWords(on)}</span>;
   return person.role === "client" ? <span className="glass-chip chip-waiting">No invite yet</span> : null;
+}
+
+/** The last five sign-ins under an opened row, "Wed 17 Dec · 08:21 – 18:04" (logins tracked, 19 Dec). */
+function LastSessions({ personId }: { personId: PersonId }) {
+  const firm = useFirm();
+  const sessions = firm.signInsOf(personId).slice(0, SESSIONS_SHOWN);
+  if (sessions.length === 0) return null;
+  return (
+    <div className="glass-inner grid gap-1 px-4 py-3">
+      <p className="lettering text-ink-soft">Last sign-ins</p>
+      <ul className="grid gap-0.5 text-13 text-ink">
+        {sessions.map((s) => (
+          <li key={s.at}>{sessionWords(s)}</li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 /** The invite under a row: made now (after the pause) for someone who has none, then the card. */
@@ -222,7 +243,7 @@ function PersonRow({ person }: { person: PersonView }) {
   const [open, setOpen] = useState(false);
   const [inviting, setInviting] = useState(false);
   const pause = usePause();
-  // A project engineer reports to the Project Manager.
+  // A site engineer reports to the Project Manager.
   const reportsTo = person.lead ? firm.person(person.lead) : undefined;
   const rowId = `person:${person.id}`;
   const staff = person.role !== "client";
@@ -308,6 +329,7 @@ function PersonRow({ person }: { person: PersonView }) {
         </div>
       </div>
       {inviting && invitable && <InvitePanel person={person} />}
+      {open && staff && <LastSessions personId={person.id} />}
       {open && staff && <PersonChanges person={person} rowId={rowId} pause={pause} onDone={() => setOpen(false)} />}
     </li>
   );

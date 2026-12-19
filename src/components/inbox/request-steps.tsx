@@ -3,39 +3,40 @@
  */
 "use client";
 
-import type { RequestView } from "@/lib/firm";
+import type { SiteRequestView } from "@/lib/firm";
 import { formatShortDate } from "@/lib/format";
 import { InboxIcon } from "./inbox-kit";
 
-// A material request as the site follows it (Poetry, 12 Dec): four steps, Requested · Accepted ·
-// Dispatched · Received, a tick on each one reached. The site's own words (RequestView.siteStep);
-// procurement keeps its own steps (components/site/site-kit.tsx RequestSteps).
+// A material request as the site follows it (Poetry, 19 Dec): five steps, Sent · PM approved ·
+// Accepted · Ordered · Received, a tick on each one reached. The site's own words
+// (RequestView.siteStep); procurement keeps its own steps (components/site/site-kit.tsx RequestSteps).
 
-const STEPS = ["Requested", "Accepted", "Dispatched", "Received"] as const;
+const STEPS = ["Sent", "PM approved", "Accepted", "Ordered", "Received"] as const;
 
 /** The day each step was reached, where the record says it. */
-function stepDates(r: RequestView): (string | undefined)[] {
+function stepDates(r: SiteRequestView): (string | undefined)[] {
   const pos = r.pos.map((po) => po.at).sort();
   return [
     r.queued ? undefined : r.sentAt || r.at,
+    r.approvedAt,
     r.seenAt ?? pos[0],
-    // Dispatched once everything is ordered: the order that completed it.
-    r.siteStep >= 3 ? pos[pos.length - 1] : undefined,
+    // Ordered once everything is ordered: the order that completed it.
+    r.siteStep >= 4 ? pos[pos.length - 1] : undefined,
     r.deliveredAt,
   ];
 }
 
 /**
- * The four steps. `compact` (in a list row): small rounds and the words under them. In full (the
- * request's own page): the date under each step reached.
+ * The five steps. `compact` (in a list row): small rounds and the words under them. In full: the
+ * date under each step reached.
  */
-export function SiteRequestSteps({ r, compact = false }: { r: RequestView; compact?: boolean }) {
+export function SiteRequestSteps({ r, compact = false }: { r: SiteRequestView; compact?: boolean }) {
   const dates = stepDates(r);
   const reached = r.siteStep;
   const round = compact ? "size-6" : "size-8";
   const line = compact ? "top-3" : "top-4";
   return (
-    <ol className="grid grid-cols-4" aria-label={`${r.siteStatusWords}: step ${reached} of 4`}>
+    <ol className="grid grid-cols-5" aria-label={`${r.siteStatusWords}: step ${reached} of 5`}>
       {STEPS.map((label, i) => {
         const done = i < reached;
         const current = i === reached - 1;
@@ -64,9 +65,10 @@ export function SiteRequestSteps({ r, compact = false }: { r: RequestView; compa
 }
 
 /** The tone of a request's site status chip. */
-export function siteStatusTone(r: RequestView): "locked" | "waiting" | "progress" | "done" {
+export function siteStatusTone(r: Pick<SiteRequestView, "siteStatus">): "locked" | "waiting" | "progress" | "done" | "late" {
   if (r.siteStatus === "saved") return "locked";
   if (r.siteStatus === "received") return "done";
-  if (r.siteStatus === "requested") return "waiting";
+  if (r.siteStatus === "returned") return "late";
+  if (r.siteStatus === "requested" || r.siteStatus === "with-pm" || r.siteStatus === "approved") return "waiting";
   return "progress";
 }

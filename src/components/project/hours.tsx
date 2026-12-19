@@ -19,7 +19,7 @@ import { projectTitle } from "@/lib/project-label";
 import { HOURS_ANCHOR } from "@/lib/project-routes";
 import { useLocationHash } from "./stage-requests";
 
-// The advisory hours on the Stages tab, below the stages (it was the Requests tab; the client's
+// The advisory hours, folded under the project's stages (it was the Requests tab; the client's
 // requests now sit inside their stage): the two pools as compact tiles with a meter, then the
 // sessions logged against them and the hours bought, each folded. Only the admin changes a pool
 // (with a reason, kept in the log) or adds hours the client paid for offline.

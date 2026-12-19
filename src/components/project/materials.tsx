@@ -15,6 +15,7 @@ import { useFirm, useSeesMoney } from "@/lib/demo-store";
 import type { PoView, RequestView } from "@/lib/firm";
 import type { ProjectId } from "@/lib/firm-data";
 import { inr } from "@/lib/format";
+import { stageRequestHref } from "@/lib/staff-routes";
 import type { WorkOrderView } from "@/lib/portal";
 import { canSeeMoney } from "@/lib/visibility";
 import { stageTag } from "./record-kit";
@@ -58,7 +59,7 @@ function MaterialOrders({ projectId, money }: { projectId: ProjectId; money: boo
     return (
       <span className="grid min-w-0">
         {linkable && !r.queued ? (
-          <Link href={`/staff/finance/requests/${r.no}`} className="link -my-3 inline-flex min-h-11 items-center whitespace-nowrap">
+          <Link href={stageRequestHref(r)} className="link -my-3 inline-flex min-h-11 items-center whitespace-nowrap">
             {r.no}
           </Link>
         ) : (

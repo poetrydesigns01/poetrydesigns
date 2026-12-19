@@ -11,9 +11,8 @@ import { Settle } from "@/components/settle";
 import { SignOutButton } from "@/components/sign-out";
 import { Icon } from "@/components/admin/glass-kit";
 import { sessionAccount, useDemo, useFirm, useStoreReady, type DemoSession } from "@/lib/demo-store";
-import type { Person, StaffRole } from "@/lib/firm-data";
+import type { StaffRole } from "@/lib/firm-data";
 import { countWord } from "@/lib/format";
-import { financeThirdPlace } from "@/lib/posts";
 import { ARCHITECT_PLACE_HREF, HOME_HREF, HOME_LABEL, SITE_PLACE_HREF, STAFF_ROOT, TODAY_HREF, TODAY_LABEL } from "@/lib/staff-routes";
 import { placeItems, todayItems } from "@/lib/today-count";
 import { PersonMenu } from "./person-menu";
@@ -31,11 +30,14 @@ import { PauseBar, PauseProvider } from "./recording-pause";
 // holds, as pictures) and its second is Today. The addresses are lib/staff-routes.ts'. Never read
 // a place by its position: use homePlace and todayPlace.
 //
-// The site (project engineers and the Project Manager) and the architects have the same places
-// since Poetry's 12 Dec asks, each with its own tasks: Projects, Today, Tasks, Drawings and My
-// requests (and Team for a senior architect). The site's places list every house the person
-// holds at once, so they count every house too; the architect's Today and Tasks follow the
-// project switch.
+// The architects' places since Poetry's 19 Dec changes: Projects, Today and Tasks (and Team for a
+// senior architect). Tasks took in the drawings to do and the client requests (Drawings and My
+// requests are gone), and design sheets are uploaded inside the project's Drawings tab; their
+// Today and Tasks follow the project switch.
+// The site (site engineers and the Project Manager) since 19 Dec: Projects, Today and Tasks only,
+// three tabs on a phone. A material request lives in its stage's Order material tab and is listed
+// on Tasks; drawings are taken in on the stage. Tasks lists every house the person holds at once,
+// so it counts every house too.
 
 // The rail folds to its icons and opens again (17 Dec). The choice is the browser's own, kept
 // between visits; the server and the hydrating pass draw it open.
@@ -134,28 +136,21 @@ const PLACES: Record<StaffRole, Place[]> = {
   architect: [
     home("architect"),
     today("architect"),
+    // His tasks, the drawings to upload, correct or answer, and the client requests he handles.
     { label: "Tasks", href: ARCHITECT_PLACE_HREF.tasks, icon: "tasks" },
-    // Drawings to upload, flags and questions to answer; the design drawing shelf belongs to it.
-    { label: "Drawings", href: ARCHITECT_PLACE_HREF.drawings, icon: "drawings", everyProject: true },
-    { label: "My requests", short: "Requests", href: ARCHITECT_PLACE_HREF.requests, icon: "requests", everyProject: true },
     { label: "Team", href: "/staff/architect/team", icon: "team", leads: true, everyProject: true },
   ],
   site: [
     home("site"),
     today("site"),
-    // Material is ordered inside the open stage, on the stage's own screen; My requests follows it.
+    // Material is ordered inside the open stage, on the stage's own screen; Tasks follows each request.
     { label: "Tasks", href: SITE_PLACE_HREF.tasks, icon: "tasks", everyProject: true },
-    { label: "Drawings", href: SITE_PLACE_HREF.drawings, icon: "drawings", everyProject: true },
-    { label: "My requests", short: "Requests", href: SITE_PLACE_HREF.requests, icon: "requests", everyProject: true },
   ],
   finance: [
     home("finance"),
     today("finance"),
-    { label: "Requests", href: "/staff/finance/requests", icon: "box" },
-    { label: "Money in", href: "/staff/finance/money", icon: "rupee" },
-    { label: "Money out", href: "/staff/finance/costs", icon: "rupee" },
+    // Requests and money in and out are worked inside each project, by stage (Poetry, 19 Dec).
     { label: "Vendors", href: "/staff/finance/vendors", icon: "truck", everyProject: true },
-    { label: "Team", href: "/staff/finance/team", icon: "team", leads: true, everyProject: true },
   ],
   admin: [
     home("admin"),
@@ -210,13 +205,11 @@ export function useStaffRole(): StaffRole {
   return fromShell ?? sessionStaffRole(session) ?? roleOfPath(pathname) ?? lastRole;
 }
 
-/**
- * Pages that belong to a list place without lying under it, such as a draft's estimate, or the
- * architect's design drawing shelf (it lights Drawings, and its rows count there).
- */
+/** Pages that belong to a list place without lying under it, such as a draft's estimate. */
 const ALIASES: { prefix: string; href: string }[] = [
   { prefix: "/staff/bd/estimate", href: "/staff/bd/onboard" },
-  { prefix: ARCHITECT_PLACE_HREF.designs, href: ARCHITECT_PLACE_HREF.drawings },
+  // One request's page (unlisted since 19 Dec): requests are worked inside each project's stages.
+  { prefix: "/staff/finance/requests", href: HOME_HREF.finance },
 ];
 
 /**
@@ -237,19 +230,13 @@ function activeHref(pathname: string, role: StaffRole, places: Place[]): string 
 
 /**
  * The phone's tab bar, five tabs (14 Dec): Projects, Today and the next two places, then More
- * for the rest, in rail order; so the architect's and the site's read Projects, Today, Tasks,
- * Drawings and More (or their fifth place when a role has only five). In finance the third place
- * follows the person's side (step 1, D7): Money in for the accountant, Requests for procurement.
+ * for the rest, in rail order (or their fifth place when a role has only five); the architect's
+ * reads Projects, Today, Tasks and Team for a lead, and the site's its three: Projects, Today and
+ * Tasks (19 Dec), and finance's its three: Projects, Today and Vendors.
  */
-function phoneTabs(role: StaffRole, places: Place[], person: Pick<Person, "role" | "access"> | null): { tabs: Place[]; more: Place[] } {
+function phoneTabs(places: Place[]): { tabs: Place[]; more: Place[] } {
   if (places.length <= 5) return { tabs: places, more: [] };
-  let order = places;
-  if (role === "finance") {
-    const third = financeThirdPlace(person);
-    const at = places.findIndex((place) => place.href === third);
-    if (at > 2) order = [...places.slice(0, 2), places[at], ...places.filter((_, i) => i >= 2 && i !== at)];
-  }
-  return { tabs: order.slice(0, 4), more: order.slice(4) };
+  return { tabs: places.slice(0, 4), more: places.slice(4) };
 }
 
 /** "Requests, four waiting" for the screen reader; the ring shows the figure. */
@@ -358,7 +345,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
     if (foreign && fixed) router.replace(sessionAccount(session)?.home ?? HOME_HREF[fixed]);
   }, [foreign, fixed, session, router]);
 
-  // A link that picks a row (the architect desk's, to the design shelf) outlines it for the visit it
+  // A link that picks a row outlines it for the visit it
   // starts. The shell stays mounted between staff screens, so it clears the choice once the
   // path is no longer the one it points to. It runs on a change of path only and reads the
   // latest choice through a ref, so setting a new one before the navigation lands does not
@@ -403,8 +390,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
 
   // Today counts the rows its board lists. Projects carries no count: each card says its own.
   // A list place counts the Today rows that open on it or on a page that belongs to it, for
-  // the project its page shows. Every badge is a part of Today (audit F17): the drawings the
-  // site may chase wait on the architect, so its Drawings page shows them uncounted.
+  // the project its page shows. Every badge is a part of Today (audit F17).
   // The figures wait for the tab's own state: the server and the hydrating pass draw the seed
   // state, whose rows hang on the tab's clock, so a figure drawn before then can differ from
   // the server's by a row and break hydration.
@@ -422,9 +408,8 @@ export function StaffShell({ children }: { children: ReactNode }) {
           ]).length;
 
   // The phone's tab bar holds five: Projects, Today and the next two places, then More for the
-  // rest (or the fifth place itself when a role has only five). In finance the third tab is the
-  // person's own side: Money in for the accountant, Requests for procurement.
-  const { tabs, more } = phoneTabs(role, places, person ?? null);
+  // rest (or the fifth place itself when a role has only five).
+  const { tabs, more } = phoneTabs(places);
 
   return (
     <StaffRoleContext value={role}>

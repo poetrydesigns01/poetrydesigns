@@ -7,17 +7,22 @@ import Link from "next/link";
 import { dayWords } from "@/components/admin/admin-data";
 import { Count, Empty, GlassTable, inrShort, Panel, StatCard } from "@/components/admin/glass-kit";
 import { StruckNote, TwoStepDelete } from "@/components/admin/two-step-delete";
+import { feesToHandle, FeeRows } from "@/components/finance/fee-rows";
+import { hasFinance } from "@/components/finance/shared";
+import { StageMoney } from "@/components/finance/stage-money";
 import { useStaffRole } from "@/components/register/staff-shell";
 import { StatusChip } from "@/components/register/status-chip";
 import { withGst } from "@/lib/demo-data";
-import { useFirm } from "@/lib/demo-store";
+import { useFirm, useSessionPerson } from "@/lib/demo-store";
 import type { BillView } from "@/lib/firm";
 import type { ProjectId } from "@/lib/firm-data";
-import { formatStampShort, inr, inrDelta, inrSigned, percent } from "@/lib/format";
+import { formatShortDate, formatStampShort, inr, inrDelta, inrSigned, percent } from "@/lib/format";
+import { moneyRowHref } from "@/lib/staff-routes";
 import { beforeGstWords, instalmentsPaid, withGstWords } from "@/lib/money";
 import type { PaymentStageView } from "@/lib/portal";
 import { PRICE_WORDS } from "@/lib/words";
 import { NotForRole, seesMoney } from "./project-frame";
+import { useProjectViewer } from "./viewer";
 import { StageStrip, stageTag, Stats } from "./record-kit";
 
 const BEFORE = "Before GST";
@@ -29,6 +34,11 @@ const BEFORE = "Before GST";
 // steps with a reason; it stays as a struck line and leaves the figures. A client change on site
 // with a cost has its own line under the instalments ("Change payments"): it is in the Net cost
 // from her approval and in Received and Cash once its payment is confirmed.
+//
+// Poetry, 19 Dec: money in and out are worked inside each stage (its Money tab), so the
+// instalments here are read only, each opening its stage's Money tab. What belongs to no stage
+// is worked here: the sign-up (confirm its receipt, raise its letter, enter a bill before stage
+// 1), the architect fees and the hours bought.
 
 function billWhat(bill: BillView, projectName: string): string {
   return `bill ${bill.billNo} from ${bill.vendor} on ${projectName}, ${inr(bill.amount)} before GST`;
@@ -37,6 +47,8 @@ function billWhat(bill: BillView, projectName: string): string {
 export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
   const firm = useFirm();
   const role = useStaffRole();
+  const viewer = useProjectViewer();
+  const actor = useSessionPerson() ?? viewer.id;
   const p = firm.project(projectId);
   if (!p || p.phase === "draft") return null;
   if (!seesMoney(role)) return <NotForRole>Finance and admin only</NotForRole>;
@@ -54,6 +66,9 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
   const earlier = bills.filter((b) => b.earlier);
   const itemised = bills.filter((b) => !b.earlier);
   const losing = p.margin !== null && p.margin < 0;
+  const books = hasFinance(firm.person(actor));
+  const fees = feesToHandle(firm.clientRequests, projectId);
+  const hours = firm.additions.filter((a) => a.projectId === projectId).sort((a, b) => b.at.localeCompare(a.at));
 
   return (
     <div className="grid gap-5 @container">
@@ -96,7 +111,9 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
               label: "Instalment",
               cell: (s) => (
                 <span className="grid min-w-0">
-                  <span>{s.instalmentLabel}</span>
+                  <Link href={moneyRowHref(projectId, s.n)} className="link justify-self-start">
+                    {s.instalmentLabel}
+                  </Link>
                   {s.name !== s.instalmentLabel && <span className="truncate text-13 font-normal text-ink-soft">{s.name}</span>}
                 </span>
               ),
@@ -121,6 +138,40 @@ export function ProjectMoney({ projectId }: { projectId: ProjectId }) {
           ]}
         />
       </Panel>
+
+      {/* The sign-up belongs to no stage: its receipt, letter and bills before stage 1 are worked here. */}
+      {stages.some((s) => s.n === 0) && (
+        <div id="sign-up" className="scroll-mt-28">
+          <StageMoney projectId={projectId} n={0} person={actor} />
+        </div>
+      )}
+
+      {fees.length > 0 && (
+        <Panel title="Architect fees" id="fees" className="scroll-mt-28" aside={<Count n={fees.length} />}>
+          <ul className="grid gap-1">
+            <FeeRows rows={fees} finance={books} person={actor} />
+          </ul>
+        </Panel>
+      )}
+
+      {hours.length > 0 && (
+        <Panel title="Hours bought" aside={<Count n={hours.length} />}>
+          <ul className="grid gap-1">
+            {hours.map((a) => (
+              <li key={a.id} className="glass-row flex items-center justify-between gap-4 px-3 py-2.5">
+                <span className="grid min-w-0">
+                  <span className="text-15 font-semibold">{a.hours} hours</span>
+                  <span className="text-13 text-ink-soft">Received {formatShortDate(a.receivedOn)}</span>
+                </span>
+                <span className="grid text-right">
+                  <span className="figure whitespace-nowrap text-15">{inr(a.amount)}</span>
+                  <span className="text-13 text-ink-soft">{PRICE_WORDS.beforeGst}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
 
       {/* Changes on site the client approved with a cost: paid apart from the instalments. */}
       {changePays.length > 0 && (

@@ -5,9 +5,11 @@ import { Suspense } from "react";
 import { ProjectPage } from "@/components/role-project/project-page";
 import { projectIdOf } from "./project-id";
 
-// The project's first tab. The site and the architect see the house's progress, its ten stages,
-// the latest photos, notifications and the project sheet (no money); business development,
-// finance and the admin see the overview: the site, the team, the hand-off note and the money.
+// The project's first tab, the same for every role (Poetry, 19 Dec): the house's stages top to
+// bottom, from the design to the handover, each opening in place, with what is the viewer's own
+// inside it. The site sees its materials, stages and team (no money); the architect sees his
+// start panels above the stages; business development, finance and the admin their own panels,
+// with the project's facts folded below.
 export default function Page({ params }: PageProps<"/staff/projects/[id]">) {
   return (
     <Suspense>

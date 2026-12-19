@@ -306,10 +306,10 @@ function seedDrawer(projectId: ProjectId, item: string): PersonId {
   return drawingAssignee(p.team, row.discipline);
 }
 
-/** Who received a seeded drawing: the project's first site engineer, else its Project Head (as drawings.ts receiversOf). */
+/** Who received a seeded drawing: the project's first site engineer, else its Project Manager, else its Project Head (as drawings.ts receiversOf). */
 function seedEngineer(projectId: ProjectId): PersonId {
   const p = projects.find((x) => x.id === projectId);
-  return p?.team.engineers[0] ?? p?.team.head ?? "suresh";
+  return p?.team.engineers[0] ?? p?.team.manager ?? p?.team.head ?? "suresh";
 }
 
 /** Every drawing fact before the demo, as events, oldest first. */

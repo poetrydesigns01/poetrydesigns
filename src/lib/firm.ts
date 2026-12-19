@@ -4,6 +4,8 @@
 import { withGst } from "./demo-data";
 import type { DemoState } from "./demo-store";
 import {
+  SEED_AWAITING_SIGNAL,
+  isAccounts,
   postHolderId,
   DEFAULT_POSTS,
   POST_IDS,
@@ -18,6 +20,9 @@ import {
   firmCatalogue,
   templates as seedTemplates,
   mayActOnSite,
+  managesSite,
+  isProjectManager,
+  isSiteEngineer,
   isProcurementLead,
   STAFF_ROLE_WORDS,
   type CatalogueEdit,
@@ -115,6 +120,7 @@ import { deriveDesk, type DeskApi } from "./desk";
 import { applyDelegation, deriveHierarchy, type HierarchyApi } from "./hierarchy";
 import { deriveHome, type HomeApi } from "./projects-home";
 import { PROJECT_HREF } from "./project-routes";
+import { moneyRowHref, stageRequestHref } from "./staff-routes";
 import { deriveClientRequests, deskEvents, hoursBoughtInTab } from "./fees";
 import { deriveProspects, draftStep1Of, type ProspectView } from "./prospects";
 import { contractValue as contractOf, perimeterFromArea, type Priced } from "./estimate";
@@ -125,7 +131,7 @@ import { deriveSite, progressEntries, reportedEntry, stageMaterialsOfType, type 
 import { instalmentName, receivedLeftWords, requestShortName, requestStatusWords, stageName, unitWords } from "./words";
 import { REGISTER_PLAN_TASKS } from "./drawing-schedule";
 import { SPEC_FOR_CATEGORY, type SpecId } from "./spec-sheets";
-import { adoptState, sampleDate, today as clockToday, thisWeek } from "./clock";
+import { adoptState, clockTime, sampleDate, today as clockToday, thisWeek } from "./clock";
 import { withoutReopenedStages } from "./stage-reopen";
 import { orderKey, recordOrder } from "./record-order";
 import { financialYear, nextUnder, numbersInOrder, yearPrefix } from "./doc-numbers";
@@ -303,7 +309,30 @@ export type PoView = PoSeed & {
   lineWords: string[];
 };
 
-export type RequestStatus = "New" | "Seen" | "PO in part" | "PO uploaded" | "Delivered";
+/**
+ * A request's status as the office follows it. "With PM": a site engineer's request waiting on
+ * the house's Project Manager's check; "Sent back": he returned it (Poetry, 19 Dec). Procurement
+ * sees a request only once checked: its "New" is approved and not yet seen.
+ */
+export type RequestStatus = "With PM" | "Sent back" | "New" | "Seen" | "PO in part" | "PO uploaded" | "Delivered";
+
+/**
+ * An order of a request as the site may see it (Poetry, 19 Dec): when it was written, how much of
+ * each line and whether it came. No vendor, no PO number on screen, no rate.
+ */
+export type SitePoView = Pick<PoView, "no" | "requestNo" | "at" | "receivedAt" | "receivedBy"> & { lines: { lineId: string; qty: number }[] };
+
+/** A request as the site may see it: the request with its orders stripped of vendor, rates and money (siteRequestView). */
+export type SiteRequestView = Omit<RequestView, "pos"> & { pos: SitePoView[] };
+
+/** One sign-in, with its sign-out when there was one (Poetry, 19 Dec: logins tracked). */
+export type SignInSession = { at: string; out?: string; account: string };
+
+/** One chase of a request procurement has not ordered (request.escalated). */
+export type RequestEscalation = { at: string; by: PersonId; byFirst: string; note?: string };
+
+/** The Project Manager's check (Poetry, 19 Dec): waiting on him, done, or sent back. */
+export type RequestApproval = "pending" | "approved" | "returned";
 
 export type RequestView = RequestSeed & {
   projectName: string;
@@ -330,17 +359,35 @@ export type RequestView = RequestSeed & {
   /** Days in the current status. */
   days: number;
   procurement: PersonId[];
+  /** The house's Project Manager's check: pending, approved (or raised by him), returned. */
+  approval: RequestApproval;
+  /** The note the Project Manager approved with, if any. */
+  approveNote?: string;
+  /** The quantity to buy, by line id: what the Project Manager approved, else what was raised. */
+  approvedQty: Record<string, number>;
+  /** The quantity received so far, by line id (a receipt names less than ordered: "40 of 50"). */
+  receivedQty: Record<string, number>;
+  /** "40 of 50 bags received", one per short line, or null when nothing came short. */
+  shortfall: string | null;
+  /** Every chase of the request, oldest first. */
+  escalations: RequestEscalation[];
+  /** True while the time rule lets it be chased now (who may: firm.mayEscalate). */
+  escalateReady: boolean;
+  /** The house's Project Manager, who checks it (projectManagerOf), or null. */
+  manager: PersonId | null;
   /** "Cement, OPC 53 grade, 50 bags", one per line. */
   lineWords: string[];
   /**
-   * The request as the site follows it (My requests, Poetry 12 Dec): saved (no signal, not sent),
-   * requested (New), accepted (Seen, PO in part), dispatched (PO sent), received (Delivered).
+   * The request as the site follows it (Poetry, 19 Dec): saved (no signal, not sent), with-pm
+   * (Sent, waiting on the Project Manager), returned (Sent back), approved (PM approved),
+   * accepted (Seen, PO in part), dispatched (Ordered), received. "requested" is an older word
+   * kept for saved records; it is no longer produced.
    */
-  siteStatus: "saved" | "requested" | "accepted" | "dispatched" | "received";
-  /** "Saved, not sent", "Requested", "Accepted", "Dispatched", "Received". */
+  siteStatus: "saved" | "with-pm" | "returned" | "requested" | "approved" | "accepted" | "dispatched" | "received";
+  /** "Saved, not sent", "With PM", "Sent back", "PM approved", "Accepted", "Ordered", "Received". */
   siteStatusWords: string;
-  /** Its step on the four-step tracker, 1 to 4 (0 while saved and not sent). */
-  siteStep: 0 | 1 | 2 | 3 | 4;
+  /** Its step on the five-step tracker (Sent · PM approved · Accepted · Ordered · Received), 1 to 5 (0 while saved and not sent). */
+  siteStep: 0 | 1 | 2 | 3 | 4 | 5;
 };
 
 /** One photo or video update on a house as the site updates feed shows it (D10): never a text post. */
@@ -616,6 +663,24 @@ export type FirmCore = OnboardApi & {
    * from a sign-in made here through an invite. A co-owner with no sign-in has none.
    */
   signedInOn: (personId: PersonId, projectId?: ProjectId) => string | undefined;
+  /** A person's sign-ins in this tab's record, newest first, each with its sign-out when there was one (Poetry, 19 Dec). */
+  signInsOf: (personId: PersonId) => SignInSession[];
+  /** A person's newest sign-in stamp, or undefined. */
+  lastSignIn: (personId: PersonId) => string | undefined;
+  /** Whether a person signed in on the tab's day. */
+  signedInToday: (personId: PersonId) => boolean;
+  /** Whether `viewer` sees `personId`'s sign-ins: the admin, or the Project Manager of a house the site engineer is on. */
+  seesSignIns: (viewer: PersonId, personId: PersonId, projectId?: ProjectId) => boolean;
+  /** Whether a Project Manager runs a house (managesSite in firm-data.ts): his own houses only. */
+  managesSite: (personId: PersonId, projectId: ProjectId) => boolean;
+  /** Whether `viewer` may chase a request now: its raiser or the house's Project Manager, under the time rule. */
+  mayEscalate: (no: string, viewer: PersonId) => boolean;
+  /** Whether `person` buys for a house (Poetry, 19 Dec): the procurement lead, or one of its procurement team, active. */
+  buysFor: (projectId: ProjectId, person: PersonId) => boolean;
+  /** The day procurement gave stage n's green signal (or the sample's money counts as one), or null. */
+  clearedOn: (projectId: ProjectId, n: number) => string | null;
+  /** Why `by` may not give stage n's green signal now (GREEN_SIGNAL_WORDS), or null when he may. */
+  greenSignalProblem: (projectId: ProjectId, n: number, by: PersonId) => GreenSignalProblem | null;
   /**
    * The "Get Poetry ready" lines looked over in this tab: marked done (setup.checked), or edited
    * (a template, a spec sheet, stage materials, the fee rule, a rack rate, a vendor or catalogue line).
@@ -688,7 +753,7 @@ export type FirmCore = OnboardApi & {
   chat: (id: ProjectId) => ChatPost[];
   /** Posts from the other side since `side` last opened the thread. */
   unread: (id: ProjectId, side: "client" | "team") => number;
-  /** The project engineer's tasks for the stage under way, or null. */
+  /** The site engineer's tasks for the stage under way, or null. */
   siteStage: (id: ProjectId) => SiteStageView | null;
   /**
    * The site updates feed (D10): every photo and video upload on a house (weekly and stage
@@ -734,6 +799,26 @@ export type Firm = FirmBase & HomeApi & InboxApi & RoleScreenApi;
 
 // ---- Small helpers ----
 
+/** A vendor's areas, trimmed, blanks and repeats (any case) out: "Jayanagar , jayanagar" is one. */
+export function cleanAreas(areas: string[]): string[] {
+  const seen = new Set<string>();
+  return areas
+    .map((a) => a.trim().replace(/\s+/g, " "))
+    .filter((a) => {
+      const key = a.toLowerCase();
+      if (!a || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 12);
+}
+
+/** Whether a vendor serves a place ("Near this site"): any of its areas equals it, case and spaces aside. */
+export function servesPlace(vendor: Pick<Vendor, "areas" | "area">, place: string): boolean {
+  const key = place.trim().toLowerCase();
+  return !!key && (vendor.areas ?? [vendor.area]).some((a) => a.trim().toLowerCase() === key);
+}
+
 function sum(values: number[]): number {
   return values.reduce((total, value) => total + value, 0);
 }
@@ -756,32 +841,60 @@ function fallsInWords(m: { fallsIn: number; name: string }): string {
 
 const SITE_STATUS_WORDS = {
   saved: "Saved, not sent",
+  "with-pm": "With PM",
+  returned: "Sent back",
   requested: "Requested",
+  approved: "PM approved",
   accepted: "Accepted",
-  dispatched: "Dispatched",
+  dispatched: "Ordered",
   received: "Received",
 } as const;
 
-/** A request's status as the site follows it (My requests): New is requested, Seen and PO in part accepted, PO sent dispatched, Delivered received. */
+/**
+ * A request's status as the site follows it (Poetry, 19 Dec): With PM until the house's Project
+ * Manager checks it, PM approved (New to procurement), Accepted (Seen, PO in part), Ordered (PO
+ * sent), Received; Sent back when he returned it.
+ */
 function siteStatusOf(queued: boolean, status: RequestStatus): Pick<RequestView, "siteStatus" | "siteStatusWords" | "siteStep"> {
   const siteStatus: RequestView["siteStatus"] =
     status === "Delivered"
       ? "received"
       : queued
         ? "saved"
-        : status === "PO uploaded"
-          ? "dispatched"
-          : status === "Seen" || status === "PO in part"
-            ? "accepted"
-            : "requested";
-  const step = { saved: 0, requested: 1, accepted: 2, dispatched: 3, received: 4 } as const;
+        : status === "Sent back"
+          ? "returned"
+          : status === "With PM"
+            ? "with-pm"
+            : status === "PO uploaded"
+              ? "dispatched"
+              : status === "Seen" || status === "PO in part"
+                ? "accepted"
+                : "approved";
+  const step = { saved: 0, "with-pm": 1, returned: 1, requested: 1, approved: 2, accepted: 3, dispatched: 4, received: 5 } as const;
   return { siteStatus, siteStatusWords: SITE_STATUS_WORDS[siteStatus], siteStep: step[siteStatus] };
 }
+
+/** How long after the Project Manager's check procurement may go without seeing a request before it may be chased, and how near its day. */
+export const ESCALATE_AFTER_DAYS = 1;
+export const ESCALATE_NEEDED_WITHIN_DAYS = 3;
+/** The most a request line may ask for, as the order window caps it. */
+export const REQUEST_QTY_MAX = 100000;
 
 /** Whole days from a date or timestamp to the demo's day. */
 export function daysSince(at: string): number {
   return Math.max(0, daysBetween(datePart(at), clockToday()));
 }
+
+/** Why a green signal may not be given (Poetry, 19 Dec): GREEN_SIGNAL_WORDS says each. */
+export type GreenSignalProblem = "not-procurement" | "no-stage" | "not-paid" | "given" | "complete";
+
+export const GREEN_SIGNAL_WORDS: Record<GreenSignalProblem, string> = {
+  "not-procurement": "Only procurement gives the green signal",
+  "no-stage": "There is no such stage",
+  "not-paid": "The instalment is not in full yet",
+  given: "The green signal is already given",
+  complete: "The stage is complete",
+};
 
 /** "Today", "1 day", "3 days". */
 export function ageWords(days: number): string {
@@ -794,13 +907,11 @@ type Ev<K extends FirmEvent["kind"]> = Extract<FirmEvent, { kind: K }>;
 function pageFor(person: PersonId, people: Person[], topic: "requests" | "money" | "costs" | "tasks" | "home"): string {
   const role = people.find((p) => p.id === person)?.role;
   if (role === "client") return topic === "money" ? "/client/payments" : "/client";
-  if (role === "site") return topic === "requests" ? "/staff/site/requests" : topic === "tasks" ? "/staff/site/tasks" : "/staff/site";
-  if (role === "finance") {
-    if (topic === "requests") return "/staff/finance/requests";
-    if (topic === "money") return "/staff/finance/money";
-    if (topic === "costs") return "/staff/finance/costs";
-    return "/staff/finance";
-  }
+  // The site's requests live in their stages' Order material tabs and are listed on Tasks (Poetry, 19 Dec).
+  if (role === "site") return topic === "requests" || topic === "tasks" ? "/staff/site/tasks" : "/staff/site";
+  // Procurement and accounts work inside each project, by stage (Poetry, 19 Dec): a row with no
+  // stage of its own opens their Today.
+  if (role === "finance") return "/staff/finance";
   if (role === "architect") return topic === "tasks" ? "/staff/architect/tasks" : "/staff/architect";
   if (role === "bd") return "/staff/bd";
   return "/staff/admin";
@@ -824,7 +935,8 @@ const ROLE_WORDS: Record<StaffRole, string> = STAFF_ROLE_WORDS;
 
 /**
  * What the site team was called in sentences recorded before the role became the Project
- * Manager's ("Site engineers", "Site team"), and its members' name since 12 Dec ("Project engineers").
+ * Manager's ("Site engineers", "Site team"), and its members' name from 12 to 19 Dec ("Project
+ * engineers"): older sentences still read.
  */
 const EARLIER_ROLE_WORDS: Partial<Record<StaffRole, string[]>> = { site: ["Site engineers", "Site team", "Project engineers"] };
 
@@ -1094,8 +1206,14 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
   // Vendors, with any the admin deleted kept and marked. Their rates move with each PO below.
   const vendors: Vendor[] = [...seedRecords().vendors, ...of("vendor.added").map((e) => e.vendor)].map((v) => ({
     ...v,
+    // Older records name one area only: it serves that area (Poetry, 19 Dec).
+    areas: cleanAreas(v.areas ?? [v.area]),
     rates: v.rates.map((r) => ({ ...r })),
   }));
+  for (const e of of("vendor.areas-set")) {
+    const vendor = vendors.find((v) => v.id === e.vendorId);
+    if (vendor) vendor.areas = cleanAreas(e.areas);
+  }
   for (const e of of("record.deleted")) {
     const target = e.target;
     const id = target?.kind === "vendor" ? target.vendorId : vendors.find((v) => e.what === `vendor '${v.name}'`)?.id;
@@ -1279,6 +1397,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         if (team?.architects) p.team.architects = [...team.architects];
         if (team?.engineers) p.team.engineers = [...team.engineers];
         if (team?.procurement) p.team.procurement = [...team.procurement];
+        if (team && "manager" in team && team.manager) p.team.manager = team.manager;
         p.milestones = [
           { n: 0, name: "Sign-up", covers: "Advance on signing the agreement, so design work can begin.", percent: 5 },
           ...template.milestones,
@@ -1333,6 +1452,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
           p.team.architects = [...e.team.architects];
           p.team.engineers = [...e.team.engineers];
           p.team.procurement = [...e.team.procurement];
+          if (e.team.manager) p.team.manager = e.team.manager;
           if (p.team.head) openingHeads.set(p.id, p.team.head);
         }
         if (e.credits) p.credits = { ...(p.credits ?? {}), before: e.credits.before, during: e.credits.during };
@@ -1522,9 +1642,29 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     .filter((item) => !item.deleted)
     .map((item) => ({ id: item.id, name: item.name, unit: item.unit, subs: [...item.subs], usual: item.usual }));
 
-  // Requests and orders.
-  const rawRequests: (RequestSeed & { queued: boolean; sentAt: string })[] = [
-    ...seedRecords().requests.map((r) => ({ ...r, queued: false, sentAt: r.at })),
+  // Each house's Project Manager (the same rule as projectManagerOf in drawings.ts): its named
+  // manager while active and a Project Manager, else a Project Manager on its engineers, else the post's first holder.
+  const housePmOf = (projectId: ProjectId): PersonId | null => {
+    const p = seedOf(projectId);
+    if (!p) return null;
+    const active = (id: PersonId | undefined) => !!id && !!people.find((x) => x.id === id)?.active;
+    const holders = postHolders.projectManager.filter(active);
+    // The named manager only while he still holds the post (the rule managesSite keeps).
+    if (p.team.manager && holders.includes(p.team.manager)) return p.team.manager;
+    return p.team.engineers.find((id) => holders.includes(id)) ?? holders[0] ?? null;
+  };
+
+  // Requests and orders. A request raised by its house's Project Manager counts as checked when
+  // raised; a site engineer's waits for his check (Poetry, 19 Dec).
+  type RawRequest = RequestSeed & {
+    queued: boolean;
+    sentAt: string;
+    approvedLines: Record<string, number>;
+    approveNote?: string;
+    escalations: RequestEscalation[];
+  };
+  const rawRequests: RawRequest[] = [
+    ...seedRecords().requests.map((r) => ({ ...r, queued: false, sentAt: r.at, approvedLines: {}, escalations: [] })),
     ...of("request.raised").map((e) => ({
       no: e.no,
       projectId: e.projectId,
@@ -1537,33 +1677,51 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       sentAt: e.queued ? "" : e.at,
       taskId: e.taskId,
       fromStage: e.fromStage,
+      note: e.note,
+      // Decided when raised (the flag the store sets); only records older than the flag ask now.
+      ...((e.checked ?? housePmOf(e.projectId) === e.by) ? { approvedAt: e.at, approvedBy: e.by } : {}),
+      approvedLines: {},
+      escalations: [],
     })),
   ];
   // Received order by order (audit F15): a receipt names its order, or (older records) takes in
   // every order written by then. The request is delivered once every line is ordered in full
   // and every order is in.
-  const orderReceipts: { no: string; po?: string; at: string; by: PersonId; index: number }[] = [];
+  const orderReceipts: { no: string; po?: string; at: string; by: PersonId; index: number; lines?: { lineId: string; qty: number }[] }[] = [];
   for (const [index, e] of events.entries()) {
     const r = "no" in e ? rawRequests.find((x) => x.no === e.no) : undefined;
     if (!r) continue;
     if (e.kind === "request.sent") {
       r.queued = false;
       r.sentAt = e.at;
+    } else if (e.kind === "request.approved" && !r.approvedAt && !r.returnedAt) {
+      r.approvedAt = e.at;
+      r.approvedBy = e.by;
+      r.approveNote = e.note;
+      for (const l of e.lines ?? []) if (r.lines.some((x) => x.id === l.lineId) && l.qty > 0) r.approvedLines[l.lineId] = l.qty;
+    } else if (e.kind === "request.returned" && !r.approvedAt && !r.returnedAt) {
+      r.returnedAt = e.at;
+      r.returnedBy = e.by;
+      r.returnNote = e.note;
+    } else if (e.kind === "request.escalated") {
+      r.escalations.push({ at: e.at, by: e.by, byFirst: firstOf(e.by), note: e.note });
     } else if (e.kind === "request.seen" && !r.seenAt) {
       r.seenAt = e.at;
       r.seenBy = e.by;
     } else if (e.kind === "request.delivered" && !r.deliveredAt) {
-      orderReceipts.push({ no: r.no, po: e.po, at: e.at, by: e.by, index });
+      orderReceipts.push({ no: r.no, po: e.po, at: e.at, by: e.by, index, lines: e.lines });
     }
   }
   const rawPos: PoSeed[] = [...seedRecords().pos, ...of("po.linked").map((e) => e.po)];
   // An older receipt with no order named takes in the orders recorded before it (the seed's are before every event).
   const poIndex = new Map(of("po.linked").map((e) => [e.po.no, events.indexOf(e)]));
   const receiptOf = (po: PoSeed) => orderReceipts.find((x) => x.no === po.requestNo && (x.po ? x.po === po.no : (poIndex.get(po.no) ?? -1) < x.index));
+  // What is to be bought of a line: the Project Manager's quantity, else what was raised.
+  const approvedQtyOf = (r: RawRequest, line: RequestLine) => r.approvedLines[line.id] ?? line.qty;
   for (const r of rawRequests) {
     const mine = rawPos.filter((po) => po.requestNo === r.no);
     if (r.deliveredAt || mine.length === 0) continue;
-    const full = r.lines.every((line) => sum(mine.flatMap((po) => po.lines.filter((l) => l.lineId === line.id).map((l) => l.qty))) >= line.qty);
+    const full = r.lines.every((line) => sum(mine.flatMap((po) => po.lines.filter((l) => l.lineId === line.id).map((l) => l.qty))) >= approvedQtyOf(r, line));
     const ins = mine.map(receiptOf);
     if (!full || ins.some((x) => !x)) continue;
     const lastIn = ins.reduce((a, b) => (b && a && b.at > a.at ? b : a));
@@ -1675,19 +1833,44 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
   });
 
   const requests: RequestView[] = rawRequests.map((r) => {
+    const { approvedLines, approveNote, escalations, ...seedLike } = r;
     const mine = pos.filter((po) => po.requestNo === r.no);
     const ordered: Record<string, number> = {};
-    for (const line of r.lines) ordered[line.id] = sum(mine.flatMap((po) => po.lines.filter((l) => l.lineId === line.id).map((l) => l.qty)));
-    const short = r.lines.filter((line) => ordered[line.id] < line.qty);
+    const approvedQty: Record<string, number> = {};
+    const receivedQty: Record<string, number> = {};
+    for (const line of r.lines) {
+      ordered[line.id] = sum(mine.flatMap((po) => po.lines.filter((l) => l.lineId === line.id).map((l) => l.qty)));
+      approvedQty[line.id] = approvedLines[line.id] ?? line.qty;
+      receivedQty[line.id] = 0;
+    }
+    // Received order by order: a receipt that names quantities counts those, else the order in full.
+    const counted = new Set<object>();
+    for (const po of mine) {
+      if (!po.receivedAt) continue;
+      const got = receiptOf(po);
+      if (got?.lines) {
+        if (counted.has(got)) continue;
+        counted.add(got);
+        for (const l of got.lines) if (l.lineId in receivedQty) receivedQty[l.lineId] += Math.max(0, l.qty);
+      } else for (const l of po.lines) if (l.lineId in receivedQty) receivedQty[l.lineId] += l.qty;
+    }
+    const orderedIn = (lineId: string) => sum(mine.filter((po) => po.receivedAt).flatMap((po) => po.lines.filter((l) => l.lineId === lineId).map((l) => l.qty)));
+    const shortLines = r.lines.filter((line) => orderedIn(line.id) > 0 && receivedQty[line.id] < orderedIn(line.id));
+    const short = r.lines.filter((line) => ordered[line.id] < approvedQty[line.id]);
+    const approval: RequestApproval = r.returnedAt ? "returned" : r.approvedAt ? "approved" : "pending";
     const status: RequestStatus = r.deliveredAt
       ? "Delivered"
-      : mine.length > 0 && short.length === 0
-        ? "PO uploaded"
-        : mine.length > 0
-          ? "PO in part"
-          : r.seenAt
-            ? "Seen"
-            : "New";
+      : approval === "returned"
+        ? "Sent back"
+        : approval === "pending"
+          ? "With PM"
+          : mine.length > 0 && short.length === 0
+            ? "PO uploaded"
+            : mine.length > 0
+              ? "PO in part"
+              : r.seenAt
+                ? "Seen"
+                : "New";
     const lastPo = mine[mine.length - 1];
     const since =
       status === "Delivered"
@@ -1696,9 +1879,23 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
           ? lastPo?.at ?? r.at
           : status === "Seen"
             ? r.seenAt ?? r.at
-            : r.sentAt || r.at;
+            : status === "Sent back"
+              ? r.returnedAt ?? r.at
+              : status === "New"
+                ? r.approvedAt && r.approvedAt > (r.sentAt || r.at) ? r.approvedAt : r.sentAt || r.at
+                : r.sentAt || r.at;
+    // May be chased (Assumption 8): checked, not fully ordered, sent; a day since the check with
+    // nobody in procurement seeing it, or needed within three days; a day since the last chase.
+    const lastChase = escalations.at(-1);
+    const toOrder = !r.deliveredAt && short.length > 0;
+    const escalateReady =
+      approval === "approved" &&
+      !r.queued &&
+      toOrder &&
+      ((!r.seenAt && !!r.approvedAt && daysSince(r.approvedAt) >= ESCALATE_AFTER_DAYS) || daysBetween(clockToday(), r.neededBy) <= ESCALATE_NEEDED_WITHIN_DAYS) &&
+      (!lastChase || daysSince(lastChase.at) >= 1);
     return {
-      ...r,
+      ...seedLike,
       projectName: projectName(r.projectId),
       projectCode: seedOf(r.projectId)?.code ?? "",
       raisedByName: people.find((x) => x.id === r.by)?.name ?? r.by,
@@ -1711,12 +1908,23 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       ordered,
       stillToOrder:
         mine.length > 0 && short.length > 0
-          ? `${listWords(short.map((line) => `${(line.qty - ordered[line.id]).toLocaleString("en-IN")} ${unitWords(line.unit)}`))} still to order`
+          ? `${listWords(short.map((line) => `${(approvedQty[line.id] - ordered[line.id]).toLocaleString("en-IN")} ${unitWords(line.unit)}`))} still to order`
           : null,
       pos: mine,
       days: daysSince(since),
       procurement: procurementFor(r.projectId),
-      lineWords: r.lines.map((line) => lineWords(line, catalogueAll)),
+      lineWords: r.lines.map((line) => lineWords({ ...line, qty: approvedQty[line.id] }, catalogueAll)),
+      approval,
+      ...(approveNote ? { approveNote } : {}),
+      approvedQty,
+      receivedQty,
+      shortfall:
+        shortLines.length > 0
+          ? listWords(shortLines.map((line) => `${receivedQty[line.id].toLocaleString("en-IN")} of ${orderedIn(line.id).toLocaleString("en-IN")} ${unitWords(line.unit)} received`))
+          : null,
+      escalations,
+      escalateReady,
+      manager: housePmOf(r.projectId),
       ...siteStatusOf(r.queued, status),
     };
   });
@@ -1780,6 +1988,8 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     }
   }
   const receipts = [...allReceipts(events), ...onboardingReceipts];
+  // Receipts recorded in this tab: an instalment they complete waits for procurement's green signal.
+  const liveReceiptIds = new Set(of("receipt.recorded").map((e) => e.receipt.id));
   const additions: CreditAddition[] = [...seedRecords().additions, ...of("credits.added").map((e) => e.addition)];
 
   // Milestones, live: amounts, receipts and the state each one has reached.
@@ -1805,7 +2015,8 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     finance: postHolderId("accountant") ?? "",
     architect: p.team.head,
     designer: p.team.architects[0] ?? p.team.head,
-    site: p.team.engineers[0] ?? p.team.head,
+    // The house's site engineer, else its Project Manager (19 Dec), else its Project Head.
+    site: p.team.engineers[0] ?? housePmOf(p.id) ?? p.team.head,
   });
   const planOf = (p: ProjectSeed): ProjectPlan | null => {
     let lastGenerated = -1;
@@ -1860,10 +2071,23 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       const lastOn = mine.map((r) => (r.on ? datePart(r.on) : "")).sort().pop();
       return lastOn || datePart(seed.paidOn || clockToday());
     };
+    // Procurement's green signal (Poetry, 19 Dec), in order: the signal given here; else, for money
+    // the sample or a house's opening brought in, the day it was paid in full (every stage open
+    // before stays open), except the sample's one stage waiting for it; else none.
+    const clearedOn = (n: number): string | null => {
+      if (n < 1) return paidOn(n);
+      const given = of("stage.cleared").find((e) => e.projectId === p.id && e.n === n);
+      if (given) return datePart(given.at);
+      const paid = paidOn(n);
+      if (!paid || SEED_AWAITING_SIGNAL.some((x) => x.projectId === p.id && x.n === n)) return null;
+      const live = receipts.some((r) => r.projectId === p.id && r.n === n && liveReceiptIds.has(r.id));
+      return live ? null : paid;
+    };
     const plan = rawPlan
       ? planProgress(rawPlan, p.plan && p.portalFrom ? { ...p.plan.progress, finishedBy: addDays(p.portalFrom, -1) } : p.plan?.progress, {
           today: clockToday(),
           paidOn,
+          clearedOn,
           // A house brought in while being built (F29): the stage in hand was opened before the
           // portal, even when its own instalment is entered as owed or part paid.
           openedBefore: (n) => (p.portalFrom && n === inHandAtPortal(p.plan?.progress.doneThrough ?? null) ? p.portalFrom : null),
@@ -2524,13 +2748,16 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     const key = `mr:${r.no}`;
     const procurement = procurementFor(r.projectId);
     const raisedEvent = of("request.raised").find((e) => e.no === r.no);
+    // A site engineer's request goes to the house's Project Manager first; procurement has it once he checks it (19 Dec).
+    const checkedOnRaise = !!r.approvedAt && r.approvedAt <= r.at;
+    const firstTo = checkedOnRaise || !r.manager ? procurement : [r.manager];
     if (raisedEvent?.queued) stamp(key, { words: "Saved with no signal", at: r.at, by: r.by });
     else
       stamp(key, {
         words: "Sent",
         at: r.at,
         by: r.by,
-        carbon: { to: procurement },
+        carbon: { to: firstTo },
       });
     const sent = of("request.sent").find((e) => e.no === r.no);
     if (sent)
@@ -2538,8 +2765,11 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         words: "Sent",
         at: sent.at,
         by: sent.by,
-        carbon: { to: procurement },
+        carbon: { to: firstTo },
       });
+    if (r.approvedAt && r.approvedBy && !checkedOnRaise) stamp(key, { words: "PM approved", at: r.approvedAt, by: r.approvedBy, carbon: { to: procurement } });
+    if (r.returnedAt && r.returnedBy) stamp(key, { words: "Sent back", at: r.returnedAt, by: r.returnedBy, carbon: { to: [r.by] } });
+    for (const x of r.escalations) stamp(key, { words: "Escalated", at: x.at, by: x.by, carbon: { to: procurement } });
     if (r.seenAt && r.seenBy) stamp(key, { words: "Seen", at: r.seenAt, by: r.seenBy });
     // A PO after which some line is still short is a PO in part; the one that completes
     // every line is the PO uploaded.
@@ -2818,9 +3048,9 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       margin: ageWords(r.days),
       overdue: r.late,
       days: r.days,
-      href: forProcurement ? `/staff/finance/requests/${r.no}` : `/staff/site/requests/${r.no}`,
+      href: stageRequestHref(r),
       action: forProcurement
-        ? { label: r.status === "New" ? "Mark seen" : "Link a PO", href: `/staff/finance/requests/${r.no}` }
+        ? { label: r.status === "New" ? "Mark seen" : "Link a PO", href: stageRequestHref(r) }
         : { label: "Mark received" },
       status,
     });
@@ -2840,8 +3070,8 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
       margin: l.overdueDays > 0 ? "Overdue" : ageWords(l.days),
       overdue: l.overdueDays > 0,
       days: l.days,
-      href: "/staff/finance/money",
-      action: { label: "Record money in", href: "/staff/finance/money" },
+      href: moneyRowHref(l.projectId, l.n),
+      action: { label: "Record money in", href: moneyRowHref(l.projectId, l.n) },
       figure: inr(part ? l.total - l.received : l.total),
       status: part ? l.status.map((s) => (s === "Part paid" ? receivedLeftWords(l.received, l.total) : s)) : l.status,
     });
@@ -2881,8 +3111,8 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
 
     if (me.role === "site") {
       for (const p of projectViews) {
-        // Whoever may act on the site marks its stages complete: its engineers, and the Project Manager on any site.
-        if (!mayActOnSite(p, me)) continue;
+        // Whoever may act on the site marks its stages complete: its engineers, and its Project Manager.
+        if (!mayActOnSite(p, me, (id) => !!personOf(id)?.active)) continue;
         for (const m of p.milestones) {
           if (m.work !== "in-progress" || !m.siteNote || of("stage.done").some((e) => e.projectId === p.id && e.n === m.n)) continue;
           items.push(
@@ -2994,8 +3224,8 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
             sentence: d.latest.comment ?? "Upload the next version.",
             margin: "Today",
             days: 0,
-            href: "/staff/architect/designs",
-            action: { label: "Upload next version", href: "/staff/architect/designs" },
+            href: PROJECT_HREF.design("iyer", d.design.id),
+            action: { label: "Upload next version", href: PROJECT_HREF.design("iyer", d.design.id) },
           }),
         );
       }
@@ -3021,8 +3251,8 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
               sentence: `${projectName(po.projectId)}, ${po.vendor}. The bill reached the office on ${formatShortDate(datePart(po.billIn))}.`,
               margin: ageWords(days),
               days,
-              href: "/staff/finance/costs",
-              action: { label: "Enter bill", href: "/staff/finance/costs" },
+              href: moneyRowHref(po.projectId, po.n),
+              action: { label: "Enter bill", href: moneyRowHref(po.projectId, po.n) },
               figure: inr(po.amount),
             }),
           );
@@ -3135,7 +3365,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         margin: "Overdue",
         overdue: true,
         days: l.days,
-        href: "/staff/finance/money",
+        href: moneyRowHref(l.projectId, l.n),
       }),
     );
   }
@@ -3149,7 +3379,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
         sentence: `${r.lineWords.join("; ")}. Needed by ${formatShortDate(r.neededBy)}.`,
         margin: ageWords(r.days),
         days: r.days,
-        href: `/staff/finance/requests/${r.no}`,
+        href: stageRequestHref(r),
       }),
     );
   }
@@ -3362,6 +3592,78 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     return firstSignIn(personId);
   };
 
+  // ---- Sign-ins (Poetry, 19 Dec: logins tracked) ----
+  // Every sign-in and sign-out kept in this tab's record (signed-in, signed-out), after the
+  // sample's own (seedSignIns). Per tab only: the server keeps no record of them.
+  const sessionCache = new Map<PersonId, SignInSession[]>();
+  const signInsOf = (personId: PersonId): SignInSession[] => {
+    const known = sessionCache.get(personId);
+    if (known) return known;
+    // The sample's own, oldest first, none later than this minute (today's morning sign-in has not
+    // happened yet at seven); then this tab's, in the order recorded (always after the sample's).
+    const now = `${clockToday()}T${clockTime()}`;
+    const marks = [
+      ...seedRecords()
+        .signIns.filter((s) => s.by === personId && s.at <= now)
+        .map((s) => ({ kind: s.kind, at: s.at, account: s.account }))
+        .sort((a, b) => a.at.localeCompare(b.at)),
+      ...events.flatMap((e) => ((e.kind === "signed-in" || e.kind === "signed-out") && e.by === personId ? [{ kind: e.kind, at: e.at, account: e.account }] : [])),
+    ];
+    const sessions: SignInSession[] = [];
+    for (const m of marks) {
+      if (m.kind === "signed-in") sessions.push({ at: m.at, account: m.account });
+      else {
+        const open = sessions.at(-1);
+        if (open && !open.out) open.out = m.at;
+      }
+    }
+    const newestFirst = sessions.reverse();
+    sessionCache.set(personId, newestFirst);
+    return newestFirst;
+  };
+  const lastSignIn = (personId: PersonId): string | undefined => signInsOf(personId)[0]?.at;
+  const signedInToday = (personId: PersonId): boolean => datePart(lastSignIn(personId) ?? "") === clockToday();
+  const activePerson = (id: PersonId) => !!personOf(id)?.active;
+  const managesSiteOf = (personId: PersonId, projectId: ProjectId): boolean => managesSite(personId, projectOf(projectId), activePerson);
+  /**
+   * Who sees when a site engineer signed in (Poetry, 19 Dec): the admin, and the Project Manager
+   * of a house the engineer is on (that house when one is named). Never another engineer.
+   */
+  const seesSignIns = (viewer: PersonId, personId: PersonId, projectId?: ProjectId): boolean => {
+    const me = personOf(viewer);
+    if (!me || !me.active) return false;
+    if (me.role === "admin") return true;
+    if (me.role !== "site" || !isProjectManager(viewer) || !isSiteEngineer(personOf(personId))) return false;
+    const houses = projectId ? projectViews.filter((p) => p.id === projectId) : projectViews;
+    return houses.some((p) => p.team.engineers.includes(personId) && managesSite(viewer, p, activePerson));
+  };
+  /** Whether `viewer` may chase a request now (Assumption 8): its raiser or the house's Project Manager, while the time rule allows. */
+  const mayEscalate = (no: string, viewer: PersonId): boolean => {
+    const r = requests.find((x) => x.no === no);
+    if (!r || !r.escalateReady || !activePerson(viewer)) return false;
+    return r.by === viewer || r.manager === viewer;
+  };
+
+  /** Whether `person` buys for a house: the procurement lead, or on its procurement team (active). */
+  const buysFor = (projectId: ProjectId, person: PersonId): boolean => {
+    const me = personOf(person);
+    if (!me?.active || me.role !== "finance" || isAccounts(me)) return false;
+    return isProcurementLead(person) || !!seedOf(projectId)?.team.procurement.includes(person);
+  };
+  const clearedOnOf = (projectId: ProjectId, n: number): string | null =>
+    planViews.get(projectId)?.stages.find((s) => s.milestone === n)?.clearedOn ?? null;
+  /** The green signal's rule (Assumption 19): procurement, instalment n in full, the stage not complete and not cleared yet, n from 1 to 10. */
+  const greenSignalProblem = (projectId: ProjectId, n: number, by: PersonId): GreenSignalProblem | null => {
+    if (!buysFor(projectId, by)) return "not-procurement";
+    const stage = planViews.get(projectId)?.stages.find((s) => s.milestone === n);
+    if (!Number.isInteger(n) || n < 1 || n > 10 || !stage) return "no-stage";
+    if (stage.state === "done") return "complete";
+    if (stage.clearedOn || stage.openedBefore) return "given";
+    const pay = portal.payments.get(projectId)?.find((x) => x.n === n);
+    if (!pay || pay.state !== "paid") return "not-paid";
+    return null;
+  };
+
   // ---- Invites: one link a person, the newest kept; signed in once the tab records a sign-in ----
   const invites: InviteView[] = [];
   events.forEach((e, at) => {
@@ -3432,6 +3734,15 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     inviteFor: (token) => invites.find((i) => i.token === token),
     inviteOf: (personId) => invites.filter((i) => i.personId === personId).pop(),
     signedInOn,
+    signInsOf,
+    lastSignIn,
+    signedInToday,
+    seesSignIns,
+    managesSite: managesSiteOf,
+    mayEscalate,
+    buysFor,
+    clearedOn: clearedOnOf,
+    greenSignalProblem,
     draftOfProject: (projectId) => drafts.find((d) => (d.projectId ?? projectOfDraft(d.id)) === projectId),
     people,
     projects: projectViews,

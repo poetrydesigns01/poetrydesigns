@@ -564,7 +564,7 @@ function logEntryOf(event: FirmEvent, events: FirmEvent[]): LogEntry | null {
       };
     }
     case "post.added": {
-      const shared = event.post.photos.length + (event.post.images?.length ?? 0) + (event.post.files?.length ?? 0);
+      const shared = (event.post.photos?.length ?? 0) + (event.post.images?.length ?? 0) + (event.post.files?.length ?? 0);
       const photos = shared === 0 ? "" : shared === 1 ? " a photo" : ` ${shared} photos`;
       return { ...base, projectId: event.post.projectId, action: `Posted${photos} in the ${projectName(event.post.projectId, events)} thread.` };
     }

@@ -47,7 +47,7 @@ export function stageChip(p: Pick<ProjectView, "stageWords">): string {
 export const ROLE_GROUP: Record<Person["role"], string> = {
   bd: "Business development",
   architect: "Architects",
-  // The Project Manager and the project engineers under him.
+  // The Project Manager and the site engineers under him.
   site: "Site team",
   finance: FINANCE_AREA,
   admin: "Admin",

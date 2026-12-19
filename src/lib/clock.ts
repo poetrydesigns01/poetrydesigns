@@ -130,6 +130,11 @@ export function stampNow(): string {
   return `${today()}T${timeFormat.format(new Date())}`;
 }
 
+/** "14:35": the time of day now in Bengaluru, on the 24-hour clock (for comparing, never for showing). */
+export function clockTime(): string {
+  return timeFormat.format(new Date());
+}
+
 /** "2:35 pm": the time of day now in Bengaluru. For the live clock; read it only after the page wakes. */
 export function nowTime(): string {
   const [hour, minute] = timeFormat.format(new Date()).split(":").map(Number);

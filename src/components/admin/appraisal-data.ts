@@ -86,7 +86,7 @@ export const ROLE_WORDS: Record<Person["role"], string> = {
   client: "Client",
   bd: "Business development",
   architect: "Architect",
-  // The team: a person's own title says Project Manager or Project engineer.
+  // The team: a person's own title says Project Manager or Site engineer.
   site: "Site team",
   finance: FINANCE_AREA,
   admin: "Admin",

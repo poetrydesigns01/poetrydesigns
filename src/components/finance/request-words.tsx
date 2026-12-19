@@ -11,6 +11,8 @@ import { REQUEST_STATUS_WORDS } from "@/lib/words";
 // Seen, PO sent, Delivered, and PO in part only where a PO covers part of it.
 
 const TONE: Record<RequestView["status"], Tone> = {
+  "With PM": "locked",
+  "Sent back": "late",
   New: "waiting",
   Seen: "progress",
   "PO in part": "progress",

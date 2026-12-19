@@ -7,7 +7,7 @@ import type { PersonId, ProjectSeed } from "./firm-data";
 import type { PlanStageState, PlanView } from "./workflow-plan";
 import { WORKFLOW_TEMPLATE, type WorkflowPhase, type WorkflowStageId } from "./workflow-template";
 
-// Client requests by stage. A stage is a workflow stage: a row of the Stages tab (the week
+// Client requests by stage. A stage is a workflow stage: a row of the project's stages (the week
 // chart and the tasks by stage) and a row of the client's own stage list (her timeline has one
 // row per stage; the home's milestone rail is stages m1 to m10). Every request carries one, so
 // staff see each stage's requests inside it, and the client asks for a change inside the stage

@@ -183,9 +183,8 @@ export const people: Person[] = [
     name: "Manjunath K",
     first: "Manjunath",
     role: "site",
-    title: "Project engineer",
-    senior: false,
-    lead: "suresh",
+    title: "Project Manager",
+    senior: true,
     phone: "+91 98450 04422",
     email: "manjunath@poetry.example.com",
     teams: ["Site"],
@@ -197,11 +196,25 @@ export const people: Person[] = [
     name: "Ravi Kumar",
     first: "Ravi",
     role: "site",
-    title: "Project engineer",
-    senior: true,
-    lead: "suresh",
+    title: "Site engineer",
+    senior: false,
+    lead: "manjunath",
     phone: "+91 98450 04433",
     email: "ravi@poetry.example.com",
+    teams: ["Site"],
+    access: [],
+    active: true,
+  },
+  {
+    id: "harish",
+    name: "Harish Naik",
+    first: "Harish",
+    role: "site",
+    title: "Site engineer",
+    senior: false,
+    lead: "suresh",
+    phone: "+91 98450 04444",
+    email: "harish@poetry.example.com",
     teams: ["Site"],
     access: [],
     active: true,
@@ -269,7 +282,8 @@ export const people: Person[] = [
  * reads them from the tab's state as it derives (lib/firm.ts), and these helpers answer from
  * what it read. The Business Head approves a rate below the spec sheet and revised pricing; the
  * Head Architect answers engineers' flags on drawings; a Project Manager (there may be more than
- * one) runs every site; the procurement lead heads the buying. Never name a holder in code.
+ * one) runs his own sites (each house names one: projectManagerOf in drawings.ts); the
+ * procurement lead heads the buying. Never name a holder in code.
  */
 export type PostId = "businessHead" | "headArchitect" | "projectManager" | "procurementLead" | "accountant" | "admin";
 
@@ -279,7 +293,7 @@ export const POST_IDS: PostId[] = ["businessHead", "headArchitect", "projectMana
 export const DEFAULT_POSTS: Record<PostId, PersonId[]> = {
   businessHead: ["rohan"],
   headArchitect: ["vikram"],
-  projectManager: ["suresh"],
+  projectManager: ["suresh", "manjunath"],
   procurementLead: ["prakash"],
   accountant: ["divya"],
   admin: ["shalini"],
@@ -323,8 +337,8 @@ export function seesArchitectScores(person: Pick<Person, "role" | "senior"> | nu
 }
 
 /**
- * A Project Manager: runs every site, with the site engineers under him. He may act on any
- * site; a site engineer acts on the sites he is on (the project's team). The post may have more than one holder.
+ * A Project Manager: runs his own sites, with the site engineers under him (managesSite). A site
+ * engineer acts on the sites he is on (the project's team). The post may have more than one holder.
  */
 export function isProjectManager(person: PersonId | Pick<Person, "id"> | null | undefined): boolean {
   return holds("projectManager", person);
@@ -335,6 +349,30 @@ export function isSiteEngineer(person: Pick<Person, "id" | "role"> | null | unde
   return !!person && person.role === "site" && !isProjectManager(person.id);
 }
 
+/** A site person's level (Poetry, 19 Dec): "manager" for a Project Manager, "engineer" for a site engineer, null off the site. */
+export function siteRank(person: Pick<Person, "id" | "role"> | null | undefined): "manager" | "engineer" | null {
+  if (!person || person.role !== "site") return null;
+  return isProjectManager(person.id) ? "manager" : "engineer";
+}
+
+/**
+ * Whether a Project Manager runs this house (Poetry, 19 Dec: each Project Manager runs his own
+ * houses): he is its named manager, or on its engineers; or the house names no Project Manager
+ * (no manager, none on its engineers) and he holds the post, the older rule. `active` says
+ * whether a person still works here (a deactivated manager names nobody).
+ */
+export function managesSite(
+  personId: PersonId,
+  project: { team: { engineers: PersonId[]; manager?: PersonId } } | null | undefined,
+  active: (id: PersonId) => boolean = () => true,
+): boolean {
+  if (!project || !personId || !isProjectManager(personId)) return false;
+  const { manager, engineers } = project.team;
+  if (manager === personId || engineers.includes(personId)) return true;
+  const named = (!!manager && active(manager) && isProjectManager(manager)) || engineers.some((id) => active(id) && isProjectManager(id));
+  return !named;
+}
+
 /** Who sees site delay scores: the Project Manager and the admin, nobody else. A site engineer sees due dates and days late only. */
 export function seesSiteScores(person: Pick<Person, "id" | "role"> | null | undefined): boolean {
   return !!person && (person.role === "admin" || (person.role === "site" && isProjectManager(person.id)));
@@ -342,14 +380,16 @@ export function seesSiteScores(person: Pick<Person, "id" | "role"> | null | unde
 
 /**
  * Whether a person may act on a site (complete a stage, order material, post the week's photos):
- * the Project Manager on any site, a site engineer on the sites whose team he is on.
+ * a Project Manager on the houses he runs (managesSite), a site engineer on the sites whose team he is on.
  */
 export function mayActOnSite(
-  project: { team: { engineers: PersonId[] } } | null | undefined,
+  project: { team: { engineers: PersonId[]; manager?: PersonId } } | null | undefined,
   person: Pick<Person, "id" | "role" | "active"> | null | undefined,
+  active?: (id: PersonId) => boolean,
 ): boolean {
   if (!project || !person || !person.active || person.role !== "site") return false;
-  return isProjectManager(person.id) || project.team.engineers.includes(person.id);
+  if (isProjectManager(person.id)) return managesSite(person.id, project, active);
+  return project.team.engineers.includes(person.id);
 }
 
 /** True for the procurement lead (by id or person): heads the buying, sees every project and hands projects down to the procurement staff. */
@@ -373,9 +413,10 @@ export function isProcurementStaff(person: Pick<Person, "id" | "role" | "access"
 }
 
 /**
- * The site role in words: the role is the Project Manager's; the people under him are project
- * engineers (Poetry, 12 Dec: "Site engineer" became "Project engineer"; ids such as
- * "site-engineer" keep the old word).
+ * The site role in words: the role is the Project Manager's; the people under him are site
+ * engineers. Poetry, 12 Dec, had called them "Project engineers"; on 19 Dec they became "Site
+ * engineers" again, with the Project Manager the one level above them (EARLIER_ROLE_WORDS in
+ * firm.ts still reads both older words).
  */
 export const SITE_ROLE_WORDS = {
   /** The role, as a screen names it: "Project Manager". */
@@ -383,8 +424,8 @@ export const SITE_ROLE_WORDS = {
   /** The team in a list of teams. */
   team: "Site team",
   /** One of the people under the Project Manager. */
-  engineer: "Project engineer",
-  engineers: "Project engineers",
+  engineer: "Site engineer",
+  engineers: "Site engineers",
 } as const;
 
 /** A staff role in words, for a heading or a list of teams. */
@@ -510,7 +551,20 @@ export const firmCatalogue: CatalogueItem[] = [
     usual: "Vitrified 600 × 600 mm",
   },
   { id: "conduit", name: "PVC conduit", unit: "lengths", subs: ["20 mm", "25 mm"], usual: "25 mm" },
+  // Tools and sundries (Poetry, 19 Dec): the Add-ons every stage offers by default.
+  { id: "chisel", name: "Chisel", unit: "nos", subs: ["Standard"], usual: "Standard" },
+  { id: "mug", name: "Mug", unit: "nos", subs: ["Standard"], usual: "Standard" },
+  { id: "tub", name: "Tub", unit: "nos", subs: ["Standard"], usual: "Standard" },
+  { id: "micro-cement", name: "Micro cement", unit: "kg", subs: ["Standard"], usual: "Standard" },
 ];
+
+/** The catalogue's groups as Setup and the order picker show them: Tools and sundries apart from the building materials. */
+export const TOOLS_AND_SUNDRIES = ["chisel", "mug", "tub", "micro-cement"] as const;
+
+/** A catalogue item's group: "Tools and sundries", or "Building materials". */
+export function catalogueGroupOf(itemId: string): "Tools and sundries" | "Building materials" {
+  return (TOOLS_AND_SUNDRIES as readonly string[]).includes(itemId) ? "Tools and sundries" : "Building materials";
+}
 
 /** How much one glyph in a material stack stands for, by unit. */
 export const GLYPH_SCALE: Record<CatalogueUnit, { per: number; glyph: string }> = {
@@ -530,11 +584,24 @@ export type Vendor = {
   gstin: string;
   phone: string;
   area: string;
+  /**
+   * The areas the vendor delivers to (Poetry, 19 Dec: procurement picks the vendor for the site's
+   * area). A vendor whose `areas` include a project's place is "Near this site" on the PO form.
+   * Older records without it read as `[area]` (firm.ts).
+   */
+  areas: string[];
   /** Last rates, before GST. A linked PO moves the rate for its material and size. */
   rates: { material: string; sub: string; rate: number; unit: string; on: string }[];
   /** Set once the admin deletes the vendor: kept as a struck line, never offered again. */
   deleted?: { at: string; by: PersonId; reason: string };
 };
+
+/**
+ * Stages paid in full in the sample whose green signal is not yet given (Poetry, 19 Dec): the one
+ * example of a stage waiting on procurement. Every other stage paid by the sample's receipts
+ * counts as signalled the day it was paid (firm.clearedOn), so every stage open before stays open.
+ */
+export const SEED_AWAITING_SIGNAL: { projectId: ProjectId; n: number }[] = [{ projectId: "bhat", n: 5 }];
 
 export const vendors: Vendor[] = [
   {
@@ -543,6 +610,7 @@ export const vendors: Vendor[] = [
     gstin: "29AAKFS1234L1Z5",
     phone: "+91 98860 11001",
     area: "Yelahanka",
+    areas: ["Yelahanka", "Jayanagar", "Chikkaballapur"],
     rates: [
       { material: "steel", sub: "12 mm", rate: 68, unit: "kg", on: "2026-11-05" },
       { material: "wire", sub: "18 gauge", rate: 85, unit: "kg", on: "2026-11-05" },
@@ -554,6 +622,7 @@ export const vendors: Vendor[] = [
     gstin: "29AACFK5678M1Z2",
     phone: "+91 98860 11002",
     area: "Peenya",
+    areas: ["Peenya"],
     rates: [{ material: "steel", sub: "12 mm", rate: 69.5, unit: "kg", on: "2026-10-14" }],
   },
   {
@@ -562,6 +631,7 @@ export const vendors: Vendor[] = [
     gstin: "29ABDFB2468C1Z9",
     phone: "+91 98860 11003",
     area: "Kanakapura Road",
+    areas: ["Kanakapura Road"],
     rates: [
       { material: "cement", sub: "OPC 53 grade", rate: 390, unit: "bag", on: "2026-11-05" },
       { material: "cement", sub: "OPC 43 grade", rate: 370, unit: "bag", on: "2026-11-05" },
@@ -573,6 +643,7 @@ export const vendors: Vendor[] = [
     gstin: "29AAHFK9753K1Z1",
     phone: "+91 98860 11005",
     area: "Hosur Road",
+    areas: ["Hosur Road", "Electronic City"],
     rates: [
       { material: "sand", sub: "M-sand for concrete", rate: 60, unit: "cu ft", on: "2026-10-28" },
       { material: "sand", sub: "P-sand for plastering", rate: 68, unit: "cu ft", on: "2026-10-28" },
@@ -668,7 +739,7 @@ export type ProjectSeed = {
     architects: PersonId[];
     engineers: PersonId[];
     procurement: PersonId[];
-    /** The Project Manager named for this site (any Project Manager may act on every site). */
+    /** The Project Manager named for this site: he runs it (managesSite), checks its orders and accepts its drawings. */
     manager?: PersonId;
   };
   /** BD's note to the Project Head. */
@@ -810,7 +881,7 @@ export const projects: ProjectSeed[] = [
         approvedAt: "2026-06-12T20:05",
       },
     ],
-    team: { poc: "rohan", head: "vikram", architects: ["ananya"], engineers: ["suresh", "manjunath"], procurement: ["prakash"] },
+    team: { poc: "rohan", head: "vikram", architects: ["ananya"], engineers: ["harish"], procurement: ["prakash"], manager: "suresh" },
     handoff: "Meera and Arjun live in Dubai until {{2027-03-15|month-year}}. Calls after 7 pm. They want the prayer room facing east.",
     phase: "building",
     milestones: iyerRows,
@@ -852,7 +923,7 @@ export const projects: ProjectSeed[] = [
     onboardedBy: "rohan",
     originalValue: 4320000,
     revisions: [],
-    team: { poc: "rohan", head: "lakshmi", architects: ["karan"], engineers: [], procurement: ["prakash"] },
+    team: { poc: "rohan", head: "lakshmi", architects: ["karan"], engineers: [], procurement: ["prakash"], manager: "suresh" },
     handoff: "Same family as Iyer Residence. They want a deep verandah and a rainwater tank.",
     phase: "in-design",
     milestones: schedule("farmhouse", 4320000, { 0: { state: "paid", paidOn: "2026-10-06" } }),
@@ -889,7 +960,7 @@ export const projects: ProjectSeed[] = [
     onboardedBy: "rohan",
     originalValue: 7020000,
     revisions: [],
-    team: { poc: "kavya", head: "lakshmi", architects: ["karan"], engineers: ["ravi", "manjunath"], procurement: ["imran", "prakash"] },
+    team: { poc: "kavya", head: "lakshmi", architects: ["karan"], engineers: ["ravi"], procurement: ["imran", "prakash"], manager: "manjunath" },
     handoff: "Loaded at launch.",
     phase: "building",
     // The late site. Stage 4 (first floor block work) is still open past its 28 days: it opened on
@@ -954,7 +1025,7 @@ export const projects: ProjectSeed[] = [
     onboardedBy: "rohan",
     originalValue: 7930000,
     revisions: [],
-    team: { poc: "kavya", head: "vikram", architects: ["ananya"], engineers: ["suresh"], procurement: ["prakash"] },
+    team: { poc: "kavya", head: "vikram", architects: ["ananya"], engineers: [], procurement: ["prakash"], manager: "suresh" },
     handoff: "Loaded at launch.",
     phase: "handed-over",
     milestones: schedule("city-villa", 7930000, {
@@ -1015,7 +1086,7 @@ export const projects: ProjectSeed[] = [
     onboardedBy: "rohan",
     originalValue: 5720000,
     revisions: [],
-    team: { poc: "rohan", head: "vikram", architects: ["karan"], engineers: [], procurement: ["prakash"] },
+    team: { poc: "rohan", head: "vikram", architects: ["karan"], engineers: [], procurement: ["prakash"], manager: "suresh" },
     handoff: "Rakesh wants the design fast; he has a plan approval appointment in {{2026-12-15|month}}.",
     phase: "invited",
     milestones: schedule("cement-blocks", 5720000, { 0: { state: "paid", paidOn: "2026-11-06" } }),
@@ -1160,6 +1231,15 @@ export type RequestSeed = {
   taskId?: string;
   /** Ordered from the open stage's own material list (site-data.ts), not the full request form. */
   fromStage?: boolean;
+  /** The site's note with the order. */
+  note?: string;
+  /** When the house's Project Manager checked it (a request he raised himself counts as checked when raised). */
+  approvedAt?: string;
+  approvedBy?: PersonId;
+  /** When the house's Project Manager sent it back, and why. */
+  returnedAt?: string;
+  returnedBy?: PersonId;
+  returnNote?: string;
 };
 
 type PoLine = { lineId: string; qty: number; rate: number; gstPercent: number };
@@ -1188,6 +1268,9 @@ export const seedRequests: RequestSeed[] = [
     // Raised the evening stage 3 was marked complete (28 Oct, 17:30), once stage 4 was open.
     at: "2026-10-28T17:50",
     neededBy: "2026-10-30",
+    // Raised by the house's Project Manager, so checked as it was raised (Poetry, 19 Dec).
+    approvedAt: "2026-10-28T17:50",
+    approvedBy: "suresh",
     lines: [{ id: "0127-1", material: "sand", sub: "M-sand for concrete", qty: 1960, unit: "cu ft", outsideEstimate: false }],
     seenAt: "2026-10-28T18:20",
     seenBy: "prakash",
@@ -1201,6 +1284,8 @@ export const seedRequests: RequestSeed[] = [
     by: "suresh",
     at: "2026-11-02T08:10",
     neededBy: "2026-11-09",
+    approvedAt: "2026-11-02T08:10",
+    approvedBy: "suresh",
     lines: [
       { id: "0136-1", material: "steel", sub: "12 mm", qty: 850, unit: "kg", outsideEstimate: false },
       { id: "0136-2", material: "wire", sub: "18 gauge", qty: 40, unit: "kg", outsideEstimate: false },
@@ -1215,6 +1300,8 @@ export const seedRequests: RequestSeed[] = [
     by: "suresh",
     at: "2026-11-04T07:50",
     neededBy: "2026-11-07",
+    approvedAt: "2026-11-04T07:50",
+    approvedBy: "suresh",
     lines: [{ id: "0138-1", material: "cement", sub: "OPC 53 grade", qty: 120, unit: "bags", outsideEstimate: false }],
     seenAt: "2026-11-04T10:20",
     seenBy: "prakash",
@@ -1222,6 +1309,7 @@ export const seedRequests: RequestSeed[] = [
     deliveredBy: "suresh",
   },
   {
+    // Ravi's blocks for stage 4, waiting on Manjunath's check before procurement sees it.
     no: "MR-2026-0141",
     projectId: "bhat",
     n: 4,
@@ -1430,7 +1518,7 @@ export const seedTasks: TaskSeed[] = [
     assignedOn: "2026-11-06",
     status: "submitted",
     loggedHours: 3,
-    person: "manjunath",
+    person: "harish",
     projectId: "iyer",
     kind: "work",
     dueAt: "2026-11-10T18:00",
@@ -1454,8 +1542,8 @@ export const seedTime: TimeEntry[] = [
       ["ananya", "t4", "iyer", "2026-11-09", 2],
       ["ananya", "t1", "iyer", "2026-11-10", 1],
       ["ananya", "t1", "iyer", "2026-11-11", 1],
-      ["manjunath", "m2", "iyer", "2026-11-06", 1.5],
-      ["manjunath", "m2", "iyer", "2026-11-10", 1.5],
+      ["harish", "m2", "iyer", "2026-11-06", 1.5],
+      ["harish", "m2", "iyer", "2026-11-10", 1.5],
     ] as [PersonId, string, ProjectId, string, number][]
   ).map(([person, taskId, projectId, date, hours], i) => ({
     id: `te${i + 1}`,
@@ -1478,6 +1566,35 @@ export const seedTime: TimeEntry[] = [
     with: "Meera Iyer",
     topic: entry.topic,
   })),
+];
+
+// ---- Sign-ins (Poetry, 19 Dec: logins tracked) ----
+
+/** A sign-in or sign-out before the record began, read like the tab's own "signed-in" and "signed-out" events. */
+export type SignInSeed = { kind: "signed-in" | "signed-out"; account: string; at: string; by: PersonId };
+
+/**
+ * The site engineers' last working days: Ravi in on each of the last five (Wed 11 Nov, the
+ * sample's day, a sign-in only), Harish on the four before today and not yet today, so his
+ * Project Manager's Today asks after him once the morning is gone.
+ */
+export const seedSignIns: SignInSeed[] = [
+  ...(
+    [
+      ["ravi", "ravi.kumar", "2026-11-06T08:21", "2026-11-06T18:04"],
+      ["ravi", "ravi.kumar", "2026-11-07T08:12", "2026-11-07T17:52"],
+      ["ravi", "ravi.kumar", "2026-11-09T08:34", "2026-11-09T18:10"],
+      ["ravi", "ravi.kumar", "2026-11-10T08:18", "2026-11-10T18:02"],
+      ["ravi", "ravi.kumar", "2026-11-11T08:12", ""],
+      ["harish", "harish.naik", "2026-11-06T08:40", "2026-11-06T17:58"],
+      ["harish", "harish.naik", "2026-11-07T08:25", "2026-11-07T18:05"],
+      ["harish", "harish.naik", "2026-11-09T08:16", "2026-11-09T18:01"],
+      ["harish", "harish.naik", "2026-11-10T08:31", "2026-11-10T17:47"],
+    ] as [PersonId, string, string, string][]
+  ).flatMap(([by, account, at, out]): SignInSeed[] => [
+    { kind: "signed-in", account, at, by },
+    ...(out ? [{ kind: "signed-out" as const, account, at: out, by }] : []),
+  ]),
 ];
 
 // ---- Performance (seniors and admin only) ----
@@ -1881,6 +1998,8 @@ type DraftStep4 = {
   poc?: PersonId;
   head?: PersonId;
   architects?: PersonId[];
+  /** The house's Project Manager (team.manager), Poetry 19 Dec. */
+  manager?: PersonId;
   engineers?: PersonId[];
   procurement?: PersonId[];
   credits?: { before: number; during: number };
@@ -1988,7 +2107,13 @@ export const emailRules: { event: string; to: string }[] = [
 // ---- Events: the append-only record of everything done in this tab ----
 
 /** One material on a stage's list: the catalogue item, its size and unit (site-data.ts presets). */
-export type StageMaterialLine = { material: string; sub: string; unit: CatalogueUnit };
+export type StageMaterialLine = {
+  material: string;
+  sub: string;
+  unit: CatalogueUnit;
+  /** Which of the stage's two lists (Poetry, 19 Dec): its Regular materials, or the Add-ons every stage offers. Missing means regular. */
+  section?: "regular" | "addon";
+};
 
 type At = { projectId: ProjectId; n: number };
 
@@ -1999,10 +2124,12 @@ export type TeamPick = {
   architects: PersonId[];
   engineers: PersonId[];
   procurement: PersonId[];
+  /** The house's Project Manager (Poetry, 19 Dec): he runs its site and checks its orders. */
+  manager?: PersonId;
 };
 
 /** The parts of a team a confirmation may change, as the record names them. */
-export type TeamField = "poc" | "head" | "architects" | "engineers" | "procurement" | "hours";
+export type TeamField = "poc" | "head" | "architects" | "engineers" | "manager" | "procurement" | "hours";
 
 /** The team and hours a workspace opened with when the Team step was not saved, and why each was picked. */
 export type SuggestedTeamRecord = {
@@ -2060,14 +2187,46 @@ type EventBody =
       taskId?: string;
       /** Ordered from the open stage's own material list. `n` is that stage. */
       fromStage?: boolean;
+      /** The site's note for the Project Manager and procurement. */
+      note?: string;
+      /**
+       * Raised by the house's Project Manager, so it counts as checked from the start (Poetry,
+       * 19 Dec). Decided when it is raised (the store sets it), never worked out again later.
+       */
+      checked?: boolean;
     }
   | { kind: "request.sent"; no: string }
   | { kind: "request.seen"; no: string }
+  /**
+   * The house's Project Manager checked a site engineer's request (Poetry, 19 Dec): with the
+   * quantities he changed (`lines`, by line id), and a note. Only then does procurement see it.
+   */
+  | { kind: "request.approved"; no: string; lines?: { lineId: string; qty: number }[]; note?: string }
+  /** The house's Project Manager sent a request back with a note. Final: the engineer raises a new one. */
+  | { kind: "request.returned"; no: string; note: string }
+  /** The raiser or the house's Project Manager chased an approved request procurement has not ordered (escalation rule in firm.ts). */
+  | { kind: "request.escalated"; no: string; note?: string }
   | { kind: "po.linked"; po: PoSeed }
-  | { kind: "request.delivered"; no: string; /** The order received (audit F15); none in older records: every order written by then. */ po?: string }
+  | {
+      kind: "request.delivered";
+      no: string;
+      /** The order received (audit F15); none in older records: every order written by then. */
+      po?: string;
+      /** How much came, by line id ("50 ordered, 40 delivered"); omitted means in full. */
+      lines?: { lineId: string; qty: number }[];
+    }
+  /** A person signed in to the portal in this tab (Poetry, 19 Dec: logins tracked). `by` is the person. */
+  | { kind: "signed-in"; account: string }
+  /** A person signed out in this tab. `by` is the person. */
+  | { kind: "signed-out"; account: string }
   | ({ kind: "stage.done"; note: string; photos: PhotoKind[] } & At)
   /** The Project Manager reopens a stage marked complete by slip, before the next letter is raised (audit F39): the stage.done before it no longer counts. */
   | ({ kind: "stage.reopened"; note: string } & At)
+  /**
+   * Procurement's green signal (Poetry, 19 Dec): instalment n is in full, so stage n may start on
+   * site. By the procurement lead or one of the house's procurement team (firm.mayGiveSignal).
+   */
+  | ({ kind: "stage.cleared" } & At)
   | ({ kind: "payment.raised"; letterNo: string } & At)
   | ({ kind: "stage.accepted" } & At)
   | ({ kind: "payment.approved"; note?: string } & At)
@@ -2204,6 +2363,8 @@ type EventBody =
       reason?: string;
     }
   | { kind: "vendor.added"; vendor: Vendor }
+  /** The areas a vendor serves, changed on the Vendors page (the procurement lead or the accountant). */
+  | { kind: "vendor.areas-set"; vendorId: string; areas: string[] }
   | { kind: "catalogue.changed"; change: string; reason?: string; edit?: CatalogueEdit }
   /** `template` is the whole template after the change, Part B included. */
   | { kind: "template.changed"; templateId: CategoryId; change: string; template?: Template }

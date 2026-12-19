@@ -144,7 +144,7 @@ export function holdingsOf(firm: Firm, events: FirmEvent[], personId: PersonId):
 
   const engineerOn = houses.filter((p) => p.team.engineers.includes(personId)).map((p) => p.id);
   const site = ofRole("site");
-  line("engineer", engineerOn, "Project engineer", site, suggest(site, person.lead, holders("projectManager")[0]));
+  line("engineer", engineerOn, "Site engineer", site, suggest(site, person.lead, holders("projectManager")[0]));
 
   const architectOn = houses.filter((p) => p.team.architects.includes(personId)).map((p) => p.id);
   const architects = ofRole("architect");

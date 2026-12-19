@@ -11,11 +11,20 @@ import { useDemo, useFirm } from "@/lib/demo-store";
 // "+ New vendor" inside a PO's vendor list (S10): a vendor met for the first time is added where
 // the PO is linked, with only the name required; the area, phone and GSTIN when known. It waits
 // five seconds like every write, then the PO form picks the new vendor. The vendor book keeps
-// the full form with a first rate.
+// the full form with a first rate. "Serves" lists the areas it delivers to (Poetry, 19 Dec),
+// commas between; on a PO it starts with the site's own place, so the vendor is "Near this site".
 
 const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/;
 
-export function NewVendorInline({ onAdded, onCancel }: { onAdded: (vendorId: string) => void; onCancel?: () => void }) {
+/** "Jayanagar, Peenya" as a list of areas. */
+export function areasFrom(text: string): string[] {
+  return text
+    .split(",")
+    .map((a) => a.trim())
+    .filter(Boolean);
+}
+
+export function NewVendorInline({ onAdded, onCancel, place = "" }: { onAdded: (vendorId: string) => void; onCancel?: () => void; place?: string }) {
   const demo = useDemo();
   const firm = useFirm();
   const pause = usePause();
@@ -25,6 +34,7 @@ export function NewVendorInline({ onAdded, onCancel }: { onAdded: (vendorId: str
   const [area, setArea] = useState("");
   const [phone, setPhone] = useState("");
   const [gstin, setGstin] = useState("");
+  const [serves, setServes] = useState(place);
   const [errors, setErrors] = useState<{ name?: string; phone?: string; gstin?: string; refused?: string }>({});
 
   // Enter in any field adds the vendor; it must never submit the purchase order around it.
@@ -51,7 +61,7 @@ export function NewVendorInline({ onAdded, onCancel }: { onAdded: (vendorId: str
       what: `${clean}, added to the vendors`,
       origin: submitRef.current,
       commit: () => {
-        const id = addVendor({ name: clean, area: area.trim(), phone: phone.trim(), gstin: code });
+        const id = addVendor({ name: clean, area: area.trim(), areas: areasFrom(`${serves},${area}`), phone: phone.trim(), gstin: code });
         if (!id) return setErrors({ refused: "Only procurement, accounts and the admin can add a vendor." });
         onAdded(id);
       },
@@ -85,6 +95,12 @@ export function NewVendorInline({ onAdded, onCancel }: { onAdded: (vendorId: str
         <label className="grid gap-1.5">
           <span className="text-15 font-semibold">Area</span>
           <input className={field} autoComplete="off" placeholder="Peenya" value={area} onChange={(e) => setArea(e.target.value)} onKeyDown={enterAdds} />
+        </label>
+        <label className="grid gap-1.5">
+          <span className="text-15 font-semibold">
+            Serves <span className="text-13 font-normal text-ink-soft">(areas, commas between)</span>
+          </span>
+          <input className={field} autoComplete="off" placeholder="Jayanagar, Peenya" value={serves} onChange={(e) => setServes(e.target.value)} onKeyDown={enterAdds} />
         </label>
         <label className="grid gap-1.5">
           <span className="text-15 font-semibold">Phone</span>

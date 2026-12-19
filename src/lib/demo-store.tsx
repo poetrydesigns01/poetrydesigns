@@ -40,10 +40,11 @@ import { SPEC_FOR_CATEGORY } from "./spec-sheets";
 import type { WorkflowStageId } from "./workflow-template";
 import type { DuplicateView } from "./desk";
 import { addOnAmount } from "./estimate";
-import { defaultViewer, deriveFirm, projectOfDraft, residenceName, underWayStageFor, type Firm, type InviteView, type ProjectView } from "./firm";
+import { cleanAreas, defaultViewer, deriveFirm, projectOfDraft, REQUEST_QTY_MAX, residenceName, underWayStageFor, type Firm, type InviteView, type ProjectView } from "./firm";
 import {
   type CategoryId,
   type MilestoneSeed,
+  type PoSeed,
   type ProjectOwner,
   type ProjectSeed,
   type Receipt,
@@ -56,7 +57,6 @@ import {
   type PhotoKind,
   type Post,
   type ProjectId,
-  type RequestLine,
   type StaffRole,
 } from "./firm-data";
 import { delegationWords, type DelegateProblem, type Line } from "./hierarchy";
@@ -199,6 +199,118 @@ function mayReceiveOrder(f: Firm, no: string, po: string | undefined, by: Person
   return po === undefined || request.pos.some((x) => x.no === po && !x.receivedAt);
 }
 
+/**
+ * Whether `by` may check a request (Poetry, 19 Dec): the house's Project Manager (or the admin), on
+ * a request still waiting for his check; each quantity given above 0 and at most 1,00,000, on a
+ * line of the request. The writers (approveRequest, returnRequest) and guardedRecord ask the same.
+ */
+function mayCheckRequest(f: Firm, no: string, by: PersonId, lines?: { lineId: string; qty: number }[]): boolean {
+  const request = f.requests.find((r) => r.no === no);
+  if (!request || request.approval !== "pending" || request.queued) return false;
+  const me = f.person(by);
+  if (!me?.active) return false;
+  if (me.role !== "admin" && f.projectManagerOf(request.projectId) !== by) return false;
+  return (lines ?? []).every(
+    (l) => request.lines.some((x) => x.id === l.lineId) && typeof l.qty === "number" && Number.isFinite(l.qty) && l.qty > 0 && l.qty <= REQUEST_QTY_MAX,
+  );
+}
+
+/**
+ * A draft's site team as step 4 names it (Poetry, 19 Dec): its Project Manager an active holder
+ * of the post, and each engineer an active site engineer (the rule addRunningProject keeps).
+ */
+function draftSiteTeamOk(f: Firm, team: { manager?: unknown; engineers?: unknown } | undefined): boolean {
+  if (!team) return true;
+  const active = (id: unknown): id is PersonId => typeof id === "string" && !!f.person(id)?.active;
+  if (team.manager !== undefined && team.manager !== "" && !(active(team.manager) && f.isProjectManager(team.manager))) return false;
+  if (team.engineers === undefined) return true;
+  return Array.isArray(team.engineers) && team.engineers.every((id) => active(id) && f.person(id)?.role === "site" && !f.isProjectManager(id));
+}
+
+/** Whether a chat post may be recorded as given: the rule addChatPost keeps, for a raw record too. */
+function mayPostInChat(f: Firm, post: Post | undefined, by: PersonId): boolean {
+  if (!post || post.by !== by || !f.project(post.projectId) || !Array.isArray(post.photos)) return false;
+  const me = f.person(by);
+  if (!me || (me.role === "client" && !f.isClientOf(post.projectId, by))) return false;
+  return postsInClientChat(me.role) && seesClientChat(by, post.projectId, f);
+}
+
+/** Whether a stage is on hold for the site (a client change, a stop or hold order): nothing is ordered, moved or posted on it. */
+function stageHeld(f: Firm, projectId: ProjectId, n: number | null | undefined): boolean {
+  return typeof n === "number" && !!f.stageOf(projectId, n)?.onHold;
+}
+
+// ---- Procurement and accounts (Poetry, 19 Dec: inside each project, by stage) ----
+
+/** Whether `by` keeps the firm's books (finance access, which the admin gives): receipts and bills. */
+function keepsBooks(f: Firm, by: PersonId): boolean {
+  const me = f.person(by);
+  return !!me?.active && me.access.includes("finance");
+}
+
+/** Whether `by` may mark a request seen: he buys for its house, and it is checked by its Project Manager and not yet seen. */
+function maySeeRequest(f: Firm, no: string, by: PersonId): boolean {
+  const r = f.requests.find((x) => x.no === no);
+  return !!r && !r.queued && r.approval === "approved" && !r.seenAt && !r.deliveredAt && f.buysFor(r.projectId, by);
+}
+
+/**
+ * Whether `by` may link this PO: he buys for the request's house; the request is checked and not
+ * delivered; the PO's number is new; the vendor is in the book and not deleted; each line is one
+ * of the request's, at most what is approved and not yet ordered, with a rate and GST up to 28%.
+ */
+function mayLinkPo(f: Firm, po: Omit<PoSeed, "at"> & { at?: string }, by: PersonId): boolean {
+  const r = f.requests.find((x) => x.no === po.requestNo);
+  if (!r || r.queued || r.approval !== "approved" || r.deliveredAt || !f.buysFor(r.projectId, by)) return false;
+  if (po.projectId !== r.projectId || po.n !== r.n) return false;
+  const no = po.no?.trim() ?? "";
+  if (!no || no.length > 30 || f.pos.some((x) => x.no === no)) return false;
+  const vendor = f.vendors.find((v) => v.id === po.vendorId);
+  if (!vendor || vendor.deleted) return false;
+  if (!Array.isArray(po.lines) || po.lines.length === 0) return false;
+  const asked = new Map<string, number>();
+  for (const l of po.lines) {
+    if (!r.lines.some((x) => x.id === l.lineId)) return false;
+    if (!Number.isFinite(l.qty) || l.qty <= 0 || !Number.isFinite(l.rate) || l.rate <= 0 || !Number.isFinite(l.gstPercent) || l.gstPercent < 0 || l.gstPercent > 28) return false;
+    asked.set(l.lineId, (asked.get(l.lineId) ?? 0) + l.qty);
+  }
+  return [...asked].every(([lineId, qty]) => qty <= (r.approvedQty[lineId] ?? 0) - (r.ordered[lineId] ?? 0));
+}
+
+/** Whether a receipt may be recorded: by someone who keeps the books, on an instalment of a house, more than 0 and at most what is left, not after today. */
+function mayRecordReceipt(f: Firm, receipt: Receipt, by: PersonId): boolean {
+  if (!keepsBooks(f, by)) return false;
+  const stage = f.payments(receipt.projectId).find((s) => s.n === receipt.n);
+  if (!stage || !Number.isFinite(receipt.amount) || receipt.amount <= 0 || receipt.amount > stage.outstanding) return false;
+  return !!receipt.reference?.trim() && !!receipt.on && receipt.on <= today();
+}
+
+/** Whether a demand letter may be raised: by the books or the admin, for an instalment whose letter is due. */
+function mayRaiseLetter(f: Firm, projectId: ProjectId, n: number, by: PersonId): boolean {
+  const me = f.person(by);
+  if (!me?.active || (!keepsBooks(f, by) && me.role !== "admin")) return false;
+  return !!f.payments(projectId).find((s) => s.n === n)?.canRaiseLetter;
+}
+
+/** Whether a bill may be entered: by the books, on a house, for stage 0 to 10, from a vendor in the book, with a number and an amount; against an order of that stage not billed yet, when one is named. */
+function mayEnterBill(f: Firm, e: { projectId: ProjectId; n: number; vendorId: string; billNo: string; amount: number; gst: number; poNo?: string }, by: PersonId): boolean {
+  if (!keepsBooks(f, by) || !f.project(e.projectId)) return false;
+  if (!Number.isInteger(e.n) || e.n < 0 || e.n > 10) return false;
+  const vendor = f.vendors.find((v) => v.id === e.vendorId);
+  if (!vendor || vendor.deleted || !e.billNo?.trim()) return false;
+  // A bill against an order: the house's, of the same stage, and not billed already (as BillForm offers them).
+  if (e.poNo && !f.pos.some((po) => po.no === e.poNo && po.projectId === e.projectId && po.n === e.n && !po.billed)) return false;
+  return Number.isFinite(e.amount) && e.amount > 0 && Number.isFinite(e.gst) && e.gst >= 0;
+}
+
+/** Whether `by` may change the areas a vendor serves: the procurement lead or the accountant, on a vendor in the book. */
+function maySetVendorAreas(f: Firm, vendorId: string, areas: string[], by: PersonId): boolean {
+  const me = f.person(by);
+  if (!me?.active || me.role !== "finance" || !(postHolder(f, "procurementLead")?.personId === by || me.access.includes("finance"))) return false;
+  const vendor = f.vendors.find((v) => v.id === vendorId);
+  return !!vendor && !vendor.deleted && Array.isArray(areas) && cleanAreas(areas).length > 0;
+}
+
 /** The admin who records from someone else's screen (actsAsSignedIn), else undefined. */
 function adminVia(state: DemoState, by: PersonId): PersonId | undefined {
   const account = state.session ? sessionAccount(state.session, state) : undefined;
@@ -219,6 +331,31 @@ function guardedRecord(record: (event: NewEvent) => void): (event: NewEvent) => 
       if (switchedOff(f, event.by)) return;
       // An order is received only by someone on its house's site, or by the office (F15).
       if (event.kind === "request.delivered" && !mayReceiveOrder(f, event.no, event.po, event.by)) return;
+      if (event.kind === "request.delivered" && !(event.lines ?? []).every((l) => Number.isFinite(l.qty) && l.qty >= 0 && l.qty <= REQUEST_QTY_MAX)) return;
+      // Poetry, 19 Dec: only the house's Project Manager checks a request; it may be chased only
+      // under the time rule; procurement acts only on a checked one; nothing on a stage on hold.
+      if ((event.kind === "request.approved" || event.kind === "request.returned") && !mayCheckRequest(f, event.no, event.by, event.kind === "request.approved" ? event.lines : undefined)) return;
+      if (event.kind === "request.returned" && !event.note?.trim()) return;
+      if (event.kind === "request.escalated" && !f.mayEscalate(event.no, event.by)) return;
+      const asked = event;
+      const approvalOf = (no: string) => f.requests.find((r) => r.no === no)?.approval;
+      if (asked.kind === "request.seen" && (approvalOf(asked.no) !== "approved" || !maySeeRequest(f, asked.no, asked.by))) return;
+      if (asked.kind === "po.linked" && (approvalOf(asked.po.requestNo) !== "approved" || !mayLinkPo(f, asked.po, asked.by))) return;
+      // Procurement's green signal, and the books: each only as its writer allows (Poetry, 19 Dec).
+      if (asked.kind === "stage.cleared" && f.greenSignalProblem(asked.projectId, asked.n, asked.by) !== null) return;
+      if (asked.kind === "receipt.recorded" && !mayRecordReceipt(f, asked.receipt, asked.by)) return;
+      if (asked.kind === "payment.raised" && !mayRaiseLetter(f, asked.projectId, asked.n, asked.by)) return;
+      if (asked.kind === "bill.entered" && !mayEnterBill(f, asked, asked.by)) return;
+      if (asked.kind === "vendor.areas-set" && !maySetVendorAreas(f, asked.vendorId, asked.areas, asked.by)) return;
+      if (asked.kind === "request.raised" && (stageHeld(f, asked.projectId, asked.n) || (f.person(asked.by)?.role === "site" && !f.mayActOnSite(asked.projectId, asked.by)))) return;
+      if (asked.kind === "site-task.progress" && stageHeld(f, asked.projectId, f.plan(asked.projectId)?.tasks.find((t) => t.id === asked.taskId)?.milestone)) return;
+      if (event.kind === "progress.posted" && stageHeld(f, event.projectId, event.stage)) return;
+      // The client chat, however it is asked (19 Dec: the admin reads it, never posts): only as
+      // addChatPost allows, in the poster's own name, on a house, by BD, its architects or its client.
+      if (asked.kind === "post.added" && !mayPostInChat(f, asked.post, asked.by)) return;
+      // Whether a request counts as checked is decided now, when it is raised: by the house's
+      // Project Manager of this moment. Never taken from the event as asked, never worked out later.
+      if (event.kind === "request.raised") event = Object.assign({}, event, { checked: f.projectManagerOf(event.projectId) === event.by });
       const via = adminVia(snapshot, event.by);
       if (via) event = Object.assign({}, event, { via });
       // However it is asked: nobody deactivates themselves, and the last active admin stays.
@@ -310,6 +447,21 @@ export function useSeesSiteScores(viewer: PersonId): boolean {
   const state = useDemoState();
   const firm = useFirm();
   return tabSeesSiteScores(firm, state.session, viewer);
+}
+
+/**
+ * Whether this tab shows `person`'s sign-ins (Poetry, 19 Dec): the screen's viewer may see them
+ * (the admin, or the Project Manager of a house the site engineer is on) and so may whoever
+ * signed in, so a site engineer's tab never shows them, whatever screen it opens.
+ */
+function tabSeesSignIns(firm: Firm, session: DemoSession | null, viewer: PersonId, person: PersonId, projectId?: ProjectId): boolean {
+  const me = sessionPersonOf(session);
+  return firm.seesSignIns(viewer, person, projectId) && (!me || firm.seesSignIns(me, person, projectId));
+}
+export function useSeesSignIns(viewer: PersonId, person: PersonId, projectId?: ProjectId): boolean {
+  const state = useDemoState();
+  const firm = useFirm();
+  return tabSeesSignIns(firm, state.session, viewer, person, projectId);
 }
 
 // ---- Who sees what (Poetry, 12 Dec): lib/visibility.ts for this tab's viewer ----
@@ -664,6 +816,7 @@ function deskWriters(record: (event: NewEvent) => void) {
       // An executive changes her own drafts only: another's (the Business Head's) is his to change.
       if (role === "bd" && d.by !== by && !f.isBusinessHead(by)) return false;
       if (step === 3 && d.rateApproval?.blocked) return false;
+      if (step === 4 && !draftSiteTeamOk(f, data)) return false;
       // Step 1: a client another BD person holds is theirs (the duplicate rule); the admin may go ahead.
       if (step === 1 && role !== "admin") {
         const owners = Array.isArray(data.owners) ? (data.owners as { phone?: string; email?: string }[]) : [{ phone: String(data.phone ?? ""), email: String(data.email ?? "") }];
@@ -703,6 +856,8 @@ function deskWriters(record: (event: NewEvent) => void) {
       const role = f.person(by)?.role;
       if (!d || !d.canOpen) return null;
       if (role !== "bd" && role !== "admin") return null;
+      // The site team step 4 saved must still hold: a Project Manager, and site engineers.
+      if (d.step4?.head && !draftSiteTeamOk(f, d.step4)) return null;
       // An owner's name is needed to open (it names the house and makes the code), though step 1
       // is saved without one: the draft says "Add the owner's name in step 1".
       const owners = ownersOfDraft(d);
@@ -1264,8 +1419,9 @@ function portalWriters(record: (event: NewEvent) => void) {
       const images = input.images ?? [];
       const files = (input.files ?? []).map((name) => name.trim()).filter(Boolean);
       if (!f.project(projectId) || !me || (me.role === "client" && !f.isClientOf(projectId, by))) return { ok: false, reason: "not-on-project" };
-      // The client chat is the admin's, business development's, the house's own architects' and
-      // its client's (D9): an architect who is not on the house may not post in its chat (F58).
+      // Only business development, the house's own architects and its client post in the client
+      // chat (D9; 19 Dec: the admin reads it): an architect who is not on the house may not post
+      // in its chat (F58).
       if (!postsInClientChat(me.role) || !seesClientChat(by, projectId, f)) return { ok: false, reason: "not-allowed" };
       if (!text && photos.length === 0 && images.length === 0 && files.length === 0) return { ok: false, reason: "empty" };
       if (images.length > CHAT_IMAGES_PER_POST) return { ok: false, reason: "too-many" };
@@ -1538,6 +1694,8 @@ function drawingWriters(record: (event: NewEvent) => void) {
       if (task.track !== "engineering" || task.state === "locked") return false;
       const stage = task.milestone !== null ? f.stageOf(project.id, task.milestone) : null;
       if (stage && stage.state !== "open") return false;
+      // Nothing moves on a stage on hold (Poetry, 19 Dec).
+      if (stage?.onHold) return false;
       if (!f.mayActOnSite(project.id, by) && task.assignee !== by && project.team.head !== by) return false;
       // And only from a tab that may act for him: his own, the Project Manager's or the admin's.
       if (!siteActorTab(f, by)) return false;
@@ -1603,6 +1761,86 @@ function siteTab(f: Firm, projectId: ProjectId, by: PersonId): boolean {
   return f.mayActOnSite(projectId, by) && siteActorTab(f, by);
 }
 
+/** What a PO link carries from the form: the PO without its time, which the writer stamps. */
+export type PoInput = Omit<PoSeed, "at" | "by">;
+/** A receipt from the stage's Money tab: the amount with GST, when, from whom and the bank reference. */
+export type ReceiptInput = { projectId: ProjectId; n: number; amount: number; source: Receipt["source"]; reference: string; on: string };
+/** A vendor's bill: against a house and a stage (0 is before stage 1), before GST with the GST apart. */
+export type BillInput = { projectId: ProjectId; n: number; vendorId: string; poNo?: string; billNo: string; amount: number; gst: number; on: string };
+
+/**
+ * Procurement's and the accountant's writers (Poetry, 19 Dec), each with its guard (the same rule
+ * guardedRecord applies to the raw event): Mark seen and Link PO only on a request the house's
+ * Project Manager checked, by someone who buys for the house; the green signal once the
+ * instalment is in full; receipts, letters and bills by the books. Handlers and pause commits only.
+ */
+function procurementWriters(record: (event: NewEvent) => void) {
+  const firm = () => firmOf(getDemoSnapshot());
+  return {
+    /** "Mark seen" on a checked request: the site's ladder moves to Accepted. */
+    markRequestSeen: (no: string, by: PersonId = actorFor("procurementLead")): boolean => {
+      const f = firm();
+      if (!staffTab(f, by) || !maySeeRequest(f, no, by)) return false;
+      record({ kind: "request.seen", no, by });
+      return true;
+    },
+    /** "Link PO": the Zoho PO for (part of) a checked request, from a vendor in the book, at most what is approved and not yet ordered. */
+    linkPo: (po: PoInput, by: PersonId = actorFor("procurementLead")): boolean => {
+      const f = firm();
+      const full = { ...po, no: po.no.trim(), by };
+      if (!staffTab(f, by) || !mayLinkPo(f, full, by)) return false;
+      record({ kind: "po.linked", po: { ...full, at: stampNow() }, by });
+      return true;
+    },
+    /** "Give green signal": instalment n is in full, so stage n may start on site (once the stage before is complete). */
+    giveGreenSignal: (projectId: ProjectId, n: number, by: PersonId = actorFor("procurementLead")): boolean => {
+      const f = firm();
+      if (!staffTab(f, by) || f.greenSignalProblem(projectId, n, by) !== null) return false;
+      record({ kind: "stage.cleared", projectId, n, by });
+      return true;
+    },
+    /** "Confirm receipt": money in for an instalment, at most what is left. In full, its stage then waits for the green signal. */
+    recordReceipt: (input: ReceiptInput, by: PersonId = actorFor("accountant")): boolean => {
+      const f = firm();
+      const receipt: Receipt = {
+        id: `r-live-${getDemoSnapshot().events.length + 1}`,
+        projectId: input.projectId,
+        n: input.n,
+        amount: Math.round(input.amount),
+        source: input.source,
+        reference: input.reference.trim(),
+        on: input.on,
+        by,
+      };
+      if (!staffTab(f, by) || !mayRecordReceipt(f, receipt, by)) return false;
+      record({ kind: "receipt.recorded", receipt, by });
+      return true;
+    },
+    /** "Raise letter": the demand letter for an instalment whose work is done, with the next letter number. */
+    raiseLetter: (projectId: ProjectId, n: number, by: PersonId = actorFor("accountant")): boolean => {
+      const f = firm();
+      if (!staffTab(f, by) || !mayRaiseLetter(f, projectId, n, by)) return false;
+      record({ kind: "payment.raised", projectId, n, letterNo: f.nextLetterNo, by });
+      return true;
+    },
+    /** "Enter bill": a vendor's bill against a house and a stage, moving its PO from on order to spent. */
+    enterBill: (input: BillInput, by: PersonId = actorFor("accountant")): boolean => {
+      const f = firm();
+      const bill = { ...input, billNo: input.billNo.trim(), amount: Math.round(input.amount), gst: Math.round(input.gst), poNo: input.poNo || undefined };
+      if (!staffTab(f, by) || !mayEnterBill(f, bill, by)) return false;
+      record({ kind: "bill.entered", ...bill, by });
+      return true;
+    },
+    /** The areas a vendor serves (Vendors page): the procurement lead or the accountant. */
+    setVendorAreas: (vendorId: string, areas: string[], by: PersonId = actorFor("procurementLead")): boolean => {
+      const f = firm();
+      if (!staffTab(f, by) || !maySetVendorAreas(f, vendorId, areas, by)) return false;
+      record({ kind: "vendor.areas-set", vendorId, areas: cleanAreas(areas), by });
+      return true;
+    },
+  };
+}
+
 /** The site writers: each checks the stage board as it stands, records one event and says what happened. Handlers only. */
 function siteWriters(record: (event: NewEvent) => void) {
   const firm = () => firmOf(getDemoSnapshot());
@@ -1614,10 +1852,45 @@ function siteWriters(record: (event: NewEvent) => void) {
      * on the house's site, or by finance or the admin. Without `po` (finance's "Mark delivered"),
      * every order written by then.
      */
-    receiveOrder: (no: string, po: string | undefined, by: PersonId): boolean => {
+    receiveOrder: (no: string, po: string | undefined, by: PersonId, lines?: { lineId: string; qty: number }[]): boolean => {
       const f = firm();
       if (!staffTab(f, by) || !mayReceiveOrder(f, no, po, by)) return false;
-      record({ kind: "request.delivered", no, ...(po !== undefined ? { po } : {}), by });
+      // "50 ordered, 40 delivered": the quantity that came, by line; none given is in full.
+      const request = f.requests.find((r) => r.no === no);
+      const given = (lines ?? []).filter((l) => request?.lines.some((x) => x.id === l.lineId));
+      if (!given.every((l) => typeof l.qty === "number" && Number.isFinite(l.qty) && l.qty >= 0 && l.qty <= REQUEST_QTY_MAX)) return false;
+      record({ kind: "request.delivered", no, ...(po !== undefined ? { po } : {}), ...(given.length > 0 ? { lines: given.map((l) => ({ lineId: l.lineId, qty: l.qty })) } : {}), by });
+      return true;
+    },
+    /**
+     * The house's Project Manager checks a site engineer's request (Poetry, 19 Dec): "Approve",
+     * with any quantity he changed (by line) and a note. Only then does procurement see it.
+     */
+    approveRequest: (no: string, lines?: { lineId: string; qty: number }[], note?: string, by: PersonId = actorFor("projectManager")): boolean => {
+      const f = firm();
+      if (!staffTab(f, by) || !mayCheckRequest(f, no, by, lines)) return false;
+      const request = f.requests.find((r) => r.no === no);
+      // Only the quantities he changed are written down.
+      const changed = (lines ?? []).filter((l) => request?.lines.find((x) => x.id === l.lineId)?.qty !== l.qty).map((l) => ({ lineId: l.lineId, qty: l.qty }));
+      record({ kind: "request.approved", no, ...(changed.length > 0 ? { lines: changed } : {}), ...(note?.trim() ? { note: note.trim().slice(0, 400) } : {}), by });
+      return true;
+    },
+    /** "Send back", with a note (needed): final, the engineer raises a new request. */
+    returnRequest: (no: string, note: string, by: PersonId = actorFor("projectManager")): boolean => {
+      const f = firm();
+      if (!staffTab(f, by) || !mayCheckRequest(f, no, by) || !note?.trim()) return false;
+      record({ kind: "request.returned", no, note: note.trim().slice(0, 400), by });
+      return true;
+    },
+    /**
+     * "Escalate" a checked request procurement has not ordered: its raiser or the house's Project
+     * Manager, a day after the check with nobody seeing it or when it is needed within three
+     * days, once a day at most. It reaches the procurement lead and the house's buyer at the top of Today.
+     */
+    escalateRequest: (no: string, note?: string, by: PersonId = actorFor()): boolean => {
+      const f = firm();
+      if (!staffTab(f, by) || !f.mayEscalate(no, by)) return false;
+      record({ kind: "request.escalated", no, ...(note?.trim() ? { note: note.trim().slice(0, 400) } : {}), by });
       return true;
     },
     /** Whether `by` records this house's close-out from this tab: its Project Manager or the admin, in their own tab (or the admin's). */
@@ -1665,7 +1938,8 @@ function siteWriters(record: (event: NewEvent) => void) {
     },
     /**
      * Marks the site's open stage complete (stage.done): it turns orange, the next instalment
-     * falls due, and the next stage opens by itself once that instalment is recorded. Refused
+     * falls due, and the next stage opens once that instalment is recorded in full and
+     * procurement gives the green signal (Poetry, 19 Dec). Refused
      * for anyone who may not act on the site, and for any stage but the open one. The photos of
      * the finished work are the stage's newest week in Progress: with none named here, the
      * record keeps that week's drawn tiles, and the thread shows its pictures. The button's
@@ -1699,14 +1973,18 @@ function siteWriters(record: (event: NewEvent) => void) {
       return { ok: true };
     },
     /**
-     * Orders for the open stage from the materials list (its own list first, any material and size
-     * of the whole list since 12 Dec), each line with a quantity, needed by a day at least the lead days away. It is raised as a material
-     * request (the next MR number), tagged with the stage and the engineer, and reaches
-     * procurement and accounts. With no signal it is saved and sent when the signal is back.
+     * Orders for the open stage (Poetry, 19 Dec): a site engineer from the stage's Regular and
+     * Add-on lists, the house's Project Manager anything in the catalogue as well ("Something
+     * else"); each line with a quantity (lines at 0 dropped, at most 1,00,000), needed by a day at
+     * least the lead days away; never on a stage on hold. It is raised as a material request (the
+     * next MR number), tagged with the stage and the engineer. A site engineer's goes to the
+     * house's Project Manager to check; his own goes straight to procurement. With no signal it
+     * is saved and sent when the signal is back.
      */
-    orderStageMaterials: (projectId: ProjectId, lines: StageOrderLine[], neededBy: string, by: PersonId): StageOrderResult => {
+    orderStageMaterials: (projectId: ProjectId, given: StageOrderLine[], neededBy: string, by: PersonId, note?: string): StageOrderResult => {
       const f = firm();
       if (!siteTab(f, projectId, by)) return { ok: false, reason: "not-allowed" };
+      const lines = given.filter((l) => !(typeof l.qty === "number" && l.qty === 0));
       const problem = f.checkStageOrder(projectId, lines, neededBy, by);
       const list = f.stageMaterials(projectId);
       if (problem || !list) return { ok: false, reason: problem ?? "no-open-stage" };
@@ -1725,38 +2003,12 @@ function siteWriters(record: (event: NewEvent) => void) {
           material: line.material,
           sub: line.sub,
           qty: line.qty,
-          unit: list.lines.find((x) => x.material === line.material)?.unit ?? f.catalogue.find((c) => c.id === line.material)?.unit ?? "",
+          unit: [...list.lines, ...list.addons].find((x) => x.material === line.material)?.unit ?? f.catalogue.find((c) => c.id === line.material)?.unit ?? "",
         })),
+        ...(note?.trim() ? { note: note.trim().slice(0, 400) } : {}),
         queued: getDemoSnapshot().offline ? true : undefined,
         taskId: task?.id,
         fromStage: true,
-        by,
-      });
-      return { ok: true, no };
-    },
-    /**
-     * Asks for material the open stage's own list does not have (the full form, "Other
-     * material"): any material and size in the catalogue, for the open stage and, when a task is
-     * named, one of its tasks. The same guards as an order from the list: whoever may act on the
-     * site, from a tab that may act for him; never for a stage still locked; a quantity on every
-     * line; the lead days. Raised as a material request tagged with the stage, like the others.
-     */
-    requestOtherMaterial: (projectId: ProjectId, lines: Omit<RequestLine, "id">[], neededBy: string, by: PersonId, taskId?: string | null): StageOrderResult => {
-      const f = firm();
-      if (!siteTab(f, projectId, by)) return { ok: false, reason: "not-allowed" };
-      const problem = f.checkOtherOrder(projectId, lines, neededBy, by, taskId);
-      const open = f.stageBoard(projectId)?.open;
-      if (problem || !open) return { ok: false, reason: problem ?? "no-open-stage" };
-      const no = f.nextRequestNo;
-      record({
-        kind: "request.raised",
-        no,
-        projectId,
-        n: open.n,
-        neededBy,
-        lines: lines.map((line, i) => ({ ...line, id: `${no.slice(-4)}-${i + 1}`, unit: f.catalogue.find((c) => c.id === line.material)?.unit ?? line.unit })),
-        queued: getDemoSnapshot().offline ? true : undefined,
-        taskId: taskId || undefined,
         by,
       });
       return { ok: true, no };
@@ -2063,7 +2315,7 @@ function instructionWriters(record: (event: NewEvent) => void) {
     },
     /**
      * The site asks the architect something not about one drawing (audit F41): the house's
-     * Project Manager or one of its project engineers, on one stage, to its Project Head.
+     * Project Manager or one of its site engineers, on one stage, to its Project Head.
      */
     askArchitect: (projectId: ProjectId, n: number, text: string, by: PersonId = actorFor()): InstructionResult => {
       const f = firm();
@@ -2345,7 +2597,7 @@ export type RunningProjectInput = {
   hours?: { before: number; during: number; usedBefore?: number };
 };
 
-export type RunningProjectProblem = "not-allowed" | "owner" | "held" | "site" | "code" | "value" | "date" | "stage" | "head" | "instalment";
+export type RunningProjectProblem = "not-allowed" | "owner" | "held" | "site" | "code" | "value" | "date" | "stage" | "head" | "team" | "instalment";
 export type RunningProjectResult = { ok: true; projectId: ProjectId } | { ok: false; reason: RunningProjectProblem };
 
 /** The words for a refused running project, next to the field. */
@@ -2359,11 +2611,12 @@ export const RUNNING_PROJECT_PROBLEM_WORDS: Record<RunningProjectProblem, string
   date: "Enter the plan start date, today or earlier.",
   stage: "Tap the stage in hand.",
   head: "Choose the Project Head.",
+  team: "Choose a Project Manager and a site engineer from the site team.",
   instalment: "Each instalment needs an amount and a date, today or earlier.",
 };
 
 /** What a new vendor holds (S10, "+ New vendor" in the PO vendor list). */
-export type NewVendorInput = { name: string; area?: string; phone?: string; gstin?: string };
+export type NewVendorInput = { name: string; area?: string; phone?: string; gstin?: string; areas?: string[]; rates?: Vendor["rates"] };
 
 /** The clean start's writers. Each checks the firm as it stands and records its events. Handlers and pause commits only. */
 function cleanStartWriters(record: (event: NewEvent) => void, saveAccount: (account: Omit<TabAccount, "createdAt">) => void) {
@@ -2601,6 +2854,9 @@ function cleanStartWriters(record: (event: NewEvent) => void, saveAccount: (acco
       const current = stages.findIndex((s) => s.id === input.currentStage);
       if (current < 0) return { ok: false, reason: "stage" };
       if (!f.person(input.head) || f.person(input.head)?.role !== "architect") return { ok: false, reason: "head" };
+      // Poetry, 19 Dec: the Project Manager holds the post; the site engineer is one (not a Project Manager).
+      if (input.projectManager && !f.isProjectManager(input.projectManager)) return { ok: false, reason: "team" };
+      if (input.engineer && (f.person(input.engineer)?.role !== "site" || f.isProjectManager(input.engineer))) return { ok: false, reason: "team" };
       // An amount of 0 is an instalment entered as not paid (it needs no date).
       if (input.instalments.some((i) => !(i.amount >= 0) || (i.amount > 0 && (!/^\d{4}-\d{2}-\d{2}$/.test(i.on) || i.on > day)))) return { ok: false, reason: "instalment" };
 
@@ -2731,7 +2987,16 @@ function cleanStartWriters(record: (event: NewEvent) => void, saveAccount: (acco
       const id = nextId("vendor");
       record({
         kind: "vendor.added",
-        vendor: { id, name, area: input.area?.trim() ?? "", phone: input.phone?.trim() ?? "", gstin: input.gstin?.trim().toUpperCase() ?? "", rates: [] } satisfies Vendor,
+        vendor: {
+          id,
+          name,
+          area: input.area?.trim() ?? "",
+          // The areas it serves (Poetry, 19 Dec): those given, else its own area.
+          areas: cleanAreas(input.areas && input.areas.length > 0 ? input.areas : [input.area ?? ""]),
+          phone: input.phone?.trim() ?? "",
+          gstin: input.gstin?.trim().toUpperCase() ?? "",
+          rates: (input.rates ?? []).filter((r) => Number.isFinite(r.rate) && r.rate > 0).map((r) => ({ ...r })),
+        } satisfies Vendor,
         by,
       });
       return id;
@@ -2742,7 +3007,8 @@ function cleanStartWriters(record: (event: NewEvent) => void, saveAccount: (acco
       if (!adminTab(f, by) || f.person(by)?.role !== "admin" || !(n >= 1 && n <= 10)) return false;
       const clean = lines.filter((l) => f.catalogue.some((c) => c.id === l.material && c.subs.includes(l.sub)));
       if (clean.length !== lines.length) return false;
-      record({ kind: "stage-materials.set", category, n, lines: clean.map((l) => ({ ...l })), reason: reason?.trim() || undefined, by });
+      // Every line names its list (Regular or Add-ons, 19 Dec), so the record is read the new way.
+      record({ kind: "stage-materials.set", category, n, lines: clean.map((l) => ({ ...l, section: l.section === "addon" ? ("addon" as const) : ("regular" as const) })), reason: reason?.trim() || undefined, by });
       return true;
     },
     /** The admin marks a "Get Poetry ready" line looked over (S8). */
@@ -2836,6 +3102,7 @@ function onboardWriters(record: (event: NewEvent) => void) {
         architects: [...new Set(change.architects ?? p.team.architects)],
         engineers: [...new Set(change.engineers ?? p.team.engineers)],
         procurement: [...new Set(change.procurement ?? p.team.procurement)],
+        ...((change.manager ?? p.team.manager) ? { manager: change.manager ?? p.team.manager } : {}),
       };
       const is = (id: PersonId, role: Person["role"]) => {
         const x = f.person(id);
@@ -2846,7 +3113,8 @@ function onboardWriters(record: (event: NewEvent) => void) {
       const buyers = new Set(buyersOf(f).map((x) => x.id));
       if (
         team.architects.some((id) => !is(id, "architect")) ||
-        team.engineers.some((id) => !is(id, "site")) ||
+        team.engineers.some((id) => !is(id, "site") || f.isProjectManager(id)) ||
+        (!!team.manager && (!is(team.manager, "site") || !f.isProjectManager(team.manager))) ||
         team.procurement.some((id) => !is(id, "finance") && !buyers.has(id))
       )
         return { ok: false, reason: "people" };
@@ -2858,6 +3126,7 @@ function onboardWriters(record: (event: NewEvent) => void) {
       if (team.head !== p.team.head) changed.push("head");
       if (!sameList(team.architects, p.team.architects)) changed.push("architects");
       if (!sameList(team.engineers, p.team.engineers)) changed.push("engineers");
+      if ((team.manager ?? "") !== (p.team.manager ?? "")) changed.push("manager");
       if (!sameList(team.procurement, p.team.procurement)) changed.push("procurement");
       const hoursChanged = !!credits && (credits.before !== (p.credits?.before ?? 0) || credits.during !== (p.credits?.during ?? 0));
       if (hoursChanged) changed.push("hours");
@@ -3065,6 +3334,7 @@ export function useDemo() {
     ...portalWriters(record),
     ...drawingWriters(record),
     ...siteWriters(record),
+    ...procurementWriters(record),
     ...siteChangeWriters(record),
     ...instructionWriters(record),
     ...homeWriters(record),

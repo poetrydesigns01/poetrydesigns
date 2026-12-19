@@ -1,7 +1,8 @@
 /*
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
-import type { ProjectView, RequestView } from "./firm";
+import type { ProjectView, RequestView, SiteRequestView } from "./firm";
+import { siteRequestView } from "./site-request";
 import {
   isProjectManager,
   mayActOnSite,
@@ -29,6 +30,8 @@ import {
   SITE_LATE_CAP_DAYS,
   SITE_MATERIAL_WORDS,
   STAGE_LABELS,
+  KEEPS_WORDS,
+  stageAddonPresets,
   stagePresets,
   type ProgressEntry,
   type ProgressInput,
@@ -40,6 +43,7 @@ import { customerDaysOf, type ChangeHold } from "./site-changes";
 import { today } from "./clock";
 import { isClientOfHouse } from "./client-match";
 import { seedRecords } from "./seed";
+import { stageRequestHref } from "./staff-routes";
 
 // The Project Manager's module, worked out: the board of ten stages for a site (locked, open,
 // complete, and why), each stage's clock, the materials the open stage orders, the weekly
@@ -59,10 +63,10 @@ export const SITE_HREF = {
   stage: (id: ProjectId) => `/staff/site/stage?project=${id}`,
   /** The week's photos for a site. */
   progress: (id: ProjectId) => `/staff/site/update?project=${id}`,
-  /** One request as the site follows it. */
-  request: (no: string) => `/staff/site/requests/${no}`,
-  /** One request as procurement and accounts read it. */
-  financeRequest: (no: string) => `/staff/finance/requests/${no}`,
+  /** One request as the site follows it: on its stage's Order material tab (Poetry, 19 Dec). */
+  request: (r: { no: string; projectId: ProjectId; n: number }) => stageRequestHref(r),
+  /** One request as procurement and accounts work it: its stage's Requests tab (Poetry, 19 Dec). */
+  financeRequest: (r: { no: string; projectId: ProjectId; n: number }) => stageRequestHref(r),
 };
 
 // ---- Saturdays ----
@@ -138,7 +142,8 @@ export type ProgressProblem =
   | "photos-many"
   | "videos-many"
   | "bad-image"
-  | "full";
+  | "full"
+  | "on-hold";
 
 /** The words for a refusal, for the form. */
 export const PROGRESS_PROBLEM_WORDS: Record<ProgressProblem, string> = {
@@ -153,6 +158,7 @@ export const PROGRESS_PROBLEM_WORDS: Record<ProgressProblem, string> = {
   "videos-many": `${PROGRESS_MAX_VIDEOS} videos at most`,
   "bad-image": "One photo could not be read or is too large. Take it again or choose another",
   full: "No room left for photos on this device. Post with fewer photos",
+  "on-hold": "The stage is on hold. Ask the architect for details",
 };
 
 /** How many photos an upload carries: the drawn tiles and the device's photos together. */
@@ -246,6 +252,8 @@ export type StageView = {
     stageBefore: boolean;
     /** Stage 1 only: the design is done and the sign-up advance is not in full, so it is money that holds it (payment is true, stageBefore false). */
     signUp: boolean;
+    /** Paid in full, waiting for procurement's green signal (Poetry, 19 Dec); payment is false then. */
+    signal: boolean;
   };
   /** "Opens when instalment 5 is received", "Opens when the sign-up is received", "Opens when stage 4 is complete", "Opens after stage 5 and instalment 6". "" unless locked. */
   lockWords: string;
@@ -362,10 +370,14 @@ type StageMaterialLine = {
   /** Every size the catalogue has for it. */
   subs: string[];
   unit: string;
-  /** Asked for in this stage so far, this material and size. */
+  /** Asked for in this stage so far, this material (any size), sent-back requests left out: "Already ordered this stage". */
   requested: number;
   /** The requests it was asked for in. */
   requestNos: string[];
+  /** Which of the stage's lists it is on (Poetry, 19 Dec): Regular or Add-ons. */
+  section: "regular" | "addon";
+  /** "Keeps about 90 days" for cement, else undefined. */
+  keeps?: string;
 };
 
 type StageMaterials = {
@@ -378,25 +390,28 @@ type StageMaterials = {
   stageName: string;
   /** "Footing and plinth". */
   work: string;
-  /** The stage's own list, in order. */
+  /** The stage's Regular list, in order. */
   lines: StageMaterialLine[];
+  /** The stage's Add-ons (tools and sundries), in order (Poetry, 19 Dec). */
+  addons: StageMaterialLine[];
   /** Material can be needed from this day (today plus the lead days). */
   earliestNeededBy: string;
   leadDays: number;
-  /** Requests raised for this stage so far, newest first. */
-  requests: RequestView[];
+  /** Requests raised for this stage so far, newest first, site-safe (no vendor, rate or PO money). */
+  requests: SiteRequestView[];
 };
 
-export type StageOrderLine = { material: string; sub: string; qty: number };
+export type StageOrderLine = { material: string; sub: string; qty: number; section?: "regular" | "addon" | "other" };
 
-export type StageOrderProblem = "not-allowed" | "no-open-stage" | "empty" | "not-in-list" | "quantity" | "date" | "lead-time";
+export type StageOrderProblem = "not-allowed" | "no-open-stage" | "on-hold" | "empty" | "not-in-list" | "quantity" | "date" | "lead-time";
 
 export const STAGE_ORDER_PROBLEM_WORDS: Record<StageOrderProblem, string> = {
   "not-allowed": "This site is not yours to order for",
   "no-open-stage": "No stage is open",
+  "on-hold": "The stage is on hold",
   empty: "Choose a material",
-  "not-in-list": "Not on this stage's list. Use Other material",
-  quantity: "Give a quantity",
+  "not-in-list": "Not on this stage's lists. Ask your Project Manager",
+  quantity: "Give a quantity up to 1,00,000",
   date: "Choose the day it is needed",
   "lead-time": `Give procurement at least ${REQUEST_LEAD_DAYS} days`,
 };
@@ -657,12 +672,22 @@ export function stageMaterialsOfType(
   n: number,
   events: FirmEvent[],
   before: number = events.length,
-): { material: string; sub: string; unit: CatalogueUnit }[] {
-  let list = stagePresets(n).map((m) => ({ material: m.material, sub: m.sub, unit: m.unit }));
+): { material: string; sub: string; unit: CatalogueUnit; section: "regular" | "addon" }[] {
+  const addons = stageAddonPresets(n).map((m) => ({ material: m.material, sub: m.sub, unit: m.unit, section: "addon" as const }));
+  let list = [...stagePresets(n).map((m) => ({ material: m.material, sub: m.sub, unit: m.unit, section: "regular" as const })), ...addons];
   events.slice(0, before).forEach((e) => {
-    if (e.kind === "stage-materials.set" && e.category === category && e.n === n) list = e.lines.map((l) => ({ ...l }));
+    if (e.kind !== "stage-materials.set" || e.category !== category || e.n !== n) return;
+    const lines = e.lines.map((l) => ({ material: l.material, sub: l.sub, unit: l.unit, section: l.section === "addon" ? ("addon" as const) : ("regular" as const) }));
+    // A list saved before the Add-ons (19 Dec) names no section: it set the Regular list only.
+    const older = e.lines.every((l) => l.section === undefined);
+    list = older ? [...lines, ...addons] : lines;
   });
   return list;
+}
+
+/** A stage's list split into its two parts (Poetry, 19 Dec): Regular and Add-ons. */
+export function splitStageMaterials<T extends { section?: "regular" | "addon" }>(list: T[]): { regular: T[]; addons: T[] } {
+  return { regular: list.filter((l) => l.section !== "addon"), addons: list.filter((l) => l.section === "addon") };
 }
 
 export function deriveSite(input: SiteInput): SiteApi {
@@ -700,13 +725,20 @@ export function deriveSite(input: SiteInput): SiteApi {
       const n = s.milestone ?? 0;
       const pay = pays.find((x) => x.n === n);
       const paidOn = paidOnOf(n);
-      // What opens it: the instalment in full, or (a house brought in while being built) the stage
-      // in hand as it joined, already open whatever its instalment says (F29).
-      const gateOn = paidOn ?? s.openedBefore;
+      // What opens it: procurement's green signal once the instalment is in full (Poetry, 19 Dec),
+      // or (a house brought in while being built) the stage in hand as it joined, already open
+      // whatever its instalment says (F29).
+      const gateOn = s.clearedOn ?? s.openedBefore;
+      const awaitingSignal = !!paidOn && !gateOn;
       const complete = s.state === "done";
       const state: StageState = complete ? "complete" : gateOn && beforeComplete ? "open" : "locked";
       const signUp = n === 1 && state === "locked" && !beforeComplete && signUpHolds;
-      const lockedBy = { payment: state === "locked" && (!gateOn || signUp), stageBefore: state === "locked" && !beforeComplete && !signUp, signUp };
+      const lockedBy = {
+        payment: state === "locked" && ((!gateOn && !awaitingSignal) || signUp),
+        stageBefore: state === "locked" && !beforeComplete && !signUp,
+        signUp,
+        signal: state === "locked" && awaitingSignal && !signUp,
+      };
       const paymentState: StagePaymentState = !pay
         ? "not-due"
         : pay.state === "paid"
@@ -723,6 +755,10 @@ export function deriveSite(input: SiteInput): SiteApi {
       const lockWords =
         state !== "locked"
           ? ""
+          : lockedBy.signal
+            ? lockedBy.stageBefore
+              ? `Paid · opens after ${n === 1 ? "the design" : `stage ${n - 1}`} and procurement's green signal`
+              : "Paid · waiting for procurement's green signal"
           : lockedBy.payment && lockedBy.stageBefore
             ? n === 1
               ? "Opens after the design and instalment 1"
@@ -805,7 +841,7 @@ export function deriveSite(input: SiteInput): SiteApi {
                 : `Due in ${daysLeft} days`;
       const begun = complete || !!s.startedOn || s.percent > 0 || entries.some((e) => e.projectId === p.id && e.stage === n);
       // What opened it last: the payment (it came in on or after the day the stage before was complete), or that stage.
-      const openedBy: StageView["openedBy"] = state !== "open" ? null : paidOn && (!beforeDoneOn || paidOn >= beforeDoneOn) ? "payment" : "stage";
+      const openedBy: StageView["openedBy"] = state !== "open" ? null : gateOn && (!beforeDoneOn || gateOn >= beforeDoneOn) ? "payment" : "stage";
 
       const openChanges = holds.changes.filter((c) => c.open);
       const customerHeld = openChanges.some((c) => !c.toRevise);
@@ -936,15 +972,16 @@ export function deriveSite(input: SiteInput): SiteApi {
   const stageOf = (projectId: ProjectId, n: number) => stageBoard(projectId)?.stages.find((s) => s.n === n) ?? null;
 
   // ---- Who ----
-  const mayAct = (projectId: ProjectId, person: PersonId) => mayActOnSite(projectOf(projectId), personOf(person));
+  const isActive = (id: PersonId) => !!personOf(id)?.active;
+  const mayAct = (projectId: ProjectId, person: PersonId) => mayActOnSite(projectOf(projectId), personOf(person), isActive);
   const building = projects.filter((p) => p.phase === "building");
   const sitesFor = (person: PersonId): ProjectView[] => {
     const me = personOf(person);
-    return building.filter((p) => mayActOnSite(p, me));
+    return building.filter((p) => mayActOnSite(p, me, isActive));
   };
 
   // ---- Materials ----
-  const lineOf = (material: string, sub: string): StageMaterialLine | null => {
+  const lineOf = (material: string, sub: string, section: "regular" | "addon" = "regular"): StageMaterialLine | null => {
     const item = catalogue.find((c) => c.id === material);
     if (!item) return null;
     return {
@@ -956,6 +993,8 @@ export function deriveSite(input: SiteInput): SiteApi {
       unit: item.unit,
       requested: 0,
       requestNos: [],
+      section,
+      ...(KEEPS_WORDS[material] ? { keeps: KEEPS_WORDS[material] } : {}),
     };
   };
   // A project orders from its type's list as it stood when the project opened (Setup > Stage
@@ -966,21 +1005,24 @@ export function deriveSite(input: SiteInput): SiteApi {
   };
   const stageMaterialList = (projectId: ProjectId, n: number): StageMaterialLine[] =>
     stageMaterialsOfType(projectOf(projectId)?.category ?? "city-villa", n, events, openedAt(projectId))
-      .map((m) => lineOf(m.material, m.sub))
+      .map((m) => lineOf(m.material, m.sub, m.section))
       .filter((line): line is StageMaterialLine => line !== null);
   const stageMaterials = (projectId: ProjectId): StageMaterials | null => {
     const board = stageBoard(projectId);
     const open = board?.open;
     if (!board || !open) return null;
     const mine = requests.filter((r) => r.projectId === projectId && r.n === open.n).sort((a, b) => b.at.localeCompare(a.at));
-    const lines = stageMaterialList(projectId, open.n).map((line) => {
-      const asked = mine.filter((r) => r.lines.some((l) => l.material === line.material && l.sub === line.sub));
+    // "Already ordered this stage": every request for the material but those sent back, at the quantity approved.
+    const counted = mine.filter((r) => r.approval !== "returned");
+    const withAsked = (line: StageMaterialLine): StageMaterialLine => {
+      const asked = counted.filter((r) => r.lines.some((l) => l.material === line.material));
       return {
         ...line,
-        requested: asked.reduce((sum, r) => sum + r.lines.filter((l) => l.material === line.material && l.sub === line.sub).reduce((a, l) => a + l.qty, 0), 0),
+        requested: asked.reduce((sum, r) => sum + r.lines.filter((l) => l.material === line.material).reduce((a, l) => a + (r.approvedQty[l.id] ?? l.qty), 0), 0),
         requestNos: asked.map((r) => r.no),
       };
-    });
+    };
+    const { regular, addons } = splitStageMaterials(stageMaterialList(projectId, open.n).map(withAsked));
     return {
       projectId,
       projectName: board.projectName,
@@ -988,23 +1030,28 @@ export function deriveSite(input: SiteInput): SiteApi {
       stage: open.n,
       stageName: open.name,
       work: open.work,
-      lines,
+      lines: regular,
+      addons,
       earliestNeededBy: addDays(today(), REQUEST_LEAD_DAYS),
       leadDays: REQUEST_LEAD_DAYS,
-      requests: mine,
+      requests: mine.map(siteRequestView),
     };
   };
-  // Since 12 Dec the stage's Order takes any material of the whole list (materials-list.ts, the
-  // live catalogue), the stage's own list offered first; still the open stage only.
+  // Poetry, 19 Dec: a site engineer orders only his stage's Regular and Add-on items (any size the
+  // catalogue has of them); the house's Project Manager may add anything in the catalogue
+  // ("Something else"). Never on a stage on hold; at most 1,00,000 of a line.
   const checkStageOrder = (projectId: ProjectId, lines: StageOrderLine[], neededBy: string, by: PersonId): StageOrderProblem | null => {
     if (!mayAct(projectId, by)) return "not-allowed";
     const list = stageMaterials(projectId);
     if (!list) return "no-open-stage";
+    if (stageOf(projectId, list.stage)?.onHold) return "on-hold";
     if (lines.length === 0) return "empty";
+    const manager = isProjectManager(by);
     for (const line of lines) {
-      const offered = list.lines.find((l) => l.material === line.material) ?? lineOf(line.material, line.sub);
+      const listed = [...list.lines, ...list.addons].find((l) => l.material === line.material);
+      const offered = listed ?? (manager ? lineOf(line.material, line.sub) : null);
       if (!offered || !offered.subs.includes(line.sub)) return "not-in-list";
-      if (typeof line.qty !== "number" || !Number.isFinite(line.qty) || line.qty <= 0) return "quantity";
+      if (typeof line.qty !== "number" || !Number.isFinite(line.qty) || line.qty <= 0 || line.qty > 100000) return "quantity";
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(neededBy)) return "date";
     if (daysBetween(today(), neededBy) < REQUEST_LEAD_DAYS) return "lead-time";
@@ -1033,8 +1080,9 @@ export function deriveSite(input: SiteInput): SiteApi {
     const me = personOf(person);
     if (!me || !me.active || me.role !== "finance") return [];
     const all = isProcurementLead(me) || isAccounts(me);
+    // Only requests the house's Project Manager has checked (Poetry, 19 Dec): procurement never sees one unchecked.
     return requests
-      .filter((r) => !r.queued && r.status !== "Delivered" && (all || r.procurement.includes(person) || (projectOf(r.projectId)?.team.procurement ?? []).includes(person)))
+      .filter((r) => !r.queued && r.approval === "approved" && r.status !== "Delivered" && (all || r.procurement.includes(person) || (projectOf(r.projectId)?.team.procurement ?? []).includes(person)))
       .sort((a, b) => b.at.localeCompare(a.at));
   };
 
@@ -1078,12 +1126,25 @@ export function deriveSite(input: SiteInput): SiteApi {
     // against the engineer. A week posted anyway still shows.
     const openOn = (day: string) =>
       (board?.stages ?? []).some((s) => s.startedOn !== null && s.startedOn <= day && (s.completedOn === null || s.completedOn >= day));
+    // Nor for a Saturday on which the stage open was on hold (Poetry, 19 Dec): nothing may be
+    // posted on a held stage, so a held week is never owed and never counts against the engineer.
+    const heldOn = (day: string) =>
+      (board?.stages ?? []).some((s) => {
+        if (s.startedOn === null || s.startedOn > day || (s.completedOn !== null && s.completedOn < day)) return false;
+        const holds = input.holds?.(projectId, s.n) ?? { changes: [], orders: [] };
+        const spans = [
+          ...holds.changes.map((c) => ({ from: c.raisedOn, to: c.open ? null : (c.revisedOn ?? c.clearedOn) })),
+          ...(holds.orderSpans ?? holds.orders.map((o) => ({ ...o, from: o.since, to: null }))).filter((o) => o.kind !== "pause").map((o) => ({ from: o.from, to: o.to })),
+        ];
+        return spans.some((h) => h.from <= day && (h.to === null || h.to > day));
+      });
+    const owedOn = (day: string) => openOn(day) && !heldOn(day);
     const weeks: WeekRow[] = [];
     if (applies) {
       for (let week = last; week >= from; week = addDays(week, -7)) {
         const first = [...views].reverse().find((v) => v.week === week);
         if (first) weeks.push({ week, state: first.onTime ? "on-time" : "late", daysLate: first.daysLate, entryId: first.id });
-        else if (!openOn(week)) continue;
+        else if (!owedOn(week)) continue;
         else if (week === today()) weeks.push({ week, state: "due", daysLate: 0, entryId: null });
         else if (week === last) weeks.push({ week, state: "late", daysLate: daysBetween(week, today()), entryId: null });
         else weeks.push({ week, state: "missed", daysLate: 7, entryId: null });
@@ -1091,8 +1152,9 @@ export function deriveSite(input: SiteInput): SiteApi {
     }
     const open = board?.open ?? null;
     const postedLast = views.some((v) => v.week === last);
-    const owedLast = last >= from && !postedLast && openOn(last);
-    const state: WeeklyState = !applies ? "none" : owedLast ? (last === today() ? "due" : "late") : open ? "upcoming" : "none";
+    const owedLast = last >= from && !postedLast && owedOn(last);
+    // While the open stage is on hold nothing is asked for: the photos cannot be posted.
+    const state: WeeklyState = !applies || open?.onHold ? "none" : owedLast ? (last === today() ? "due" : "late") : open ? "upcoming" : "none";
     const coming = last < from ? from : addDays(last, 7);
     const dueOn = state === "none" ? null : state === "upcoming" ? coming : last;
     const daysLate = state === "late" ? daysBetween(last, today()) : 0;
@@ -1125,6 +1187,8 @@ export function deriveSite(input: SiteInput): SiteApi {
     const weekly = weeklyProgress(projectId);
     if (!weekly.applies || weekly.stages.length === 0) return "no-site";
     const complete = (stageBoard(projectId)?.stages ?? []).filter((s) => s.state === "complete").map((s) => s.n);
+    // Nothing is posted on a stage on hold (Poetry, 19 Dec).
+    if (typeof progress.stage === "number" && stageOf(projectId, progress.stage)?.onHold) return "on-hold";
     return checkProgressInput(progress, weekly.stages, complete);
   };
   /** Her houses are decided by who she is, not her name (client-match.ts). */

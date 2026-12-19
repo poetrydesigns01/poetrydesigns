@@ -26,6 +26,8 @@ const KEYS = new Map<string, Stored>([
   ["ananya.rao", ["SOWbdb0ldl6SZ2fbGSr7Mw==", "5iIe+Y/00uv6lo2yGa/u2dOFLroHxdoGYlbn3EcNHPg="]],
   ["suresh.gowda", ["NlDTxmfaKNePjnBg0KCqpw==", "EUrVYrRvoFeOVQqPBLfHkFCXGaaEqd52TMpN39Byx5s="]],
   ["manjunath.k", ["tcn6C7v2xeImHvx8FfwFPA==", "jeaB0U6vpUGjVIeGTSRG2gcW3YfBG3Uh7sbs8eEXcmg="]],
+  ["ravi.kumar", ["mrwnG/kK8Q0y4RsA3xd1GQ==", "SUD5jRbomAVoIRNh2J3My1lh1EHu2Uakw6MNxWOwMx4="]],
+  ["harish.naik", ["d5veRycgZS/hWuX5WJ8keA==", "qAcYvn8BtCHLZX8KtCtoBAciLt2NNz5XEjwI1PYjycE="]],
   ["prakash.hegde", ["nWY/f/zmGRop76QdA7k7dA==", "WPnJTxzsykEf82ggan/ruirgmxQzGO6lYv3geOFAR5Q="]],
   ["divya.shenoy", ["bDmp/hyWVmNKLNHWcgTXbg==", "Ui9Hvi8Yud9CtH7JaMK3CXUFvRuynhF2XECWqNs6kbU="]],
   ["shalini.murthy", ["QE7gaSpNd+UuzY05NKmhkA==", "+SQNKFmihUWC8nKxUbwVmSBPeii+CrncPCQwHoxXc2Q="]],

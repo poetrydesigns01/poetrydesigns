@@ -29,7 +29,7 @@ import {
   type EstimateResult,
 } from "@/lib/estimate";
 import { estimate, type DraftView, type Firm, type PrefillHint } from "@/lib/firm";
-import type { CategoryId, PersonId, ProjectId, Template } from "@/lib/firm-data";
+import { isSiteEngineer, type CategoryId, type PersonId, type ProjectId, type Template } from "@/lib/firm-data";
 import { formatDate, formatStampShort, inr } from "@/lib/format";
 import type { DraftSpecChange } from "@/lib/pricing-data";
 import { specSheetView } from "@/lib/pricing";
@@ -1372,6 +1372,8 @@ export function StepTeam({ draft, locked, onSaved, primary }: StepProps) {
   const [head, setHead] = useState<PersonId | "">(saved?.head ?? (seedTeam?.head || fill.head));
   const [architects, setArchitects] = useState<PersonId[]>(saved?.architects ?? seedTeam?.architects ?? (suggestion?.step4.architects ?? []));
   const [engineer, setEngineer] = useState<PersonId | "">(saved?.engineers?.[0] ?? seedTeam?.engineers[0] ?? fill.engineers[0] ?? "");
+  // The house's Project Manager (Poetry, 19 Dec): he runs its site and checks the engineers' orders.
+  const [siteManager, setSiteManager] = useState<PersonId | "">(saved?.manager ?? seedTeam?.manager ?? (fill as { manager?: PersonId }).manager ?? "");
   const [procurement, setProcurement] = useState<PersonId | "">(
     saved?.procurement?.[0] ?? (seedTeam?.procurement[0] || fill.procurement[0]) ?? "",
   );
@@ -1404,7 +1406,6 @@ export function StepTeam({ draft, locked, onSaved, primary }: StepProps) {
   // The chosen person's title, under the label, so the select itself only has to hold a name.
   const titleOf = (id: string, otherwise?: string) => (id ? firm.person(id as PersonId)?.title : undefined) ?? otherwise;
 
-  const manager = postHolder(firm, "projectManager");
   const confirmer = postHolder(firm, "headArchitect");
   const confirmedBy = openedWith?.confirmedBy ? firm.person(openedWith.confirmedBy)?.first : undefined;
   return (
@@ -1433,7 +1434,6 @@ export function StepTeam({ draft, locked, onSaved, primary }: StepProps) {
       {!saved && !locked && (
         <p className="-mt-1 text-15 text-ink-soft">
           {suggestion ? "A suggested team." : "Filled in from the firm's posts."} Change anyone for this client.
-          {manager ? ` ${manager.name} is the Project Manager.` : ""}
         </p>
       )}
       <div className="grid gap-5 sm:grid-cols-2">
@@ -1443,8 +1443,11 @@ export function StepTeam({ draft, locked, onSaved, primary }: StepProps) {
         <Field label="Project Head" hint={why(head, suggestion?.head) ?? titleOf(head, "Senior architects only")}>
           {select(head, setHead, staff("architect", true), "Choose a person")}
         </Field>
-        <Field label="Project engineer" hint={why(engineer, suggestion?.engineer) ?? titleOf(engineer)}>
-          {select(engineer, setEngineer, staff("site"), "Not chosen yet")}
+        <Field label="Project Manager" hint={why(siteManager, suggestion?.manager) ?? titleOf(siteManager)}>
+          {select(siteManager, setSiteManager, staff("site").filter((p) => firm.isProjectManager(p.id)), "Not chosen yet")}
+        </Field>
+        <Field label="Site engineer" hint={why(engineer, suggestion?.engineer) ?? titleOf(engineer)}>
+          {select(engineer, setEngineer, staff("site").filter((p) => isSiteEngineer(p)), "Not chosen yet")}
         </Field>
         <Field label="Procurement" hint={why(procurement, suggestion?.procurement) ?? titleOf(procurement)}>
           {select(procurement, setProcurement, buyers, "Choose a person")}
@@ -1490,6 +1493,7 @@ export function StepTeam({ draft, locked, onSaved, primary }: StepProps) {
           head: head || undefined,
           architects,
           engineers: engineer ? [engineer] : [],
+          ...(siteManager ? { manager: siteManager } : {}),
           procurement: procurement ? [procurement] : [],
           credits: { before, during },
           handoff: handoff.trim(),

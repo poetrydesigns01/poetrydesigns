@@ -57,3 +57,34 @@ test("F68: a delay tile shows the longest wait, not a sum, and says Client", () 
   assert.doesNotMatch(t.words, /Customer/);
   for (const who of ["customer", "architect", "office", "site"]) assert.ok(t[who].longest <= t[who].days, who);
 });
+
+test("19 Dec: the people under the Project Manager are Site engineers, and no screen says Project engineer", async () => {
+  const { SITE_ROLE_WORDS } = await load("lib/firm-data.ts");
+  const { LINE_WORDS } = await load("lib/hierarchy.ts");
+  assert.equal(SITE_ROLE_WORDS.engineer, "Site engineer");
+  assert.equal(SITE_ROLE_WORDS.engineers, "Site engineers");
+  assert.equal(LINE_WORDS.site.member, "Site engineer");
+  start("sample", PEOPLE.shalini);
+  assert.equal(firm().person("ravi").title, "Site engineer");
+  assert.equal(firm().person("manjunath").title, "Project Manager");
+  // Every source line outside comments: the older word lives on only where older sentences are read back.
+  const { readdirSync, readFileSync, statSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { ROOT } = await import("./harness.mjs");
+  const files = [];
+  const walk = (dir) => {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.(tsx?|css)$/.test(name)) files.push(p);
+    }
+  };
+  walk(join(ROOT, "src"));
+  const said = files.flatMap((p) =>
+    readFileSync(p, "utf8")
+      .split(/\r?\n/)
+      .filter((line) => /project engineer/i.test(line) && !/^\s*(\/\/|\*|\/\*)/.test(line) && !/EARLIER_ROLE_WORDS/.test(line))
+      .map((line) => `${p}: ${line.trim()}`),
+  );
+  assert.deepEqual(said, []);
+});

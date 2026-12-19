@@ -4,21 +4,23 @@
 "use client";
 
 import Link from "next/link";
+import { Notifications } from "@/components/inbox/notifications";
 import { projectsFor } from "@/components/register/project-switch";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
 import { onboardRowAction } from "@/components/project/onboard-rows";
 import { EmptyCard } from "@/components/shared/empty-card";
 import { taskActionFor } from "@/components/shared/task-action";
-import { useDemo, useFirm } from "@/lib/demo-store";
+import { useFirm } from "@/lib/demo-store";
 import { emptyProjects } from "@/lib/empty-words";
 import type { AttentionItem } from "@/lib/desk";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
-import { ARCHITECT_PLACE_HREF } from "@/lib/staff-routes";
+import { PROJECT_HREF } from "@/lib/project-routes";
+import { ARCHITECT_PLACE_HREF, ARCHITECT_TASKS_ANCHOR } from "@/lib/staff-routes";
 import { architectTaskSummary, headColumns, todayBoard } from "@/lib/today-count";
 import { urgentWords } from "@/lib/words";
 import { useArchitect } from "./common";
-import { DESIGNS_HREF, isDesignTrack, itemChip } from "./designs";
+import { isDesignTrack, itemChip } from "./designs";
 import { Empty, IconArrow, IconEye, IconUpload, Panel, rowBtn } from "./glass-ui";
 import { Column, DrawingsByProject, HeadWaiting, SECTION_TITLES, TeamStatus } from "./head-desk";
 import { dueNow, planChip, planDates } from "./plan-bits";
@@ -26,14 +28,19 @@ import { dueNow, planChip, planDates } from "./plan-bits";
 // The studio's Today (Poetry, 12 Dec, D22). Every architect gets three sections at the top:
 // client requests, engineer and Project Manager requests, and team tasks (a split of his own
 // Today rows, so they add up to the headline), with a summary of his tasks on the left that
-// links to each section and to Drawings and My requests. Under them, the design tasks the plan
-// puts in this week. The Head Architect keeps his master dashboard: the three sections as
-// columns, his team strip and every project's drawings (components/architect/head-desk.tsx).
+// links to each section of Tasks (his tasks, the client requests, the drawings to do; 19 Dec).
+// Under them, the design tasks the plan puts in this week, each opening its sheet in the
+// project's Drawings tab, and the notifications across his houses (moved here from the project
+// page on 19 Dec). The Head Architect keeps his master dashboard: the three sections as columns,
+// his team strip and every project's drawings (components/architect/head-desk.tsx).
 
-/** "This week" shows this many design tasks; the rest are on the design track. */
+/** "This week" shows this many design tasks; the rest wait in each project's Drawings tab. */
 const WEEK_ROWS = 6;
 
-/** Where each line of the summary goes: a section on this page, or the place that lists it. */
+/** How many notifications. */
+const NOTES_SHOWN = 8;
+
+/** The desk's own sections. */
 const ANCHOR = { client: "desk-client", engineer: "desk-engineer", team: "desk-team" } as const;
 
 /** The summary at the left: the total, then each kind of task with its count and urgent ones; each line opens its list. */
@@ -41,11 +48,9 @@ function TaskSummary({ person, scope, senior }: { person: PersonId; scope: Proje
   const firm = useFirm();
   const s = architectTaskSummary(firm, person, scope);
   const href: Record<(typeof s.lines)[number]["key"], string> = {
-    client: `#${ANCHOR.client}`,
-    engineer: `#${ANCHOR.engineer}`,
-    team: `#${ANCHOR.team}`,
-    drawings: ARCHITECT_PLACE_HREF.drawings,
-    changes: ARCHITECT_PLACE_HREF.requests,
+    tasks: ARCHITECT_PLACE_HREF.tasks,
+    requests: `${ARCHITECT_PLACE_HREF.tasks}#${ARCHITECT_TASKS_ANCHOR.requests}`,
+    drawings: `${ARCHITECT_PLACE_HREF.tasks}#${ARCHITECT_TASKS_ANCHOR.drawings}`,
     reviews: senior ? "/staff/architect/team" : `#${ANCHOR.team}`,
   };
   return (
@@ -59,7 +64,7 @@ function TaskSummary({ person, scope, senior }: { person: PersonId; scope: Proje
       </p>
       <ul className="grid gap-1">
         {s.lines.map((line, i) => (
-          <li key={line.key} className={i === 3 ? "mt-1 border-t border-ink/10 pt-1" : undefined}>
+          <li key={line.key} className={i === 3 ? "mt-1 border-t border-ink/10 pt-1" : undefined} hidden={line.key === "reviews" && !senior && line.count === 0}>
             <Link href={href[line.key]} className="glass-row flex min-h-12 items-center justify-between gap-3 px-3">
               <span className={`text-15 ${line.count > 0 ? "font-semibold text-ink" : "text-ink-soft"}`}>{line.label}</span>
               <span className="flex items-center gap-1.5">
@@ -76,7 +81,6 @@ function TaskSummary({ person, scope, senior }: { person: PersonId; scope: Proje
 
 export function ArchitectDesk() {
   const firm = useFirm();
-  const demo = useDemo();
   const me = useArchitect();
   const isHead = firm.isHeadArchitect(me.id);
 
@@ -120,12 +124,14 @@ export function ArchitectDesk() {
     );
   }
 
+  const notes = firm.notificationsFor(me.id, undefined, { withoutRows: true }).filter((n) => me.scope === "all" || n.projectId === me.scope).slice(0, NOTES_SHOWN);
+
   const thisWeek = (
     <Panel
       title="This week"
       aside={
-        <Link href={DESIGNS_HREF} className={rowBtn}>
-          {week.length > WEEK_ROWS ? `${week.length - WEEK_ROWS} more` : "Design drawings"} <IconArrow />
+        <Link href={`${ARCHITECT_PLACE_HREF.tasks}#${ARCHITECT_TASKS_ANCHOR.drawings}`} className={rowBtn}>
+          {week.length > WEEK_ROWS ? `${week.length - WEEK_ROWS} more` : "Drawings to do"} <IconArrow />
         </Link>
       }
     >
@@ -141,8 +147,7 @@ export function ArchitectDesk() {
             return (
               <li key={t.id}>
                 <Link
-                  href={DESIGNS_HREF}
-                  onClick={() => demo.setFocusRow({ href: DESIGNS_HREF, id: `${t.projectId}:${t.templateId}` })}
+                  href={item ? PROJECT_HREF.design(t.projectId, item.id) : PROJECT_HREF.drawings(t.projectId)}
                   className="glass-row grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-2.5"
                 >
                   <span className="grid min-w-0 gap-1">
@@ -180,6 +185,7 @@ export function ArchitectDesk() {
               <DrawingsByProject scope={me.scope} />
               {thisWeek}
             </div>
+            <Notifications items={notes} />
           </>
         ) : (
           <>
@@ -191,7 +197,10 @@ export function ArchitectDesk() {
                 <Column id={ANCHOR.team} title={SECTION_TITLES.team} rows={noCode(columns.team)} urgent={columns.urgent.team} action={rowAction} />
               </div>
             </div>
-            {thisWeek}
+            <div className="grid items-start gap-4 min-[1200px]:grid-cols-2">
+              {thisWeek}
+              <Notifications items={notes} />
+            </div>
           </>
         )}
       </div>

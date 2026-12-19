@@ -6,7 +6,6 @@
 import Link from "next/link";
 import { useId } from "react";
 import { Count, GlassTable, Panel } from "@/components/admin/glass-kit";
-import { WaitingPanel } from "@/components/admin/today-desk";
 import { useScope } from "@/components/register/project-switch";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
@@ -21,6 +20,7 @@ import type { Firm, RequestView } from "@/lib/firm";
 import { financeQueues, type AccountsQueues, type ProcurementQueues } from "@/lib/finance-today";
 import type { PersonId } from "@/lib/firm-data";
 import { formatShortDate } from "@/lib/format";
+import { moneyRowHref, stageRequestHref } from "@/lib/staff-routes";
 import { LIST_WORDS } from "@/lib/words";
 import { WorkOrders } from "./work-orders";
 
@@ -32,6 +32,11 @@ import { WorkOrders } from "./work-orders";
 // else, so it agrees with the rail's Today badge; the panels under it carry no count of their
 // own. A letter to raise and an overdue letter are rows of that list (14 Dec): money that waits
 // on the office is never under "All clear".
+//
+// Poetry, 19 Dec: requests and money are worked inside each project, by stage, so every row opens
+// the stage's Requests or Money tab. Procurement's list reads Escalated first, then Green signal
+// to give, To accept (checked by the house's Project Manager, not yet seen), To order, then the
+// crews to book and the late deliveries.
 
 /** Whether the person signed in is someone else viewing this person's screen (the admin). */
 function useViewingOther(viewer: PersonId): boolean {
@@ -82,6 +87,13 @@ function ProcurementToday({ queues, person }: { queues: ProcurementQueues; perso
   const late = queues.late.filter((r) => !waitingIds.has(`mr:${r.no}`));
   const oldest = requests.find((r) => r.status === "New") ?? requests[0];
   const crewIds = new Set(crews.map((w) => w.id));
+  const statusOf = (item: AttentionItem) => firm.requests.find((r) => `mr:${r.no}` === item.id)?.status;
+  const groups: Group[] = [
+    { title: "Escalated", test: (x) => x.id.startsWith("mr-esc:") },
+    { title: "Green signal to give", test: (x) => x.id.startsWith("green:") },
+    { title: "To accept", test: (x) => x.id.startsWith("mr:") && statusOf(x) === "New" },
+    { title: "To order", test: (x) => x.id.startsWith("mr:") && statusOf(x) !== "New" },
+  ];
 
   return (
     <>
@@ -89,10 +101,10 @@ function ProcurementToday({ queues, person }: { queues: ProcurementQueues; perso
         place="Today"
         headline={board.headline}
         state={board.state || undefined}
-        primary={oldest ? { label: `Open ${oldest.no}`, href: `/staff/finance/requests/${oldest.no}` } : undefined}
+        primary={oldest ? { label: `Open ${oldest.no}`, href: stageRequestHref(oldest) } : undefined}
       />
       <div className="mt-6 grid gap-5">
-        <WaitingPanel items={board.items} action={(item) => taskActionFor(firm, item.id, person)} />
+        <GroupedWaiting items={board.items} urgent={board.urgent} firm={firm} person={person} groups={groups} />
         {crews.length > 0 && (
           <WorkOrders scope="all" person={person} title="Crews to book" only={(w) => crewIds.has(w.id)} quiet />
         )}
@@ -118,7 +130,7 @@ function LateDeliveries({ rows }: { rows: RequestView[] }) {
             label: "Request",
             cell: (r) => (
               <span className="grid min-w-0">
-                <Link href={`/staff/finance/requests/${r.no}`} className="link -my-3 flex min-h-11 min-w-0 items-center">
+                <Link href={stageRequestHref(r)} className="link -my-3 flex min-h-11 min-w-0 items-center">
                   <span className="truncate">{requestTitle(r, firm)}</span>
                 </Link>
                 <span className="truncate text-13 font-normal text-ink-soft">
@@ -142,7 +154,8 @@ function LateDeliveries({ rows }: { rows: RequestView[] }) {
 // ---- Accounts ----
 
 /** The accountant's "Waiting on you" rows, by the queue each belongs to. */
-const GROUPS: { title: string; test: (item: AttentionItem) => boolean }[] = [
+type Group = { title: string; test: (item: AttentionItem) => boolean };
+const GROUPS: Group[] = [
   { title: "Client says paid", test: (x) => x.id.startsWith("confirm:") },
   { title: "Letters to raise", test: (x) => x.id.startsWith("raise:") },
   { title: "Overdue", test: (x) => x.id.startsWith("overdue:") },
@@ -160,9 +173,9 @@ function AccountsToday({ queues, person }: { queues: AccountsQueues; person: Per
         state={board.state || undefined}
         primary={
           toConfirm.length > 0
-            ? { label: "Confirm payments", href: "/staff/finance/money" }
+            ? { label: "Confirm payment", href: moneyRowHref(toConfirm[0].projectId, toConfirm[0].n) }
             : toRaise.length > 0
-              ? { label: "Raise letters", href: "/staff/finance/money" }
+              ? { label: "Raise letter", href: moneyRowHref(toRaise[0].projectId, toRaise[0].n) }
               : undefined
         }
       />
@@ -178,10 +191,10 @@ function AccountsToday({ queues, person }: { queues: AccountsQueues; person: Per
  * letters overdue, the bills to enter, then anything else. One heading and one count over all of them, the same rows as the
  * headline; each group is a part of that list, never counted twice.
  */
-function GroupedWaiting({ items, urgent, firm, person }: { items: AttentionItem[]; urgent: number; firm: Firm; person: PersonId }) {
+function GroupedWaiting({ items, urgent, firm, person, groups: given = GROUPS }: { items: AttentionItem[]; urgent: number; firm: Firm; person: PersonId; groups?: Group[] }) {
   const id = useId();
-  const groups = GROUPS.map((g) => ({ title: g.title, rows: items.filter(g.test) }));
-  const rest = items.filter((x) => !GROUPS.some((g) => g.test(x)));
+  const groups = given.map((g) => ({ title: g.title, rows: items.filter(g.test) }));
+  const rest = items.filter((x) => !given.some((g) => g.test(x)));
   const shown = [...groups, { title: "Also waiting", rows: rest }].filter((g) => g.rows.length > 0);
   const action = (item: AttentionItem) => taskActionFor(firm, item.id, person);
   return (

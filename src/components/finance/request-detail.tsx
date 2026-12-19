@@ -4,11 +4,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
 import { GlassTable, Icon, Meter, Panel } from "@/components/admin/glass-kit";
-import { field } from "@/components/register/chips";
-import { DropZone } from "@/components/register/drop-zone";
-import { Field } from "@/components/register/field";
 import { usePause } from "@/components/register/recording-pause";
 import { StaffBoard } from "@/components/register/staff-board";
 import { StatusChip } from "@/components/register/status-chip";
@@ -16,307 +12,24 @@ import { MaterialReport } from "@/components/reports/material-report";
 import { NotFoundCard } from "@/components/shared/not-found-card";
 import { useTabTitle } from "@/components/shared/tab-title";
 import { FactRow, RequestSteps } from "@/components/site/site-kit";
-import { stampNow, today } from "@/lib/clock";
+import { today } from "@/lib/clock";
 import { useDemo, useFirm, useSessionPerson, useViewer } from "@/lib/demo-store";
 import type { PoView, RequestView } from "@/lib/firm";
-import type { PersonId, Vendor } from "@/lib/firm-data";
+import type { PersonId } from "@/lib/firm-data";
 import { datePart, daysBetween, formatShortDate, formatStampShort, inr } from "@/lib/format";
 import { postHolder } from "@/lib/posts";
+import { stageRequestHref } from "@/lib/staff-routes";
+import { LinkPo } from "./link-po";
 import { MarkSeen } from "./mark-seen";
-import { NewVendorInline } from "./new-vendor";
 import { WaitingChip, requestChip } from "./request-words";
-import { numberFrom, perUnit, procuresFor, rateWords } from "./shared";
+import { procuresFor } from "./shared";
 import { WorkOrders } from "./work-orders";
 import { unitWords } from "@/lib/words";
 
 // One material request, for procurement and for accounts (who read it; procurement acts on
-// it). At the left what the site asked for, tagged with the project code, the stage and the
-// engineer who raised it, and how much
-// is ordered; at the right the Zoho PO: the file, its number, the vendor (with the last
-// rate for this material), quantity, rate and GST per line, and the totals. A PO that
-// covers part of a line leaves the rest to order, and another PO can be linked for it.
-// Labour for the same site task is booked from here too.
-
-/** A vendor's last rate for a request line: the same size first, then any size of it. */
-function rateFor(vendor: Vendor | undefined, material: string, sub: string) {
-  if (!vendor) return undefined;
-  return vendor.rates.find((r) => r.material === material && r.sub === sub) ?? vendor.rates.find((r) => r.material === material);
-}
-
-type LineDraft = { qty?: string; rate?: string; gst?: string };
-
-/** The vendor list's last choice, "+ New vendor": opens the short form under it. */
-const NEW_VENDOR = "__new-vendor";
-
-function LinkPo({ request, person }: { request: RequestView; person: PersonId }) {
-  const demo = useDemo();
-  const firm = useFirm();
-  const pause = usePause();
-  const submitRef = useRef<HTMLButtonElement>(null);
-  const [files, setFiles] = useState<string[]>([]);
-  const [poNo, setPoNo] = useState<string | null>(null);
-  const [vendorId, setVendorId] = useState<string | null>(null);
-  const [lines, setLines] = useState<Record<string, LineDraft>>({});
-  const [errors, setErrors] = useState<{ files?: string; poNo?: string; vendor?: string; lines?: string }>({});
-
-  const open = request.lines.filter((l) => (request.ordered[l.id] ?? 0) < l.qty);
-  const first = open[0] ?? request.lines[0];
-  // Vendors who have sold this material, the most recent rate first; then the rest.
-  const live = firm.vendors.filter((v) => !v.deleted);
-  const selling = live
-    .filter((v) => request.lines.some((l) => rateFor(v, l.material, l.sub)))
-    .sort((a, b) => (rateFor(b, first.material, first.sub)?.on ?? "").localeCompare(rateFor(a, first.material, first.sub)?.on ?? ""));
-  const others = live.filter((v) => !selling.includes(v));
-  // "+ New vendor" in the list opens a short form under it; with no vendor yet it is open from the start.
-  const [adding, setAdding] = useState(false);
-  const newVendor = adding || live.length === 0;
-  const chosenId = vendorId ?? selling[0]?.id ?? "";
-  // While "+ New vendor" is open no vendor is chosen: no rates from the one above, and no PO for it.
-  const vendor = newVendor ? undefined : live.find((v) => v.id === chosenId);
-  const number = poNo ?? firm.nextPoNo;
-
-  const valueOf = (lineId: string) => {
-    const line = request.lines.find((l) => l.id === lineId);
-    const d = lines[lineId] ?? {};
-    const left = line ? line.qty - (request.ordered[lineId] ?? 0) : 0;
-    const rate = line ? rateFor(vendor, line.material, line.sub)?.rate : undefined;
-    return {
-      qtyText: d.qty ?? String(left),
-      rateText: d.rate ?? (rate !== undefined ? String(rate) : ""),
-      gstText: d.gst ?? "18",
-      left,
-    };
-  };
-  const setLine = (lineId: string, patch: LineDraft) => setLines((all) => ({ ...all, [lineId]: { ...all[lineId], ...patch } }));
-
-  const priced = open.map((line) => {
-    const v = valueOf(line.id);
-    return { line, v, qty: numberFrom(v.qtyText), rate: numberFrom(v.rateText), gst: numberFrom(v.gstText) };
-  });
-  const counted = priced.filter((p) => Number.isFinite(p.qty) && p.qty > 0 && Number.isFinite(p.rate) && Number.isFinite(p.gst));
-  const before = Math.round(counted.reduce((t, p) => t + p.qty * p.rate, 0));
-  const gstTotal = Math.round(counted.reduce((t, p) => t + (p.qty * p.rate * p.gst) / 100, 0));
-
-  const chooseVendor = (id: string) => {
-    if (id === NEW_VENDOR) {
-      setAdding(true);
-      return;
-    }
-    setAdding(false);
-    setVendorId(id);
-    // A new vendor brings its own last rates.
-    setLines((all) => Object.fromEntries(Object.entries(all).map(([k, d]) => [k, { ...d, rate: undefined }])));
-  };
-
-  const submit = () => {
-    if (pause.pending !== null) return;
-    const next: typeof errors = {};
-    if (files.length === 0) next.files = "Choose the PO file.";
-    // Any number series Zoho Books is set to: only that it is written, short and not used before.
-    if (!number.trim()) next.poNo = "Write the PO number from Zoho Books.";
-    else if (number.trim().length > 30) next.poNo = "Up to 30 characters.";
-    else if (firm.pos.some((po) => po.no === number.trim())) next.poNo = `${number.trim()} is already linked.`;
-    if (!vendor) next.vendor = live.length === 0 ? "Add the vendor below first." : newVendor ? "Add the new vendor first, or choose one." : "Choose the vendor.";
-    const ordering = priced.filter((p) => p.v.qtyText.trim() !== "" && p.v.qtyText.trim() !== "0");
-    if (ordering.length === 0) next.lines = "Write a quantity on at least one line.";
-    for (const p of ordering) {
-      const unit = p.line.unit;
-      if (!Number.isFinite(p.qty) || p.qty <= 0) next.lines = `Quantity of ${p.line.sub}, in ${unitWords(unit)}.`;
-      else if (p.qty > p.v.left) next.lines = `Only ${p.v.left.toLocaleString("en-IN")} ${unitWords(unit)} of ${p.line.sub} is left to order.`;
-      else if (!Number.isFinite(p.rate) || p.rate <= 0) next.lines = `Rate before GST for ${p.line.sub}.`;
-      else if (!Number.isFinite(p.gst) || p.gst < 0 || p.gst > 28) next.lines = `GST for ${p.line.sub}, as a percentage.`;
-    }
-    setErrors(next);
-    if (Object.keys(next).length > 0 || !vendor) return;
-
-    const { record } = demo;
-    const po = {
-      no: number.trim(),
-      requestNo: request.no,
-      projectId: request.projectId,
-      n: request.n,
-      vendorId: vendor.id,
-      by: person,
-      lines: ordering.map((p) => ({ lineId: p.line.id, qty: p.qty, rate: p.rate, gstPercent: p.gst })),
-      file: `${files[0]} (sample)`,
-    };
-    pause.start({
-      what: `${number.trim()} linked to ${request.no}`,
-      origin: submitRef.current,
-      commit: () => {
-        record({ kind: "po.linked", po: { ...po, at: stampNow() }, by: person });
-        setFiles([]);
-        setPoNo(null);
-        setVendorId(null);
-        setLines({});
-        setErrors({});
-      },
-    });
-  };
-
-  const last = vendor ? rateFor(vendor, first.material, first.sub) : undefined;
-
-  return (
-    <form
-      className="@container grid gap-4"
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-    >
-      <div>
-        <DropZone
-          label="PO from Zoho Books"
-          samples={[`${number}.pdf`]}
-          accept="pdf"
-          chosen={files}
-          onChoose={(chosen) => {
-            setFiles(chosen);
-            setErrors((e) => ({ ...e, files: undefined }));
-          }}
-        />
-        {errors.files && (
-          <p className="mt-1.5 text-15 font-semibold text-brick" role="alert">
-            {errors.files}
-          </p>
-        )}
-      </div>
-      <div className="grid gap-4 @md:grid-cols-2">
-        <Field label="PO number" error={errors.poNo}>
-          <input
-            className={field}
-            autoComplete="off"
-            value={number}
-            aria-invalid={errors.poNo ? true : undefined}
-            onChange={(event) => setPoNo(event.target.value)}
-          />
-        </Field>
-        <Field
-          label="Vendor"
-          hint={last ? `Last ${rateWords(last.rate)} ${perUnit(last.unit)}, ${formatShortDate(last.on)}` : undefined}
-          error={errors.vendor}
-        >
-          <select className={field} value={newVendor ? NEW_VENDOR : chosenId} onChange={(event) => chooseVendor(event.target.value)}>
-            <option value="">Choose</option>
-            {selling.length > 0 && (
-              <optgroup label="Sold this before">
-                {selling.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {others.length > 0 && (
-              <optgroup label={selling.length > 0 ? "Other vendors" : "Vendors"}>
-                {others.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            <option value={NEW_VENDOR}>+ New vendor</option>
-          </select>
-        </Field>
-      </div>
-      {newVendor && (
-        // Enter in any of its fields stays in the new vendor form: it never links the PO.
-        <div
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && event.target instanceof HTMLInputElement && !event.defaultPrevented) event.preventDefault();
-          }}
-        >
-          <NewVendorInline
-            onAdded={(id) => {
-              setAdding(false);
-              chooseVendor(id);
-              setErrors((e) => ({ ...e, vendor: undefined }));
-            }}
-            onCancel={live.length > 0 ? () => setAdding(false) : undefined}
-          />
-        </div>
-      )}
-
-      <div className="grid gap-3">
-        {priced.map(({ line, v }) => {
-          const item = firm.catalogue.find((c) => c.id === line.material);
-          return (
-            <fieldset key={line.id} className="glass-inner grid gap-3 p-3">
-              <legend className="sr-only">
-                {item?.name ?? line.material}, {line.sub}
-              </legend>
-              <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-15">
-                <span className="font-semibold">
-                  {item?.name ?? line.material}, {line.sub}
-                </span>
-                <span className="text-13 text-ink-soft">
-                  {v.left.toLocaleString("en-IN")} {unitWords(line.unit)} left
-                </span>
-              </p>
-              <div className="grid grid-cols-3 gap-2">
-                <Field label={`Qty, ${unitWords(line.unit)}`}>
-                  <input
-                    className={field}
-                    inputMode="decimal"
-                    autoComplete="off"
-                    value={v.qtyText}
-                    onChange={(event) => setLine(line.id, { qty: event.target.value })}
-                  />
-                </Field>
-                <Field label="Rate">
-                  <input
-                    className={field}
-                    inputMode="decimal"
-                    autoComplete="off"
-                    value={v.rateText}
-                    onChange={(event) => setLine(line.id, { rate: event.target.value })}
-                  />
-                </Field>
-                <Field label="GST %">
-                  <input
-                    className={field}
-                    inputMode="numeric"
-                    autoComplete="off"
-                    value={v.gstText}
-                    onChange={(event) => setLine(line.id, { gst: event.target.value })}
-                  />
-                </Field>
-              </div>
-            </fieldset>
-          );
-        })}
-        {errors.lines && (
-          <p className="text-15 font-semibold text-brick" role="alert">
-            {errors.lines}
-          </p>
-        )}
-      </div>
-
-      <dl className="grid grid-cols-3 gap-2">
-        <Total label="Before GST" value={inr(before)} />
-        <Total label="GST" value={inr(gstTotal)} />
-        <Total label="Total" value={inr(before + gstTotal)} strong />
-      </dl>
-
-      <div>
-        <button ref={submitRef} type="submit" className="btn btn-primary min-h-12 w-full sm:w-auto" aria-disabled={pause.pending !== null}>
-          Link PO
-        </button>
-      </div>
-    </form>
-  );
-}
-
-function Total({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
-  return (
-    <div className="glass-inner min-w-0 px-3 py-2">
-      <dt className="lettering text-ink-soft">{label}</dt>
-      <dd className={`figure truncate text-17 ${strong ? "font-semibold" : ""}`}>{value}</dd>
-    </div>
-  );
-}
+// it): an unlisted page since 19 Dec, when requests moved into each stage's Requests tab (the way
+// back goes there). At the left what the site asked for, tagged with the project code, the stage
+// and the engineer who raised it, and how much is ordered; at the right the Zoho PO.
 
 function MarkDelivered({ request, person }: { request: RequestView; person: PersonId }) {
   const demo = useDemo();
@@ -348,7 +61,8 @@ export function RequestDetail({ no }: { no: string }) {
   const actor = useSessionPerson() ?? me.id;
   const request = firm.requests.find((r) => r.no === no);
   useTabTitle(request?.no, "Requests");
-  const back = { label: "Back to requests", href: "/staff/finance/requests" };
+  // An unlisted page (Poetry, 19 Dec): requests are worked on their stage's Requests tab, where the way back goes.
+  const back = request ? { label: `Back to stage ${request.n}`, href: stageRequestHref(request) } : { label: "Back to Today", href: "/staff/finance" };
 
   if (!request) return <NotFoundCard place="Requests" words="This request is not in the portal" back={back} />;
   if (request.queued) {
@@ -365,7 +79,7 @@ export function RequestDetail({ no }: { no: string }) {
 
   const project = firm.project(request.projectId);
   const raiser = firm.person(request.by);
-  const canBuy = procuresFor(me.id, project);
+  const canBuy = firm.buysFor(request.projectId, actor) || procuresFor(me.id, project);
   // Who buys for this site: the procurement lead when on its team, else the first of the team,
   // else the procurement lead.
   const team = project?.team.procurement ?? [];
@@ -374,8 +88,13 @@ export function RequestDetail({ no }: { no: string }) {
   const left = daysBetween(today(), request.neededBy);
   const open = request.status !== "Delivered";
 
-  const heading =
-    request.status === "PO in part"
+  // Still with the house's Project Manager, or sent back by him (Poetry, 19 Dec): procurement
+  // only reads it, as StageBuying shows it greyed.
+  const checked = request.approval === "approved";
+  const pmWords = request.approval === "pending" ? "With the Project Manager" : "Sent back by the Project Manager";
+  const heading = !checked
+    ? pmWords
+    : request.status === "PO in part"
       ? "Link another PO"
       : request.status === "New" || request.status === "Seen"
         ? "Zoho PO"
@@ -396,12 +115,14 @@ export function RequestDetail({ no }: { no: string }) {
       <div className="mt-6 grid gap-5 lg:grid-cols-12">
         <div className="grid content-start gap-5 lg:col-span-5">
           <Panel title="Request" aside={requestChip(request, { late: false })}>
-            <div className="px-1 pb-4">
-              <RequestSteps r={request} />
-            </div>
+            {checked && (
+              <div className="px-1 pb-4">
+                <RequestSteps r={request} />
+              </div>
+            )}
             <dl className="grid gap-0.5">
               <FactRow label="Project">
-                <Link href={`/staff/projects/${request.projectId}/materials`} className="link -my-2 inline-flex min-h-11 items-center">
+                <Link href={`/staff/projects/${request.projectId}`} className="link -my-2 inline-flex min-h-11 items-center">
                   {request.projectName}
                 </Link>
               </FactRow>
@@ -455,7 +176,9 @@ export function RequestDetail({ no }: { no: string }) {
               {request.lines.map((line) => {
                 const item = firm.catalogue.find((c) => c.id === line.material);
                 const ordered = request.ordered[line.id] ?? 0;
-                const share = line.qty > 0 ? ordered / line.qty : 0;
+                // Measured against what the Project Manager approved, as Link PO's "left to order" is.
+                const approved = request.approvedQty[line.id] ?? line.qty;
+                const share = approved > 0 ? ordered / approved : 0;
                 return (
                   <li key={line.id} className="glass-row grid gap-2 px-3 py-3">
                     <p className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -463,7 +186,8 @@ export function RequestDetail({ no }: { no: string }) {
                         {item?.name ?? line.material}, {line.sub}
                       </span>
                       <span className="figure text-15">
-                        {ordered.toLocaleString("en-IN")} / {line.qty.toLocaleString("en-IN")} {unitWords(line.unit)}
+                        {ordered.toLocaleString("en-IN")} / {approved.toLocaleString("en-IN")} {unitWords(line.unit)}
+                        {approved !== line.qty && <span className="text-13 text-ink-soft"> ({line.qty.toLocaleString("en-IN")} asked)</span>}
                       </span>
                     </p>
                     <Meter
@@ -480,7 +204,12 @@ export function RequestDetail({ no }: { no: string }) {
 
         <div className="grid content-start gap-5 lg:col-span-7">
           <Panel title={heading} strong>
-            {!canBuy ? (
+            {!checked ? (
+              <p className="flex flex-wrap items-center gap-2 px-1 text-15 text-ink-soft">
+                <StatusChip tone="locked">{request.approval === "pending" ? "With PM" : "Sent back"}</StatusChip>
+                <span>{request.approval === "pending" ? "Procurement orders it once he approves it." : (request.returnNote ?? "")}</span>
+              </p>
+            ) : !canBuy ? (
               <p className="px-1 text-15 text-ink-soft">With {buyer?.name ?? "procurement"}.</p>
             ) : request.status === "New" ? (
               <div className="grid justify-items-start gap-3 px-1">

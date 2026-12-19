@@ -40,7 +40,7 @@ import { designSheetLocks, type Tone } from "./portal";
 import { CLIENT_CHANGES_HREF, PROJECT_HREF, STAGE_SECTION } from "./project-routes";
 import { CLOSE_OUT_TASKS } from "./close-out";
 import { SITE_HREF } from "./site-stages";
-import { ARCHITECT_PLACE_HREF, instructionAnchor, moneyRowHref, SITE_PLACE_HREF, TODAY_HREF } from "./staff-routes";
+import { ARCHITECT_PLACE_HREF, instructionAnchor, moneyRowHref, SITE_PLACE_HREF, stageRequestHref, TODAY_HREF } from "./staff-routes";
 import { drawingStageHref } from "./role-screen";
 import {
   currentStageOf,
@@ -51,7 +51,7 @@ import {
   type StageKey,
   type StageRequests,
 } from "./stage-requests";
-import { leadsHeadline, requestStatusWords, stageName, daysLateText, daysText, hoursText } from "./words";
+import { leadsHeadline, requestShortName, requestStatusWords, stageName, daysLateText, daysText, hoursText } from "./words";
 import {
   addMonths,
   deriveProspects,
@@ -61,7 +61,7 @@ import {
   type DuplicateMatch,
   type ProspectView,
 } from "./prospects";
-import { today as clockToday } from "./clock";
+import { clockTime, today as clockToday } from "./clock";
 import { isClientOfHouse } from "./client-match";
 import { seedRecords } from "./seed";
 import type { SiteChangeView } from "./site-changes";
@@ -73,20 +73,26 @@ import type { SiteChangeView } from "./site-changes";
 
 // ---- Where rows link (screens may move; change them here) ----
 
+
+/** When a request reached procurement: the Project Manager's check when it came after the send (Poetry, 19 Dec), else the send. */
+function reachedProcurementAt(r: { approvedAt?: string; sentAt: string; at: string }): string {
+  const sent = r.sentAt || r.at;
+  return r.approvedAt && r.approvedAt > sent ? r.approvedAt : sent;
+}
 export const DESK_HREF = {
   prospects: "/staff/bd/prospects",
   prospect: (id: string) => `/staff/bd/prospects/${id}`,
   onboard: (draftId: string) => `/staff/bd/onboard/${draftId}`,
   escalations: "/staff/bd/hours",
   project: (id: ProjectId) => `/staff/projects/${id}`,
-  /** A client request inside its stage on the Stages tab (the Requests tab is gone); the stages alone with no request. */
+  /** A client request inside its stage on the project's page (the Stages tab is gone, 19 Dec); the stages alone with no request. */
   projectRequests: (id: ProjectId, requestId?: string) => (requestId ? PROJECT_HREF.request(id, requestId) : PROJECT_HREF.stages(id)),
   /** The project's Team tab, where an invited architect joins or declines. */
   projectTeam: (id: ProjectId) => `/staff/projects/${id}/team`,
-  architectDesigns: "/staff/architect/designs",
-  /** One design sheet on the design shelf: its project's tab, the sheet's stage open, the row outlined. */
-  designItem: (projectId: ProjectId, templateId: string) => `/staff/architect/designs?item=${projectId}:${templateId}`,
-  financeMoney: "/staff/finance/money",
+  /** One design sheet in the Design group of its project's Drawings tab, where its next version is uploaded (19 Dec: the design shelf is gone). */
+  designItem: (projectId: ProjectId, templateId: string) => PROJECT_HREF.design(projectId, templateId),
+  /** A house's architect fees, on its Money tab (Poetry, 19 Dec: money in and out moved into each project). */
+  projectFees: (id: ProjectId) => `${PROJECT_HREF.money(id)}#fees`,
   /** Where a person's own work tasks are handed in (and set tasks reviewed). Admin, BD and finance answer them on Today. */
   tasks: (role: Person["role"]) =>
     role === "site"
@@ -180,7 +186,10 @@ const TIER_RANK: Record<WaitTier, number> = { urgent: 0, waiting: 1, normal: 2 }
 
 /** Urgent first, then the oldest. */
 export function sortAttention(items: AttentionItem[]): AttentionItem[] {
-  return [...items].sort((a, b) => TIER_RANK[a.tier] - TIER_RANK[b.tier] || a.since.localeCompare(b.since) || a.id.localeCompare(b.id));
+  // A chased material request stands at the very top (Poetry, 19 Dec), then by tier and age.
+  // Then procurement's green signals to give, then by tier and age.
+  const chased = (x: AttentionItem) => (x.id.startsWith("mr-esc:") ? 0 : x.id.startsWith("green:") ? 1 : 2);
+  return [...items].sort((a, b) => chased(a) - chased(b) || TIER_RANK[a.tier] - TIER_RANK[b.tier] || a.since.localeCompare(b.since) || a.id.localeCompare(b.id));
 }
 
 type ProjectAttention = {
@@ -486,7 +495,7 @@ export type DeskApi = {
   clientRequest: (id: string) => ClientRequestView | undefined;
   requestsFor: (projectId: ProjectId) => ClientRequestView[];
   /**
-   * Every stage of a project (sign-up to handover, the Stages tab's rows and the client's stage
+   * Every stage of a project (sign-up to handover, the project's stage rows and the client's stage
    * list), each with the requests raised inside it as `viewer` sees them: business development
    * sees only escalations, the client and the rest of the staff all of them. `canRequest` is
    * true only for the project's client, on a stage not finished.
@@ -954,7 +963,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
     const seen = events.find((e) => e.kind === "request.seen" && e.no === r.no);
     const seenAt = seen?.at ?? r.seenAt;
     if (!seenAt || r.queued) continue;
-    addRecord({ id: `mr:${r.no}`, personId: seen?.by ?? r.procurement[0] ?? postHolderId("procurementLead") ?? "", kind: "material", what: `See ${r.no}`, projectId: r.projectId, since: r.sentAt, doneAt: seenAt });
+    addRecord({ id: `mr:${r.no}`, personId: seen?.by ?? r.procurement[0] ?? postHolderId("procurementLead") ?? "", kind: "material", what: `See ${r.no}`, projectId: r.projectId, since: reachedProcurementAt(r), doneAt: seenAt });
   }
   for (const e of events) {
     if (e.kind !== "task.accepted" && e.kind !== "task.sent-back") continue;
@@ -1150,15 +1159,21 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
       for (const d of core.drawings)
         if (d.openQuery?.waitingOn === "site" && core.canCommentDrawing(d.id, person))
           push(item({ id: `drawing-query:${d.openQuery.id}`, kind: "drawing", what: `Answer ${d.openQuery.first} on ${d.sheet}`, detail: d.openQuery.text, projectId: d.projectId, since: d.openQuery.at, href: drawingStageHref(d), action: "Reply", approval: false }));
-      // Instructions, orders and client-change holds sent to them (Tasks).
+      // Instructions, orders and client-change holds sent to them (Tasks). A site engineer reads a
+      // hold as "Stage 4 · On hold" alone, with no reason (Poetry, 19 Dec); the Project Manager keeps it.
+      const engineer = !core.isProjectManager(person);
       for (const x of core.tasksInbox(person).items) {
         if (!x.to.includes(person) || !x.open) continue;
         const href = `${SITE_PLACE_HREF.tasks}#${instructionAnchor(x.id)}`;
         // A change on a stage still to come holds nothing yet ("Holds stage 5 when it opens"): its
         // card stays on Tasks as a notice, with no row waiting on the site (F52).
         if (x.kind === "change" && x.state === "on-hold" && core.stageOf(x.projectId, x.n)?.state !== "open") continue;
-        if (x.kind === "change" && x.state === "on-hold")
+        if (x.kind === "change" && x.state === "on-hold" && engineer)
+          push(item({ id: x.id, kind: "instruction", what: `Stage ${x.n} · On hold`, projectId: x.projectId, since: x.at, href, action: "Open", approval: false }));
+        else if (x.kind === "change" && x.state === "on-hold")
           push(item({ id: x.id, kind: "instruction", what: `Stage ${x.n} on hold: client change`, detail: x.text, projectId: x.projectId, since: x.at, href, action: "Open", approval: false }));
+        else if (x.inForce && engineer && (x.kind === "hold" || x.kind === "stop"))
+          push(item({ id: `instruction:${x.id}`, kind: "instruction", what: `Stage ${x.n} · On hold`, projectId: x.projectId, since: x.at, href, action: "Open", approval: false }));
         else if (x.kind === "change" && x.state === "new")
           push(item({ id: `instruction:${x.id}`, kind: "instruction", what: `Work resumes at stage ${x.n}`, detail: x.text, projectId: x.projectId, since: x.since, href, action: "Start", approval: false }));
         else if (x.inForce)
@@ -1204,18 +1219,55 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
         // the handover once the office has nothing left to wait for. No money word in either row.
         if (core.projectManagerOf(p.id) === person) closeOutRows(p);
       }
+      // Poetry, 19 Dec: material requests. The house's Project Manager checks each site engineer's
+      // request before procurement sees it; the engineer is told when one is sent back; the raiser
+      // or the Project Manager may chase a checked one nobody has ordered (the time rule, firm.ts),
+      // and the Project Manager is copied on a chase he did not make. Each row opens the request
+      // on its stage's Order material tab. No vendor and no money word.
+      for (const r of core.requests) {
+        if (r.queued || projectOf(r.projectId)?.phase === "handed-over") continue;
+        const href = stageRequestHref(r);
+        const short = requestShortName(r.no);
+        if (r.approval === "pending" && r.manager === person && r.by !== person)
+          push(item({ id: `mr-check:${r.no}`, kind: "material", what: `Check quantities · ${short} · ${firstOf(r.by)} · ${stageName(r.n)}`, detail: r.lineWords.join("; "), projectId: r.projectId, since: r.sentAt || r.at, href, action: "Check", approval: true }));
+        const newer = core.requests.some((x) => x.projectId === r.projectId && x.n === r.n && x.by === r.by && x.at > r.at);
+        if (r.approval === "returned" && r.by === person && r.returnedAt && !newer && waitedDaysOf(r.returnedAt) <= 3)
+          push(item({ id: `mr-back:${r.no}`, kind: "material", what: `${short} sent back · ${stageName(r.n)}`, detail: [r.returnNote, r.returnedBy ? `from ${firstOf(r.returnedBy)}` : ""].filter(Boolean).join(" · "), projectId: r.projectId, since: r.returnedAt, href, action: "Open", approval: false }));
+        if (core.mayEscalate(r.no, person))
+          push(item({ id: `mr-esc-ready:${r.no}`, kind: "material", what: "Not ordered yet · escalate?", detail: `${short} · ${r.lineWords[0]}${r.lines.length > 1 ? ` and ${r.lines.length - 1} more` : ""} · needed by ${formatShortDate(r.neededBy)}`, projectId: r.projectId, since: r.approvedAt ?? r.at, due: r.neededBy, href, action: "Escalate", approval: false }));
+        const chase = r.escalations.at(-1);
+        const stillToOrder = r.status === "New" || r.status === "Seen" || r.status === "PO in part";
+        if (chase && stillToOrder && r.manager === person && chase.by !== person)
+          push(item({ id: `mr-esc:${r.no}`, kind: "material", what: `${firstOf(chase.by)} escalated ${short}`, detail: [chase.note, `${stageName(r.n)} · needed by ${formatShortDate(r.neededBy)}`].filter(Boolean).join(" · "), projectId: r.projectId, since: chase.at, href, action: "Open", approval: false }));
+      }
+      // Logins tracked (19 Dec): after 10 in the morning on a working day, a quiet row for each of
+      // the Project Manager's site engineers who has not signed in today.
+      const sunday = new Date(`${clockToday()}T12:00:00Z`).getUTCDay() === 0;
+      if (core.isProjectManager(person) && !sunday && clockTime() >= "10:00") {
+        const asked = new Set<PersonId>();
+        for (const p of core.projects) {
+          if (p.phase === "draft" || p.phase === "handed-over" || !core.managesSite(person, p.id)) continue;
+          for (const id of p.team.engineers) {
+            const who = personOf(id);
+            if (asked.has(id) || !who?.active || core.isProjectManager(id) || core.signedInToday(id)) continue;
+            asked.add(id);
+            const last = core.lastSignIn(id);
+            push(item({ id: `signin:${id}`, kind: "site", what: `${who.first} has not signed in today`, detail: last ? `Last in ${formatShortDate(datePart(last))}, ${formatTime(last)}` : "Not signed in yet", projectId: p.id, since: clockToday(), href: PROJECT_HREF.project(p.id), approval: false }));
+          }
+        }
+      }
     }
     // A house with no Project Manager (the post left empty): the admin records both acts, so the
     // same two rows are hers.
     if (me.role === "admin")
       for (const p of core.projects) if (p.phase === "building" && core.closeOut(p.id)?.manager === null) closeOutRows(p);
     // A house being built with nobody who may act on its site (no Project Manager in the post and
-    // no active project engineer on it): no photos, no stage closed, so the admin is asked to fill
+    // no active site engineer on it): no photos, no stage closed, so the admin is asked to fill
     // the post (audit F66).
     if (me.role === "admin")
       for (const p of core.projects)
         if (p.phase === "building" && core.projectManagerOf(p.id) === null && !p.team.engineers.some((id) => personOf(id)?.active))
-          push(item({ id: `site-empty:${p.id}`, kind: "site", what: `Nobody on site at ${p.name}`, detail: "No Project Manager and no project engineer", projectId: p.id, since: clockToday(), href: `${PROJECT_HREF.project(p.id)}/team`, action: "Assign", approval: false }));
+          push(item({ id: `site-empty:${p.id}`, kind: "site", what: `Nobody on site at ${p.name}`, detail: "No Project Manager and no site engineer", projectId: p.id, since: clockToday(), href: `${PROJECT_HREF.project(p.id)}/team`, action: "Assign", approval: false }));
 
     // The answer to a question they asked on a drawing: the asker is told until they open the
     // drawing (drawing.seen) or write on it again. Both ways: the site's question answered by
@@ -1264,7 +1316,7 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
         if (me.role === "site" && t.milestone !== null) continue;
         // An architect's task the client approves is its design sheet: while the sheet waits on
         // the client it is not his to do (nor late against him), a sheet sent back for changes
-        // is his "Revise" row above, and otherwise the row opens the sheet on the design shelf.
+        // is his "Revise" row above, and otherwise the row opens the sheet in its project's Drawings tab.
         const stages = me.role === "architect" && t.clientApproves ? core.designStages(t.projectId) : [];
         const sheet = stages.flatMap((s) => s.items).find((x) => x.id === t.templateId);
         if (sheet?.status === "waiting" || (sheet?.status === "modify" && sheet.preparedBy === person)) continue;
@@ -1278,13 +1330,13 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
     if (me.role === "finance" && me.access.includes("finance")) {
       for (const s of core.paymentStages)
         if (s.state === "client-paid" && s.clientPaidAt)
-          push(item({ id: `confirm:${s.projectId}:${s.n}`, kind: "payment", what: `Confirm ${s.instalmentLabel}`, projectId: s.projectId, since: s.clientPaidAt, href: DESK_HREF.financeMoney, action: "Confirm", figure: inr(s.outstanding), approval: true }));
+          push(item({ id: `confirm:${s.projectId}:${s.n}`, kind: "payment", what: `Confirm ${s.instalmentLabel}`, projectId: s.projectId, since: s.clientPaidAt, href: moneyRowHref(s.projectId, s.n), action: "Confirm", figure: inr(s.outstanding), approval: true }));
       for (const r of clientRequests)
         if (r.waitingOn === "finance" && r.fee)
-          push(item({ id: `fee:${r.id}`, kind: "fee", what: `Bill ${r.title.toLowerCase()}`, projectId: r.projectId, since: r.fee.approvedAt ?? r.raisedAt, href: DESK_HREF.financeMoney, action: "Bill", figure: inr(r.fee.total), approval: true }));
+          push(item({ id: `fee:${r.id}`, kind: "fee", what: `Bill ${r.title.toLowerCase()}`, projectId: r.projectId, since: r.fee.approvedAt ?? r.raisedAt, href: DESK_HREF.projectFees(r.projectId), action: "Bill", figure: inr(r.fee.total), approval: true }));
       // Money that waits on the office (14 Dec): an instalment whose work is done and whose letter
-      // nobody has raised, and a letter out past its due date. Each row opens Money in at that
-      // instalment. The Project Head can raise the letter too (his own "Raise letter" row): once
+      // nobody has raised, and a letter out past its due date. Each row opens that instalment's
+      // stage Money tab (Poetry, 19 Dec; the sign-up's on the project's Money tab). The Project Head can raise the letter too (his own "Raise letter" row): once
       // either of them has, the instalment is no longer one to raise and the row is gone for both.
       for (const s of core.paymentStages) {
         const p = projectOf(s.projectId);
@@ -1316,13 +1368,30 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
       }
     }
 
+    // Procurement's green signal (Poetry, 19 Dec): an instalment in full whose stage waits for it,
+    // on a house the person buys for. It stands second on Today, under any escalation.
+    if (me.role === "finance" && !me.access.includes("finance")) {
+      for (const s of core.paymentStages) {
+        if (!s.awaitingSignal || core.greenSignalProblem(s.projectId, s.n, person) !== null) continue;
+        const p = projectOf(s.projectId);
+        if (!p || p.phase === "draft") continue;
+        const since = s.receivedAt ? datePart(s.receivedAt) : clockToday();
+        push(item({ id: `green:${s.projectId}:${s.n}`, kind: "payment", what: `Green signal · Stage ${s.n}`, detail: `${s.instalmentLabel} in full`, projectId: s.projectId, since, href: moneyRowHref(s.projectId, s.n), action: "Give", approval: true }));
+      }
+    }
+
     // A new material request reaches the procurement lead as well as the site's own procurement
     // person (whose row, with its buttons, comes from the register below). Accounts do not get
     // request rows (step 1, D6): the accountant's Today is money in, letters and bills.
     if (me.role === "finance" && !me.access.includes("finance")) {
       for (const r of core.requestsReaching(person)) {
+        // A chased request reaches the procurement lead and the house's buyers at the top (Poetry, 19 Dec).
+        const chase = r.escalations.at(-1);
+        const buyer = isProcurementLead(person) || r.procurement.includes(person) || (projectOf(r.projectId)?.team.procurement ?? []).includes(person);
+        if (chase && buyer && (r.status === "New" || r.status === "Seen" || r.status === "PO in part"))
+          push(item({ id: `mr-esc:${r.no}`, kind: "material", what: `Escalated · ${r.no}, ${r.lineWords[0]}${r.lines.length > 1 ? ` and ${r.lines.length - 1} more` : ""}`, detail: [`${firstOf(chase.by)} · ${stageName(r.n)} · needed by ${formatShortDate(r.neededBy)}`, chase.note].filter(Boolean).join(" · "), projectId: r.projectId, since: chase.at, href: SITE_HREF.financeRequest(r), action: "Open", approval: true, overdue: true }));
         if (r.status !== "New" || r.procurement.includes(person) || (projectOf(r.projectId)?.team.procurement ?? []).includes(person)) continue;
-        push(item({ id: `mr:${r.no}`, kind: "material", what: `${r.no}, ${r.lineWords[0]}${r.lines.length > 1 ? ` and ${r.lines.length - 1} more` : ""}`, detail: `${requestStatusWords(r.status)} · ${stageName(r.n)} · ${firstOf(r.by)}`, projectId: r.projectId, since: r.sentAt || r.at, href: SITE_HREF.financeRequest(r.no), action: "Open", approval: false }));
+        push(item({ id: `mr:${r.no}`, kind: "material", what: `${r.no}, ${r.lineWords[0]}${r.lines.length > 1 ? ` and ${r.lines.length - 1} more` : ""}`, detail: `${requestStatusWords(r.status)} · ${stageName(r.n)} · ${firstOf(r.by)}`, projectId: r.projectId, since: reachedProcurementAt(r), href: SITE_HREF.financeRequest(r), action: "Open", approval: false }));
       }
     }
 
@@ -1429,8 +1498,9 @@ export function deriveDesk(core: FirmCore, events: FirmEvent[]): DeskApi {
       if (letter && has(`overdue:${letter[1]}:${letter[2]}`)) continue;
       if (t.id.startsWith("mr:")) {
         const r = core.requests.find((x) => `mr:${x.no}` === t.id);
-        // With no PO yet it has waited since it reached procurement; after one, at its step.
-        if (r) since = r.pos.length === 0 && r.sentAt ? r.sentAt : addDays(clockToday(), -r.days);
+        // With no PO yet it has waited since it reached procurement (the Project Manager's check,
+        // Poetry 19 Dec); after one, at its step.
+        if (r) since = r.pos.length === 0 && r.sentAt ? reachedProcurementAt(r) : addDays(clockToday(), -r.days);
         kind = "material";
         approval = r?.status === "New";
         // The tag procurement reads: the stage and the engineer (the project's code is on the row).

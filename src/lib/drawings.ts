@@ -131,7 +131,7 @@ export type DrawingCommentView = {
   by: PersonId;
   byName: string;
   first: string;
-  /** The site (Project Manager and project engineers), the architects, or the office (admin, BD). */
+  /** The site (Project Manager and site engineers), the architects, or the office (admin, BD). */
   side: "site" | "architect" | "office";
 };
 
@@ -579,7 +579,7 @@ export type DrawingsApi = {
   architectScoreFor: (viewer: PersonId, person: PersonId) => ArchitectScore | null;
   /** Senior architects (Vikram, Lakshmi) and the admin: the only people who see architect scores. Juniors see due dates and delays only. */
   seesArchitectScores: (viewer: PersonId) => boolean;
-  /** A project engineer's drawings: revisions to accept, tasks waiting on drawings, flags they raised. */
+  /** A site engineer's drawings: revisions to accept, tasks waiting on drawings, flags they raised. */
   siteDrawingsFor: (person: PersonId) => { toReceive: DrawingView[]; gated: GatedTask[]; flags: DrawingFlagView[] };
   /** The site's view for older screens: every drawing of building projects that is received or due within three weeks. */
   siteDrawings: DrawingView[];
@@ -825,8 +825,9 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
     const p = projectOf(projectId);
     if (!p) return null;
     const active = (id: PersonId | undefined) => !!id && !!personOf(id)?.active;
-    if (p.team.manager && active(p.team.manager)) return p.team.manager;
     const holders = postHolders("projectManager").filter(active);
+    // The named manager only while active and still holding the post, as managesSite decides.
+    if (p.team.manager && holders.includes(p.team.manager)) return p.team.manager;
     return p.team.engineers.find((id) => holders.includes(id)) ?? holders[0] ?? null;
   };
   // With no Project Manager in the firm, the older rule: the house's engineers, else its Project Head.
@@ -960,7 +961,8 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
   const issuedBefore = (e: FirmEvent): FirmEvent[] => {
     if (e.kind !== "project.added" && !(e.kind === "workspace.opened" && e.issuedDrawings?.length)) return [];
     const pid = e.kind === "project.added" ? e.project.id : e.projectId;
-    const receiver = (e.kind === "project.added" ? e.project.team.engineers[0] : projectOf(pid)?.team.engineers[0]) ?? e.by;
+    // The house's site engineer, else its Project Manager (19 Dec), else whoever brought it in.
+    const receiver = (e.kind === "project.added" ? e.project.team.engineers[0] : projectOf(pid)?.team.engineers[0]) ?? (e.kind === "project.added" ? e.project.team.manager : undefined) ?? projectManagerOf(pid) ?? e.by;
     return (e.issuedDrawings ?? []).flatMap((item, i): FirmEvent[] => {
       const drawingId = item.startsWith(`${pid}-`) ? item : `${pid}-${item}`;
       return [
@@ -1729,8 +1731,9 @@ export function deriveDrawings({ events, projects, people }: DrawingsInput): Dra
     const p = projectOf(d.projectId);
     return isArchitect(person) && (d.by === person || p?.team.head === person || !!p?.team.architects.includes(person) || isHeadArchitect(person));
   };
-  /** A site person on the house: its engineers and its Project Manager (any Project Manager may act on every site). */
-  const siteOn = (projectId: ProjectId, person: PersonId) => mayActOnSite(projectOf(projectId), personOf(person)) || acceptorsOf(projectId).includes(person);
+  /** A site person on the house: its engineers and its Project Manager (managesSite: each Project Manager on his own houses). */
+  const siteOn = (projectId: ProjectId, person: PersonId) =>
+    mayActOnSite(projectOf(projectId), personOf(person), (id) => !!personOf(id)?.active) || acceptorsOf(projectId).includes(person);
   const canUploadDrawing = (drawingId: string, person: PersonId) => {
     const d = drawingOf(drawingId);
     const p = d ? projectOf(d.projectId) : undefined;

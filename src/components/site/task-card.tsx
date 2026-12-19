@@ -9,7 +9,9 @@ import { field } from "@/components/register/chips";
 import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
 import { useDemo, useFirm } from "@/lib/demo-store";
+import type { SiteRequestView } from "@/lib/firm";
 import type { PersonId } from "@/lib/firm-data";
+import { stageRequestHref } from "@/lib/staff-routes";
 import { addDays, daysBetween, formatShortDate } from "@/lib/format";
 import type { SiteTaskView, TaskMaterialView } from "@/lib/portal";
 import {
@@ -27,12 +29,15 @@ import {
   type IconName,
 } from "./site-kit";
 import { DrawingRow, GateBlock } from "./drawings";
+import { EscalateButton, RequestChip } from "./site-requests";
 import { today } from "@/lib/clock";
 import { daysLateText, daysText } from "@/lib/words";
 
 // One site task as a card. Closed, it is the title, the progress bar and three status
 // chips (material, crew, drawing). Open, it lists those resources with one action each and
-// takes a quick progress update.
+// takes a quick progress update. Poetry, 19 Dec: the material requests raised for the task show
+// on it with their step and Escalate (the same rows as on Tasks), each opening its stage's Order
+// material tab; an order reads "Order", never a PO number, and a crew is "Crew booked" with no name.
 
 const TRADES = [
   "Bar bending crew",
@@ -165,7 +170,7 @@ function MaterialRow({ task, m }: { task: SiteTaskView; m: TaskMaterialView }) {
         ) : (
           m.requestNo && <span className="underline underline-offset-2">{m.requestNo.replace(/^MR-\d{4}-/, "Request ")}</span>
         )}
-        {m.poNos.length > 0 && <span>{m.poNos.map((no) => no.replace(/^PO-\d{4}-/, "PO ")).join(", ")}</span>}
+        {m.poNos.length > 0 && <span>{m.poNos.length === 1 ? "1 order" : `${m.poNos.length} orders`}</span>}
       </span>
     </span>
   );
@@ -173,7 +178,7 @@ function MaterialRow({ task, m }: { task: SiteTaskView; m: TaskMaterialView }) {
     return (
       <li>
         <Link
-          href={`/staff/site/requests/${m.requestNo}`}
+          href={stageRequestHref({ no: m.requestNo, projectId: task.projectId, n: task.n })}
           className="glass-inner flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2 hover:bg-white/70"
         >
           {words}
@@ -358,7 +363,8 @@ export function TaskDetail({
                 <div className="grid min-w-0 flex-1 basis-44 gap-0.5">
                   <p className="text-15 text-ink">{w.trade}</p>
                   <p className="text-13 text-ink-soft">
-                    {[w.crew, `${daysText(w.days)} from ${formatShortDate(w.startOn)}`, w.id.replace(/^WO-\d{4}-/, "Work order ")]
+                    {/* No crew's name on the site's screens (19 Dec): the status says it is booked. */}
+                    {[`${daysText(w.days)} from ${formatShortDate(w.startOn)}`, w.id.replace(/^WO-\d{4}-/, "Work order ")]
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
@@ -404,11 +410,14 @@ export function TaskCard({
   task,
   person,
   ownerName,
+  requests = [],
 }: {
   task: SiteTaskView;
   person: PersonId;
   /** Shown when the list mixes people's tasks. */
   ownerName?: string;
+  /** The material requests raised for this task (site-safe), shown with their step and Escalate. */
+  requests?: SiteRequestView[];
 }) {
   const ids = useId();
   const firm = useFirm();
@@ -473,6 +482,24 @@ export function TaskCard({
             </Link>
           )}
         </div>
+      )}
+
+      {requests.length > 0 && (
+        <ul className="grid gap-1 px-4 pb-3" aria-label={`Material requests for ${task.title}`}>
+          {requests.map((r) => (
+            <li key={r.no} className="glass-inner flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2">
+              <Link href={stageRequestHref(r)} className="grid min-w-0 flex-1 basis-40 gap-0.5">
+                <span className="truncate text-15 text-ink">
+                  {r.lineWords[0]}
+                  {r.lines.length > 1 && ` +${r.lines.length - 1}`}
+                </span>
+                <span className="text-13 text-ink-soft">Need {formatShortDate(r.neededBy)}</span>
+              </Link>
+              <RequestChip r={r} />
+              <EscalateButton r={r} person={person} />
+            </li>
+          ))}
+        </ul>
       )}
 
       {open && <TaskDetail id={`${ids}-body`} task={task} person={person} />}

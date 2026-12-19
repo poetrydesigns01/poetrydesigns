@@ -10,7 +10,7 @@ import { requestAnchor, stageAnchor } from "@/lib/project-routes";
 import type { StageKey, StageRequests } from "@/lib/stage-requests";
 import { RequestRow } from "./requests";
 
-// A stage's client requests, inside the stage on the Stages tab. Only the client raises them
+// A stage's client requests, inside the stage on the project's page. Only the client raises them
 // (on her own stage list); here the Project Head answers them as on the old Requests tab, BD
 // sees only what was escalated to them, everyone else reads. A link to "#stage-m5" or
 // "#request-<id>" opens that stage and brings it into view.

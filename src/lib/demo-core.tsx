@@ -342,6 +342,16 @@ function applyEvent(state: DemoState, event: NewEvent, at: string): DemoState {
  * shown) is theirs, so it goes when they sign out or someone else signs in. The record, the
  * dataset, the sign-ins made here and each new client's own welcome stay.
  */
+/**
+ * A sign-in over a session still open (another account, or this one again from the sign-in page)
+ * first closes it, so every session in the record has its end (Poetry, 19 Dec: logins tracked).
+ */
+function closeOpenSession(state: DemoState, at: string): DemoState {
+  if (!state.session) return state;
+  const person = sessionPersonIn(state);
+  return person ? append(state, { kind: "signed-out", account: state.session.id, by: person }, at) : state;
+}
+
 function forNextPerson(state: DemoState, nextId: string | null): DemoState {
   if (state.session && nextId !== null && normaliseId(state.session.id) === normaliseId(nextId)) return state;
   const welcomes = Object.fromEntries(Object.entries(state.taught ?? {}).filter(([key]) => key.startsWith("welcome:")));
@@ -601,21 +611,35 @@ export function useDemo() {
      * person first signed in (saveTabAccount stamps it); the sample's own accounts signed in before
      * the record began, so signing in with one stamps nothing.
      */
+    // Poetry, 19 Dec (logins tracked): every sign-in and sign-out is kept in the record as
+    // "signed-in" and "signed-out", in the person's name. These are the one write that does not go
+    // through usePause or the store's guard (guardedRecord): the account was checked just now by
+    // the sign-in route (or the tab's own password check), and a sign-in cannot wait five seconds.
     signIn: (account: DemoAccount | TabAccount) => {
-      const now = forNextPerson(read(), account.id);
+      const at = stampNow();
+      const now = forNextPerson(closeOpenSession(read(), at), account.id);
       const { role } = account;
       const fromInvite = "hash" in account;
-      write({
-        ...now,
-        session: { id: account.id, role, name: account.name },
-        lastRole: role === "client" ? now.lastRole : role,
-        signedIn: !fromInvite || now.signedIn[account.person] ? now.signedIn : { ...now.signedIn, [account.person]: stampNow() },
-      });
+      write(
+        append(
+          {
+            ...now,
+            session: { id: account.id, role, name: account.name },
+            lastRole: role === "client" ? now.lastRole : role,
+            signedIn: !fromInvite || now.signedIn[account.person] ? now.signedIn : { ...now.signedIn, [account.person]: at },
+          },
+          { kind: "signed-in", account: account.id, by: account.person },
+          at,
+        ),
+      );
     },
-    /** Closes the portal. Everything done in the tab is kept for the next person to sign in. */
+    /** Closes the portal. Everything done in the tab is kept for the next person to sign in. The sign-out is recorded first. */
     signOut: () => {
       const now = read();
-      if (now.session) write({ ...forNextPerson(now, null), session: null });
+      if (!now.session) return;
+      const person = sessionPersonIn(now);
+      const marked = person ? append(now, { kind: "signed-out", account: now.session.id, by: person }, stampNow()) : now;
+      write({ ...forNextPerson(marked, null), session: null });
     },
     /**
      * Saves a sign-in made from an invite and signs it in: the account's salted hash (from
@@ -623,14 +647,20 @@ export function useDemo() {
      */
     saveTabAccount: (account: Omit<TabAccount, "createdAt">) => {
       const full: TabAccount = { ...account, id: normaliseId(account.id), createdAt: stampNow() };
-      const now = forNextPerson(read(), full.id);
-      write({
-        ...now,
-        accounts: [...now.accounts.filter((a) => a.id !== full.id), full],
-        session: { id: full.id, role: full.role, name: full.name },
-        lastRole: full.role === "client" ? now.lastRole : full.role,
-        signedIn: now.signedIn[full.person] ? now.signedIn : { ...now.signedIn, [full.person]: full.createdAt },
-      });
+      const now = forNextPerson(closeOpenSession(read(), full.createdAt), full.id);
+      write(
+        append(
+          {
+            ...now,
+            accounts: [...now.accounts.filter((a) => a.id !== full.id), full],
+            session: { id: full.id, role: full.role, name: full.name },
+            lastRole: full.role === "client" ? now.lastRole : full.role,
+            signedIn: now.signedIn[full.person] ? now.signedIn : { ...now.signedIn, [full.person]: full.createdAt },
+          },
+          { kind: "signed-in", account: full.id, by: full.person },
+          full.createdAt,
+        ),
+      );
     },
 
     // ---- The dataset ----

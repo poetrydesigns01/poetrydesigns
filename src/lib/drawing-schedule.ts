@@ -454,8 +454,8 @@ export const DRAWING_HREF = {
   head: "/staff/architect",
   /** The architects' status and scores. */
   team: "/staff/architect/team",
-  /** The site's drawings (the project engineers and the Project Manager): late and due soon, to accept, flags raised, questions. */
-  site: "/staff/site/drawings",
+  /** The site's place for drawings since Poetry's 19 Dec changes: Today (the Drawings page left the site's rail). */
+  site: "/staff/site",
   /** One house's drawings, stage by stage (its Drawings tab; the site's Drawings page lists every house at once). */
   siteProject: (id: ProjectId) => `/staff/projects/${id}/drawings`,
   /** The admin's lists, in Setup. */

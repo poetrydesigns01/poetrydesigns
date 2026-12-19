@@ -4,6 +4,7 @@
 "use client";
 
 import { DelaysPanel } from "@/components/inbox/delays-panel";
+import { Notifications } from "@/components/inbox/notifications";
 import { drawingRowAction } from "@/components/inbox/drawing-inbox";
 import { InboxSection, WaitingRow } from "@/components/inbox/inbox-kit";
 import { StaffBoard } from "@/components/register/staff-board";
@@ -25,6 +26,15 @@ import "./site.css";
 // and a task to hand in or review are answered in the row. The Project Manager also sees, on
 // top, who is holding things up on his houses (D17). The stage board, ordering, photos and
 // completing a stage are on each stage's own screen. Nothing here is about money.
+//
+// Poetry, 19 Dec: the Project Manager's "Check quantities" rows (a site engineer's request waiting
+// on his check), a site engineer's "sent back" rows, "Not ordered yet · escalate?" for the raiser
+// and the Project Manager, and "has not signed in today" for each of his engineers after ten;
+// every request row opens the request on its stage's Order material tab. A site engineer's hold
+// rows read "Stage 4 · On hold" alone. Under the list, the latest notifications across every house.
+
+/** How many notifications Today shows. */
+const NOTES_SHOWN = 8;
 
 export function SiteToday() {
   const firm = useFirm();
@@ -71,6 +81,9 @@ export function SiteToday() {
           <WaitingRow key={item.id} item={item} action={rowAction(item)} />
         ))}
       />
+
+      {/* A site engineer reads no client change's details (19 Dec): those notifications are the Project Manager's. */}
+      <Notifications items={firm.notificationsFor(me.id, undefined, { withoutRows: true }).filter((n) => manager || n.topic !== "change").slice(0, NOTES_SHOWN)} />
     </div>
   );
 }

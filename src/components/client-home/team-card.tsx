@@ -10,7 +10,7 @@ import { PhoneIcon } from "./icons";
 
 // Who to call about the house she is looking at, in the order to call them: the BD person who
 // holds the client (the same person their feedback counts for and escalations go to), the
-// Project Head, then the office. The site team (the Project Manager and the project engineers)
+// Project Head, then the office. The site team (the Project Manager and the site engineers)
 // is not on her card: she talks to the architects and business development, who talk to the
 // site (Poetry, 12 Dec).
 

@@ -17,7 +17,7 @@ import { InboxIcon } from "./inbox-kit";
 
 // Sending an instruction to site (Poetry, 12 Dec, D13): the house, the stage, what it is
 // (an instruction, a stop / pause / hold order, a material change), a few words, and who it is
-// for (the house's project engineers and its Project Manager, all by default). The architect's
+// for (the house's site engineers and its Project Manager, all by default). The architect's
 // "Send to site" and the Project Manager's "Send to engineers" are this one form. The material
 // list is the firm's one list (firm.materialsList), so Poetry's own list replaces it later.
 

@@ -13,7 +13,6 @@ import { useDemo, useFirm, useReadiness } from "@/lib/demo-store";
 import { emptyProjects } from "@/lib/empty-words";
 import type { Firm, ProjectView } from "@/lib/firm";
 import { todayBoard } from "@/lib/today-count";
-import { MONEY_IN_HREF } from "@/lib/staff-routes";
 import { LIST_WORDS } from "@/lib/words";
 import { Icon, type IconName } from "./glass-kit";
 import { portfolio, type Portfolio } from "./portfolio";
@@ -78,11 +77,11 @@ type Queue = { key: string; words: string; late?: string; icon: IconName; href: 
 function Queues({ projects, firm }: { projects: ProjectView[]; firm: Firm }) {
   const sum = portfolio(projects, firm);
   const each = projects.map((p) => ({ id: p.id, sum: portfolio([p], firm) }));
-  // Across several projects, each queue opens its own list (F68): requests on procurement's
-  // Requests, instalments on Money in; only approvals, which have no list of their own, open Projects.
+  // One project: its own tab (requests sit in its stages, money on its Money tab, Poetry 19 Dec);
+  // across several, the Projects page, where each card carries its markers.
   const hrefOf = (n: (s: Portfolio) => number, tab: string, across = "/staff/admin/projects") => {
     const holders = each.filter((x) => n(x.sum) > 0);
-    return holders.length === 1 ? `/staff/projects/${holders[0].id}/${tab}` : across;
+    return holders.length === 1 ? `/staff/projects/${holders[0].id}${tab ? `/${tab}` : ""}` : across;
   };
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const queues = ([
@@ -98,14 +97,14 @@ function Queues({ projects, firm }: { projects: ProjectView[]; firm: Firm }) {
       words: `${plural(sum.openRequests, "material request", "material requests")} open`,
       late: sum.lateRequests > 0 ? `${sum.lateRequests} late` : undefined,
       icon: "box" as const,
-      href: hrefOf((s) => s.openRequests, "materials", "/staff/finance/requests"),
+      href: hrefOf((s) => s.openRequests, ""),
     },
     sum.dueStages > 0 && {
       key: "payments",
       words: `${plural(sum.dueStages, "instalment", "instalments")} due from clients`,
       late: sum.overdue > 0 ? `${sum.overdue} overdue` : undefined,
       icon: "rupee" as const,
-      href: hrefOf((s) => s.dueStages, "money", MONEY_IN_HREF),
+      href: hrefOf((s) => s.dueStages, "money"),
     },
   ] as (Queue | false)[]).filter((q): q is Queue => Boolean(q));
   if (queues.length === 0) return null;

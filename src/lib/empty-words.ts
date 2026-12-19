@@ -95,32 +95,16 @@ export function emptyPlace(firm: FirmLike, href: string): EmptyWork {
       return none("Clients appear here once their sign-up is paid", "file");
     case "/staff/bd/hours":
       return none("Requests a Project Head sends you appear here", "alert");
-    case "/staff/architect/designs":
-      return none("Design drawings appear here once a project opens", "pencil");
-    case "/staff/architect/drawings":
-      return none("Drawings to upload and the site's flags appear here", "file");
-    case "/staff/architect/requests":
-      return none("Client changes and the site's questions appear here", "alert");
     case "/staff/architect/tasks":
       return none(`${firstOf(firm, "headArchitect")} sets your tasks`, "check", null, fromOf(postHolder(firm, "headArchitect")));
     case "/staff/architect/team":
       return none("Your team's drawings appear here", "users");
     case "/staff/site/tasks":
       return none(`${firstOf(firm, "projectManager")} sets your tasks`, "check", null, fromOf(postHolder(firm, "projectManager")));
-    case "/staff/site/drawings":
-      return none("No drawings yet", "file");
-    case "/staff/site/requests":
-      return none("Requests you send appear here", "box");
-    case "/staff/finance/requests":
-      return none("Requests from site appear here", "box");
-    case "/staff/finance/money":
-      return none("Payment schedule coming", "rupee");
-    case "/staff/finance/costs":
-      return none("Nothing billed yet", "rupee");
+    // Procurement's and the accountant's requests and money are worked inside each project, by
+    // stage (Poetry, 19 Dec): of their places only Vendors is a list of its own.
     case "/staff/finance/vendors":
       return none("No vendors yet", "truck");
-    case "/staff/finance/team":
-      return none("Your team appears here", "users");
     case "/staff/admin/people":
       return none("Add the first person to the team", "users");
     case "/staff/admin/leads":

@@ -70,6 +70,10 @@ export const PEOPLE = {
   ananya: { id: "ananya.rao", role: "architect", name: "Ananya Rao" },
   suresh: { id: "suresh.gowda", role: "site", name: "Suresh Gowda" },
   manjunath: { id: "manjunath.k", role: "site", name: "Manjunath K" },
+  // Poetry, 19 Dec: the site engineers' own logins (Ravi on Bhat under Manjunath, Harish on Iyer under Suresh).
+  ravi: { id: "ravi.kumar", role: "site", name: "Ravi Kumar" },
+  harish: { id: "harish.naik", role: "site", name: "Harish Naik" },
+  prakash: { id: "prakash.hegde", role: "finance", name: "Prakash Hegde" },
   meera: { id: "meera.iyer", role: "client", name: "Meera Iyer" },
 };
 

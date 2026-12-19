@@ -18,6 +18,8 @@ import { today as clockToday } from "@/lib/clock";
 // Entering a vendor's bill: money out, against one project and one stage, before GST
 // with the GST in its own field. Choosing the PO it answers fills in the vendor, the
 // stage and the PO's amount, and moves that PO from committed to spent once recorded.
+// On a stage's Money tab (Poetry, 19 Dec) the project and stage are fixed (`stage`): only that
+// stage's POs are offered. Recorded through the store's enterBill, the accountant's writer.
 
 type Draft = {
   projectId: ProjectId | "";
@@ -31,11 +33,11 @@ type Draft = {
   on: string;
 };
 
-function draftFrom(po: PoView | undefined, projectId: ProjectId | ""): Draft {
+function draftFrom(po: PoView | undefined, projectId: ProjectId | "", stage?: number): Draft {
   return {
     projectId: po?.projectId ?? projectId,
     poNo: po?.no ?? "",
-    n: po ? String(po.n) : "",
+    n: po ? String(po.n) : stage !== undefined ? String(stage) : "",
     vendorId: po?.vendorId ?? "",
     billNo: "",
     amount: po ? String(po.amount) : "",
@@ -61,6 +63,7 @@ export function BillForm({
   person,
   preset,
   projectId = "",
+  stage,
   onDone,
   submitLabel = "Enter bill",
 }: {
@@ -69,6 +72,8 @@ export function BillForm({
   preset?: PoView;
   /** The project to start on, from the project switch. */
   projectId?: ProjectId | "";
+  /** A stage's Money tab: the project and this stage (0 before stage 1) are fixed. */
+  stage?: number;
   onDone?: () => void;
   submitLabel?: string;
 }) {
@@ -76,15 +81,16 @@ export function BillForm({
   const firm = useFirm();
   const pause = usePause();
   const submitRef = useRef<HTMLButtonElement>(null);
-  const [draft, setDraft] = useState<Draft>(() => draftFrom(preset, projectId));
+  const [draft, setDraft] = useState<Draft>(() => draftFrom(preset, projectId, stage));
+  const fixed = stage !== undefined && !!projectId;
   const [errors, setErrors] = useState<Partial<Record<keyof Draft, string>>>({});
   // A bill number this vendor already has is asked about once; pressing again enters it.
   const [twinAsked, setTwinAsked] = useState("");
 
   const projects = firm.projects.filter((p) => p.phase !== "draft");
   const project = draft.projectId ? firm.project(draft.projectId) : undefined;
-  const openPos = firm.pos.filter((po) => po.projectId === draft.projectId && (!po.billed || po.no === draft.poNo));
-  const vendor = firm.vendors.find((v) => v.id === draft.vendorId);
+  const openPos = firm.pos.filter((po) => po.projectId === draft.projectId && (!fixed || po.n === stage) && (!po.billed || po.no === draft.poNo));
+  const vendor = firm.vendors.find((v) => v.id === draft.vendorId && !v.deleted);
   const amount = rupeesFrom(draft.amount);
   const gst = rupeesFrom(draft.gst);
 
@@ -144,7 +150,7 @@ export function BillForm({
     setErrors(next);
     if (Object.keys(next).length > 0 || !project || !vendor) return;
 
-    const { record } = demo;
+    const { enterBill } = demo;
     const billNo = draft.billNo.trim();
     const poNo = draft.poNo || undefined;
     const n = Number(draft.n);
@@ -155,8 +161,8 @@ export function BillForm({
       what: `Bill ${billNo}, ${inr(amount)} before GST`,
       origin: submitRef.current,
       commit: () => {
-        record({ kind: "bill.entered", projectId, n, vendorId, poNo, billNo, amount, gst, on, by: person });
-        setDraft(draftFrom(undefined, projectId));
+        if (!enterBill({ projectId, n, vendorId, poNo, billNo, amount, gst, on }, person)) return;
+        setDraft(draftFrom(undefined, projectId, stage));
         setErrors({});
         onDone?.();
       },
@@ -173,20 +179,22 @@ export function BillForm({
       }}
     >
       <div className="grid gap-4 @lg:grid-cols-2 @5xl:grid-cols-4">
-        <Field label="Project" error={errors.projectId}>
-          <select
-            className={field}
-            value={draft.projectId}
-            onChange={(event) => setDraft(draftFrom(undefined, event.target.value as ProjectId))}
-          >
-            <option value="">Choose</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </Field>
+        {!fixed && (
+          <Field label="Project" error={errors.projectId}>
+            <select
+              className={field}
+              value={draft.projectId}
+              onChange={(event) => setDraft(draftFrom(undefined, event.target.value as ProjectId))}
+            >
+              <option value="">Choose</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field label="Linked PO" hint="Optional.">
           <select
             className={field}
@@ -202,25 +210,27 @@ export function BillForm({
             ))}
           </select>
         </Field>
-        <Field label="Stage" error={errors.n}>
-          <select
-            className={field}
-            value={draft.n}
-            disabled={!project}
-            onChange={(event) => set({ n: event.target.value })}
-          >
-            <option value="">Choose</option>
-            {project?.milestones.map((m) => (
-              <option key={m.n} value={String(m.n)}>
-                {m.n === 0 ? drawingGroupName(1) : stageName(m.n)}
-              </option>
-            ))}
-          </select>
-        </Field>
+        {!fixed && (
+          <Field label="Stage" error={errors.n}>
+            <select
+              className={field}
+              value={draft.n}
+              disabled={!project}
+              onChange={(event) => set({ n: event.target.value })}
+            >
+              <option value="">Choose</option>
+              {project?.milestones.map((m) => (
+                <option key={m.n} value={String(m.n)}>
+                  {m.n === 0 ? drawingGroupName(1) : stageName(m.n)}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field label="Vendor" error={errors.vendorId}>
           <select className={field} value={draft.vendorId} onChange={(event) => set({ vendorId: event.target.value })}>
             <option value="">Choose</option>
-            {firm.vendors.map((v) => (
+            {firm.vendors.filter((v) => !v.deleted || v.id === draft.vendorId).map((v) => (
               <option key={v.id} value={v.id}>
                 {v.name}
               </option>

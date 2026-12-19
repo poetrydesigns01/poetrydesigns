@@ -3,7 +3,7 @@
  */
 import { sampleRequestNumbers } from "@/lib/clean-start";
 
-// The material request pages, for the project engineer and for procurement, open any number in
+// The material request pages, for the site engineer and for procurement, open any number in
 // the address: one raised in this tab after the seed ones has a number the server has never
 // seen. The page itself reads the tab's records and shows a plain "not found" card for a
 // number no request has (S2), never the missing page.

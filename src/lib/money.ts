@@ -293,8 +293,7 @@ type MoneyAhead = {
 
 /**
  * The instalments due over the next `weeks` weeks (this week included, anything overdue or
- * ready to act on counted in), the way Money in's week board sorts them: one line for the top
- * of /staff/finance/money. Pass the payment stages in the viewer's scope.
+ * ready to act on counted in): one line of money ahead. Pass the payment stages in the viewer's scope.
  */
 export function moneyAhead(stages: PaymentStageView[], weeks = 4, today: string = clockToday()): MoneyAhead {
   const thisMonday = mondayOf(today);

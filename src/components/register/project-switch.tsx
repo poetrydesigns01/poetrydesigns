@@ -14,7 +14,7 @@ import { projectTitle } from "@/lib/project-label";
 // as on its card on the Projects page); the list it opens shows each project's strip. It
 // filters the registers, the counts and the board picture to one project, or shows them all.
 // It always says the project whose card was picked. Since Poetry's 12 Dec asks the site's places
-// (Today, Tasks, Drawings, My requests) list every house at once and carry no chip; the site's
+// (Today, Tasks) list every house at once and carry no chip; the site's
 // scope still names the house picked last, for the screens that look at one site.
 
 /** The person signed in, as a role's screens see them; anyone else sees the role as its post's holder (staffViewerOf). */

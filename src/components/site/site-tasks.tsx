@@ -15,6 +15,7 @@ import { useFirm, useViewer } from "@/lib/demo-store";
 import { emptyPlace, emptyProjects } from "@/lib/empty-words";
 import type { ProjectId } from "@/lib/firm-data";
 import { SITE_PLACE_HREF } from "@/lib/staff-routes";
+import { TaskMaterials } from "./task-materials";
 import "./site.css";
 
 // The site's Tasks (Poetry, 12 Dec, D13, D14): what the architects (and the Project Manager)
@@ -25,6 +26,8 @@ import "./site.css";
 // stage. A Project Manager sees every house he manages and sends his own instructions to his
 // engineers ("Send to engineers"; ?send=1&project=&stage= opens it filled). The tasks set to
 // him one by one (to hand in, or a junior's to review) follow. Finished ones fold away at the end.
+// Poetry, 19 Dec: Tasks takes in the material requests (My requests is gone): "Materials for your
+// stage tasks" stands above "Your work", and its rows count on the rail's Tasks badge.
 
 export function SiteTasks() {
   // The address may open the send form, so it is read under its own boundary: the page still
@@ -71,8 +74,9 @@ function SiteTasksBody({ ask }: { ask: SendAsk | null }) {
   const counted = new Set(rows.map((r) => r.id));
   const waiting = (id: string) => counted.has(id) || counted.has(`instruction:${id}`);
   const cards = new Set(inbox.items.flatMap((x) => [x.id, `instruction:${x.id}`]));
-  // His own work tasks (to hand in, or a junior's to review), and any row with no card.
-  const workRows = rows.filter((r) => !cards.has(r.id));
+  // His own work tasks (to hand in, or a junior's to review), and any row with no card. The
+  // material rows are in their own panel.
+  const workRows = rows.filter((r) => !cards.has(r.id) && !/^mr(-[a-z-]+)?:/.test(r.id));
   const open = inbox.items.filter((x) => x.open);
   const closed = inbox.items.filter((x) => !x.open);
   const s = inbox.summary;
@@ -83,7 +87,8 @@ function SiteTasksBody({ ask }: { ask: SendAsk | null }) {
     if (ask) router.replace(pathname, { scroll: false });
   };
 
-  const nothing = inbox.items.length === 0 && rows.length === 0;
+  const requests = firm.myRequests(me.id);
+  const nothing = inbox.items.length === 0 && rows.length === 0 && requests.open.length + requests.closed.length === 0;
 
   return (
     <div className="site-screen">
@@ -124,6 +129,8 @@ function SiteTasksBody({ ask }: { ask: SendAsk | null }) {
               </ul>
             </section>
           )}
+
+          <TaskMaterials person={me.id} />
 
           {workRows.length > 0 && (
             <InboxSection

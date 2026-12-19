@@ -248,6 +248,29 @@ export function InstructionCard({
   const who = sent ? `To ${x.toWords || "the site"}` : `From ${x.fromFirst}`;
   const meta = [who, `Stage ${x.n}${x.work ? ` · ${x.work}` : ""}`, showHouse ? x.projectName : null, formatShortDate(datePart(x.at))].filter(Boolean).join(" · ");
   const latest = x.history[x.history.length - 1];
+  // A site engineer reads a hold as "Stage 4 · On hold" only (Poetry, 19 Dec): no reason, no
+  // change and no link to it. The Project Manager keeps the detail.
+  const engineer = firm.person(me)?.role === "site" && !firm.isProjectManager(me);
+  if (engineer && (held || toCome) && (x.kind === "change" || x.kind === "hold" || x.kind === "stop"))
+    return (
+      <li id={instructionAnchor(x.id)} data-waiting={waiting ? "" : undefined} className="glass grid scroll-mt-24 gap-3 p-3 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-17 font-semibold text-ink">
+            Stage {x.n} · {toCome ? "On hold when it opens" : "On hold"}
+          </p>
+          <StateChip tone="locked" icon="lock">
+            On hold
+          </StateChip>
+        </div>
+        <p className="text-13 text-ink-soft">{[showHouse ? x.projectName : null, x.work || null].filter(Boolean).join(" · ")}</p>
+        <div className="flex flex-wrap gap-2">
+          <Link href={x.stageHref} className="btn btn-glass min-h-12 gap-1.5 px-4 text-15">
+            Stage {x.n}
+            <InboxIcon name="arrow" className="size-4.5" />
+          </Link>
+        </div>
+      </li>
+    );
   return (
     <li
       id={instructionAnchor(x.id)}

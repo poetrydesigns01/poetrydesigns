@@ -10,7 +10,7 @@ import { stageChip } from "@/components/admin/admin-data";
 import { Icon, Meter } from "@/components/admin/glass-kit";
 import { Brand } from "@/components/brand";
 import { PersonMenu } from "@/components/register/person-menu";
-import { todayPlace, useStaffRole } from "@/components/register/staff-shell";
+import { useStaffRole } from "@/components/register/staff-shell";
 import { StatusChip } from "@/components/register/status-chip";
 import { NotFoundCard } from "@/components/shared/not-found-card";
 import { ProjectPicture } from "@/components/shared/project-tile";
@@ -23,28 +23,38 @@ import { PROJECT_HREF, PROJECT_TAB_PATHS } from "@/lib/project-routes";
 import { HOME_HREF, HOME_LABEL } from "@/lib/staff-routes";
 import { canSeeMoney, seesSiteFeed } from "@/lib/visibility";
 import { ProjectChatButton, ProjectChatPanel, rememberProjectTab } from "./chat-panel";
+import { useProjectViewer } from "./viewer";
 
 // The project record's frame: a glass header with the project's picture (the uploaded 3D
 // elevation, else the house drawn), its name (business development reads its code), category,
-// its stage and, for the roles that see money, how many instalments are paid ("Sign-up + 4 of
-// 10 paid"), then the row of tabs as glass pills. A tab a role may not open is not drawn. A
-// draft shows how far its setting up has gone.
+// its stage, the specification it is built to (one line under the name, the sheet at
+// /materials) and, for the roles that see money, how many instalments are paid ("Sign-up + 4 of
+// 10 paid"), then one row of tabs. A tab a role may not open is not drawn. A draft shows how far
+// its setting up has gone.
 //
-// Each role has its own tabs (Poetry, 12 Dec). The site (the Project Manager and the project
-// engineers) gets four: Project, Drawings, Specification sheet, Team; an address of a tab that
-// is not theirs (Stages, Estimate, Money, Log, the old Designs) shows a plain "Not on your
-// screens" card instead of the tab, so no money ever reaches a site screen. The architect's
-// first tab is Project too (the same screen as the site's, with his tasks); business
-// development, finance and the admin keep the Overview. A stage's own screen (/stage/4) and the
-// house's client changes (/changes) open for every role. The way back is Projects for the site
-// and the architect (a project card opens the project), Today for the rest.
+// One project structure for every role (Poetry, 19 Dec): a project card opens the project, its
+// first tab is Project (the stages down the page, project-stages.tsx), and the way back is
+// Projects. Each role's own content appears only inside the project. The tabs by role:
+//
+//   - site (the Project Manager and the site engineers): Project, Drawings
+//   - architect and business development: Project, Drawings, Changes, Estimate, Team, Log
+//   - finance: Project, Changes, Estimate, Team, Money, Log
+//   - admin: Project, Drawings, Changes, Estimate, Team, Money, Log
+//
+// The Stages tab and the Specification sheet tab are gone, and no header has a map (the pin
+// stays in the record and in BD's draft). An address of a tab that is not the site's (Estimate,
+// Money, Log, Team, the old Designs; Changes for a site engineer) shows a plain "Not on your
+// screens" card instead, so no money ever reaches a site screen. A stage's own screen
+// (/stage/4) and the house's client changes (/changes) open for every role. "Waiting on you
+// here" stands beside the name for the site and the architect. The tabs stand in one row of
+// equal widths, filled for any count; in a narrow header the row scrolls sideways.
 //
 // The client chat sits beside every tab from 1280 px for those who are in it (the admin,
 // business development, the house's architects); the site gets its photo updates there
 // instead, and finance gets neither. Below 1280 px the button opens it as its own screen
 // (/updates), which the frame shows with nothing around it.
 
-type TabKey = "overview" | "stages" | "drawings" | "sheet" | "changes" | "estimate" | "team" | "money" | "log";
+type TabKey = "overview" | "drawings" | "changes" | "estimate" | "team" | "money" | "log";
 
 type Tab = { key: TabKey; label: string; path: string };
 
@@ -53,9 +63,7 @@ const UNKNOWN_TITLE = "Project";
 
 const TAB_PATH: Record<TabKey, string> = {
   overview: PROJECT_TAB_PATHS.overview,
-  stages: PROJECT_TAB_PATHS.stages,
   drawings: PROJECT_TAB_PATHS.drawings,
-  sheet: PROJECT_TAB_PATHS.materials,
   changes: PROJECT_TAB_PATHS.changes,
   estimate: PROJECT_TAB_PATHS.estimate,
   team: PROJECT_TAB_PATHS.team,
@@ -64,10 +72,8 @@ const TAB_PATH: Record<TabKey, string> = {
 };
 
 const TAB_LABEL: Record<TabKey, string> = {
-  overview: "Overview",
-  stages: "Stages",
+  overview: "Project",
   drawings: "Drawings",
-  sheet: "Specification sheet",
   changes: "Changes",
   estimate: "Estimate",
   team: "Team",
@@ -75,42 +81,37 @@ const TAB_LABEL: Record<TabKey, string> = {
   log: "Log",
 };
 
-const OFFICE_TABS: TabKey[] = ["overview", "stages", "drawings", "sheet", "changes", "estimate", "team", "log"];
-
-/** Each role's tabs, in order. Money is for finance and the admin (seesMoney). */
+/** Each role's tabs, in order (Poetry, 19 Dec). Money is for finance and the admin (seesMoney). */
 const ROLE_TABS: Record<StaffRole, TabKey[]> = {
-  site: ["overview", "drawings", "sheet", "team"],
-  architect: OFFICE_TABS,
-  bd: OFFICE_TABS,
-  finance: [...OFFICE_TABS.slice(0, -1), "money", "log"],
-  admin: [...OFFICE_TABS.slice(0, -1), "money", "log"],
+  site: ["overview", "drawings"],
+  architect: ["overview", "drawings", "changes", "estimate", "team", "log"],
+  bd: ["overview", "drawings", "changes", "estimate", "team", "log"],
+  finance: ["overview", "changes", "estimate", "team", "money", "log"],
+  admin: ["overview", "drawings", "changes", "estimate", "team", "money", "log"],
 };
 
-/** The roles whose first tab is the shared project screen (with the stages listed down it), named "Project". */
-function opensProjectScreen(role: StaffRole): boolean {
+/** The roles that read what waits on them here beside the project's name. */
+function waitsInHeader(role: StaffRole): boolean {
   return role === "site" || role === "architect";
 }
 
 /**
  * The tab an address lies under, by the first part after the project's own: older addresses
- * (Designs, Programme, Requests, Pricing) light the tab that took them over. A stage's screen
- * lights Project for the roles that reach it from the project screen, else Stages.
+ * (Stages, Programme, Hours, Designs, Pricing) light the tab that took them over. A stage's
+ * screen and the specification sheet (opened from the header's line) light Project.
  */
 function tabOfSegment(segment: string, role: StaffRole): TabKey | null {
   switch (segment) {
     case "":
-      return "overview";
     case "stages":
     case "programme":
     case "hours":
-      return "stages";
     case "stage":
-      return opensProjectScreen(role) ? "overview" : "stages";
+    case "materials":
+      return "overview";
     case "drawings":
     case "designs":
       return "drawings";
-    case "materials":
-      return "sheet";
     case "changes":
       // The site has no Changes tab: it reaches a change from the stage, on the project screen.
       return role === "site" ? "overview" : "changes";
@@ -128,8 +129,18 @@ function tabOfSegment(segment: string, role: StaffRole): TabKey | null {
   }
 }
 
-/** The tabs the site may not open by address: each would show money or the office's records. */
-const NOT_FOR_SITE = new Set(["stages", "programme", "hours", "estimate", "pricing", "money", "log", "designs"]);
+/**
+ * The tabs the site may not open by address: each would show money or the office's records. Team
+ * since 19 Dec (the site team is on the Project tab). A site engineer neither opens a client
+ * change (he sees a held stage only as "On hold"); the house's Project Manager keeps it.
+ */
+const NOT_FOR_SITE = new Set(["estimate", "pricing", "money", "log", "designs", "team"]);
+const NOT_FOR_SITE_ENGINEER = new Set([...NOT_FOR_SITE, "changes"]);
+/**
+ * The tabs that carry money, closed to whoever may not see it (an architect once Poetry turns
+ * ARCHITECTS_SEE_MONEY off). Kept apart from the site's list: Team is not one of them.
+ */
+const MONEY_SEGMENTS = new Set(["estimate", "pricing", "money", "log", "designs"]);
 
 /** Whether a role may open the Money tab. */
 export function seesMoney(role: StaffRole): boolean {
@@ -139,6 +150,7 @@ export function seesMoney(role: StaffRole): boolean {
 export function ProjectFrame({ projectId, children }: { projectId: ProjectId; children: ReactNode }) {
   const firm = useFirm();
   const role = useStaffRole();
+  const viewer = useProjectViewer();
   const pathname = usePathname();
   const onChat = pathname.startsWith(PROJECT_HREF.chat(projectId));
   // The server draws the page before it knows who is signed in, so the name waits for the tab's
@@ -193,9 +205,8 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
   useEffect(() => {
     if (!onChat) rememberProjectTab(projectId, pathname);
   }, [projectId, pathname, onChat]);
-  // The way back: Projects for the site and the architect, whose project card opens this record;
-  // the role's Today for the rest, where the project's rows are.
-  const home = opensProjectScreen(role) ? { label: HOME_LABEL, href: HOME_HREF[role] } : todayPlace(role);
+  // The way back: Projects, whose card opens this record, for every role.
+  const home = { label: HOME_LABEL, href: HOME_HREF[role] };
   // An id no project has (one added in another tab, a mistyped link, a sample address after the
   // sample was cleared): a plain card and the way back, never the tabs of nothing.
   if (!p) return <NotFoundCard place="Project" words="This project is not in the portal" back={home} />;
@@ -203,11 +214,8 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
   const base = PROJECT_HREF.project(p.id);
   const tabs: Tab[] = ROLE_TABS[role]
     .filter((key) => key !== "money" || (seesMoney(role) && signedInMoney))
-    .map((key) => ({
-      key,
-      label: key === "overview" && opensProjectScreen(role) ? "Project" : TAB_LABEL[key],
-      path: TAB_PATH[key],
-    }));
+    .filter((key) => signedInMoney || !MONEY_SEGMENTS.has(TAB_PATH[key].replace(/^\//, "").split("/")[0]))
+    .map((key) => ({ key, label: TAB_LABEL[key], path: TAB_PATH[key] }));
   // The first part of the address after the project's own: "stage" for /stage/4.
   const segment = pathname.startsWith(`${base}/`) ? pathname.slice(base.length + 1).split("/")[0] : "";
   // Matched against every tab, so a tab this role may not open is never shown as another.
@@ -215,18 +223,25 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
   const active = tabs.find((t) => t.key === activeKey);
   // A site person who opens a tab that is not theirs by its address reads a card, never the tab:
   // by the screen's role and by whoever signed in, so a remembered role never opens them.
-  // Four tabs or fewer (the site's) stand two by two on a phone instead of scrolling.
-  const few = tabs.length <= 4;
-  const nine = tabs.length > 8;
-  const blocked = (role === "site" || !signedInMoney) && NOT_FOR_SITE.has(segment);
+  const siteEngineer = role === "site" && !firm.isProjectManager(viewer.id);
+  // A site person sees only the houses he is on or manages (Poetry, 19 Dec): another's, opened
+  // by its address, is a card too, once the tab knows who is signed in (the admin viewing the
+  // site's screens sees every house).
+  const notMine = ready && role === "site" && sessionRole !== "admin" && !firm.mayActOnSite(p.id, viewer.id);
+  const blocked =
+    notMine ||
+    (role === "site" && (siteEngineer ? NOT_FOR_SITE_ENGINEER : NOT_FOR_SITE).has(segment)) ||
+    (!signedInMoney && MONEY_SEGMENTS.has(segment));
   const draft = p.phase === "draft";
   const title = projectTitle(p, role);
+  // The specification the house is built to, one line under its name for every role (19 Dec).
+  const sheet = draft ? null : firm.projectSheet(p.id);
   // The panel beside the tabs: the client chat for those in it, the site's photo updates for the
   // site (and the architects and admin, who may read them); finance has neither.
-  const side = !draft && (clientChat || (siteFeed && seesSiteFeed(role)));
+  const side = !draft && !notMine && (clientChat || (siteFeed && seesSiteFeed(role)));
   // On the Project tab the site and the architect read what waits on them here in the head
   // card, beside the name (17 Dec), where the board had room to spare.
-  const waitingHere = !draft && opensProjectScreen(role) && segment === "" && !blocked;
+  const waitingHere = !draft && waitsInHeader(role) && segment === "" && !blocked;
   // A stage's screen sits one level under the project: its way back is to the project, said once
   // here in the head card (the stage screen has no back link of its own).
   const back = segment === "stage" ? { label: title, href: base } : home;
@@ -311,19 +326,6 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
                 >
                   {title}
                 </h1>
-                {/* On a phone the map is one round button beside the name, not a line of its own. The
-                    pin is optional at onboarding: the Project Manager adds it on the first site visit. */}
-                {p.maps && (
-                  <a
-                    href={p.maps}
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label={`${title} on the map`}
-                    className="glass-inner grid size-11 shrink-0 place-items-center rounded-full text-ink hover:bg-white/70 sm:hidden"
-                  >
-                    <Icon name="pin" className="size-5" />
-                  </a>
-                )}
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {ready && p.code && title !== p.code && <span className="glass-chip">{p.code}</span>}
@@ -331,18 +333,14 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
                 <StatusChip tone={draft ? "locked" : p.phase === "handed-over" ? "done" : "progress"}>
                   {draft ? "Draft" : stageChip(p)}
                 </StatusChip>
-                {p.maps && (
-                  <a
-                    href={p.maps}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="link hidden min-h-11 items-center gap-1 px-1 text-13 text-ink-soft sm:inline-flex"
-                  >
-                    <Icon name="pin" className="size-3.5" />
-                    Map
-                  </a>
-                )}
               </div>
+              {sheet?.specName && (
+                <Link href={PROJECT_HREF.sheet(p.id)} className="link inline-flex min-h-9 items-center gap-1.5 self-start text-13 text-ink-soft">
+                  <Icon name="file" className="size-3.5" />
+                  Specification · {sheet.specName}
+                  {sheet.specCode ? ` · ${sheet.specCode}` : ""}
+                </Link>
+              )}
               {waitingHere && instalments}
             </div>
 
@@ -375,45 +373,34 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
           </>
         ) : (
           <>
-            {/* Every tab is in sight, on a phone too: none hides off the edge of a row that
-                scrolls sideways (F68). The site's four pills stand two by two on a phone and in one
-                row of equal widths from 640 px. The office's eight or nine stand in one row where
-                the nav has the room for them all (a container query, so the chat panel beside it
-                counts), and below that in an even grid, four across for eight and three for nine,
-                every row filled and of one height (17 Dec). */}
+            {/* One row of equal-width tabs for every role and any count (19 Dec): each tab takes an
+                equal share, so the row is always filled. Below about 40rem of nav (a container
+                query, so the chat panel beside it counts) each tab keeps a minimum width and the
+                row scrolls sideways. */}
             <nav aria-label="Project record" className="glass @container mt-4 rounded-3xl p-1">
-              <ul
-                className={
-                  few
-                    ? "grid grid-cols-2 gap-1 sm:grid-flow-col sm:auto-cols-fr sm:grid-cols-none"
-                    : nine
-                      ? "grid auto-rows-fr grid-cols-3 gap-1 @min-[36rem]:flex @min-[36rem]:gap-0.5"
-                      : "grid auto-rows-fr grid-cols-4 gap-1 @min-[50rem]:flex @min-[50rem]:gap-0.5"
-                }
-              >
+              <ul className="project-tabs flex gap-0.5 overflow-x-auto overscroll-x-contain @max-[40rem]:snap-x">
                 {tabs.map((t) => (
-                  <li key={t.key} className={few ? undefined : nine ? "flex min-w-0 @min-[36rem]:flex-auto" : "flex min-w-0 @min-[50rem]:flex-auto"}>
+                  <li key={t.key} className="flex min-w-[6.5rem] flex-1 basis-0 snap-start @min-[40rem]:min-w-0">
                     <Link
                       href={`${base}${t.path}`}
                       aria-current={t === active ? "page" : undefined}
-                      className={`inline-flex min-h-11 items-center rounded-full text-ink hover:bg-white/60 aria-[current=page]:bg-rosewood aria-[current=page]:font-semibold aria-[current=page]:text-lime ${
-                        few
-                          ? "w-full justify-center whitespace-nowrap px-4 text-15"
-                          : nine
-                            ? // Nine in one row from 36rem, each on one line: the smaller type until 46rem
-                              // keeps "Specification sheet" whole beside the chat panel at 1280 px.
-                              "w-full justify-center px-1.5 py-1 text-center text-13 leading-tight text-balance @min-[36rem]:whitespace-nowrap @min-[46rem]:px-2 @min-[46rem]:text-15 @min-[54rem]:px-3"
-                            : "w-full justify-center px-1.5 py-1 text-center text-13 leading-tight text-balance sm:text-15 @min-[50rem]:whitespace-nowrap @min-[50rem]:px-3"
-                      }`}
+                      className="inline-flex min-h-11 w-full items-center justify-center whitespace-nowrap rounded-full px-2 text-15 text-ink hover:bg-white/60 aria-[current=page]:bg-rosewood aria-[current=page]:font-semibold aria-[current=page]:text-lime"
                     >
-
                       {t.label}
                     </Link>
                   </li>
                 ))}
               </ul>
             </nav>
-            <div className="mt-5">{blocked ? <NotOnYourScreens back={{ label: "Project", href: base }} /> : children}</div>
+            <div className="mt-5">{blocked ? (
+              notMine ? (
+                <NotOnYourScreens back={home} words="This house is not one of yours." />
+              ) : (
+                <NotOnYourScreens back={{ label: "Project", href: base }} />
+              )
+            ) : (
+              children
+            )}</div>
           </>
         )}
       </div>
@@ -423,17 +410,17 @@ export function ProjectFrame({ projectId, children }: { projectId: ProjectId; ch
 }
 
 /**
- * What the site reads at the address of a tab that is not theirs (Stages, Estimate, Money, Log):
+ * What the site reads at the address of a tab that is not theirs (Estimate, Money, Log, Team):
  * one plain card and the way back to the project, never the tab underneath.
  */
-function NotOnYourScreens({ back }: { back: { label: string; href: string } }) {
+function NotOnYourScreens({ back, words = "The office keeps this part of the project." }: { back: { label: string; href: string }; words?: string }) {
   return (
     <section className="glass grid justify-items-center gap-3 px-4 py-10 text-center" role="status">
       <span className="grid size-12 place-items-center rounded-full bg-ink/10 text-ink-soft" aria-hidden="true">
         <Icon name="lock" className="size-6" />
       </span>
       <h2 className="max-w-sm text-17 font-semibold text-ink">Not on your screens</h2>
-      <p className="max-w-sm text-15 text-ink-soft">The office keeps this part of the project.</p>
+      <p className="max-w-sm text-15 text-ink-soft">{words}</p>
       <Link href={back.href} className="btn btn-primary min-h-11 px-5 text-15">
         {back.label}
       </Link>
@@ -451,12 +438,13 @@ export function NotForRole({ children }: { children: string }) {
   );
 }
 /**
- * A tab that holds money (Estimate, Money, Stages): drawn only for whoever signed in may see
- * money. The frame already keeps the site out of these tabs; this holds even if a screen is
- * reached another way.
+ * A tab that holds money (Estimate, Money): drawn only for whoever signed in may see money. The
+ * frame already keeps the site out of these tabs; this holds even if a screen is reached another
+ * way. The way back is the role's own Projects.
  */
 export function MoneyOnly({ children }: { children: ReactNode }) {
   const sees = useSeesMoney();
-  if (!sees) return <NotOnYourScreens back={{ label: HOME_LABEL, href: HOME_HREF.site }} />;
+  const role = useStaffRole();
+  if (!sees) return <NotOnYourScreens back={{ label: HOME_LABEL, href: HOME_HREF[role] }} />;
   return <>{children}</>;
 }

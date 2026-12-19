@@ -162,8 +162,8 @@ export const seedSiteChangeEvents: SeedEvent<SiteChangeEventBody>[] = [
 ];
 
 /**
- * Iyer Residence: Vikram's instruction to Suresh and Manjunath (10 Nov), not started yet. Bhat
- * Residence: Lakshmi's material change (9 Nov), which Ravi started the same day.
+ * Iyer Residence: Vikram's instruction to Suresh and Harish (10 Nov), not started yet. Bhat
+ * Residence: Lakshmi's material change (9 Nov) to Ravi and Manjunath, which Ravi started the same day.
  */
 export const seedInstructionEvents: SeedEvent<InstructionEventBody>[] = [
   {
@@ -175,7 +175,7 @@ export const seedInstructionEvents: SeedEvent<InstructionEventBody>[] = [
     type: "material",
     text: "Use 6-inch blocks for the first floor partition walls",
     material: { material: "blocks", from: "4 inch", to: "6 inch" },
-    to: ["ravi", "manjunath", "suresh"],
+    to: ["ravi", "manjunath"],
     at: "2026-11-09T11:00",
     by: "lakshmi",
   },
@@ -196,7 +196,7 @@ export const seedInstructionEvents: SeedEvent<InstructionEventBody>[] = [
     n: 4,
     type: "do",
     text: "Shift the study window 300 mm right, as in the revised plan",
-    to: ["suresh", "manjunath"],
+    to: ["suresh", "harish"],
     at: "2026-11-10T17:15",
     by: "vikram",
   },

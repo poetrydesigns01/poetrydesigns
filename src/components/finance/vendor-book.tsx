@@ -13,16 +13,19 @@ import { EmptyCard } from "@/components/shared/empty-card";
 import { emptyPlace } from "@/lib/empty-words";
 import { StatusChip } from "@/components/register/status-chip";
 import { Segmented } from "@/components/site/site-kit";
-import { nextId, useDemo, useFirm, useViewer } from "@/lib/demo-store";
+import { useDemo, useFirm, useSessionPerson, useViewer } from "@/lib/demo-store";
 import type { CatalogueItem, PersonId, Vendor } from "@/lib/firm-data";
 import { addDays, formatShortDate } from "@/lib/format";
 import { focusReturn } from "./focus-return";
+import { areasFrom } from "./new-vendor";
 import { numberFrom, perUnit, rateWords } from "./shared";
 import { today } from "@/lib/clock";
 
 // The vendor book: one table of who sells what, where they are, how to reach them and the
 // last rate paid, before GST. Narrowed to one material, the cheapest per size is marked.
-// Anyone in procurement can add a vendor; only the admin can delete one.
+// Anyone in procurement can add a vendor; only the admin can delete one. Each vendor says the
+// areas it serves (Poetry, 19 Dec): on a PO the vendors serving the site's place come first. The
+// procurement lead and the accountant change a vendor's areas here ("Serves", Edit).
 
 const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
@@ -34,8 +37,8 @@ function rateUnit(item: CatalogueItem): string {
   return item.unit;
 }
 
-type Draft = { name: string; area: string; phone: string; gstin: string; material: string; sub: string; rate: string; on: string };
-const emptyDraft = (): Draft => ({ name: "", area: "", phone: "", gstin: "", material: "", sub: "", rate: "", on: today() });
+type Draft = { name: string; area: string; serves: string; phone: string; gstin: string; material: string; sub: string; rate: string; on: string };
+const emptyDraft = (): Draft => ({ name: "", area: "", serves: "", phone: "", gstin: "", material: "", sub: "", rate: "", on: today() });
 
 function AddVendor({ person, onDone }: { person: PersonId; onDone: () => void }) {
   const demo = useDemo();
@@ -64,15 +67,14 @@ function AddVendor({ person, onDone }: { person: PersonId; onDone: () => void })
     setErrors(next);
     if (Object.keys(next).length > 0 || !item) return;
 
-    const { record } = demo;
-    const base = { name: draft.name.trim(), gstin, phone: draft.phone.trim(), area: draft.area.trim() };
+    const { addVendor } = demo;
+    const base = { name: draft.name.trim(), gstin, phone: draft.phone.trim(), area: draft.area.trim(), areas: areasFrom(`${draft.serves},${draft.area}`) };
     const rates = [{ material: item.id, sub: draft.sub, rate, unit: rateUnit(item), on: draft.on }];
     pause.start({
       what: `${base.name}, added to the vendor book`,
       origin: submitRef.current,
       commit: () => {
-        const vendor: Vendor = { id: nextId("vendor"), ...base, rates };
-        record({ kind: "vendor.added", vendor, by: person });
+        if (!addVendor({ ...base, rates }, person)) return;
         setDraft(emptyDraft());
         setErrors({});
         onDone();
@@ -97,6 +99,9 @@ function AddVendor({ person, onDone }: { person: PersonId; onDone: () => void })
         </Field>
         <Field label="Area" error={errors.area}>
           <input className={field} autoComplete="off" value={draft.area} onChange={(e) => set({ area: e.target.value })} />
+        </Field>
+        <Field label="Serves" hint="Areas it delivers to, commas between.">
+          <input className={field} autoComplete="off" placeholder="Jayanagar, Peenya" value={draft.serves} onChange={(e) => set({ serves: e.target.value })} />
         </Field>
         <Field label="Phone" error={errors.phone}>
           <input className={field} type="tel" autoComplete="off" value={draft.phone} onChange={(e) => set({ phone: e.target.value })} />
@@ -228,6 +233,7 @@ export function VendorBook() {
                       <Icon name="pin" className="size-3" />
                       {v.area}
                     </span>
+                    <ServesLine vendor={v} />
                   </span>
                 ),
               },
@@ -291,5 +297,66 @@ export function VendorBook() {
         )}
       </div>
     </>
+  );
+}
+
+/** "Serves Jayanagar, Peenya", and for the procurement lead and the accountant an Edit that changes the list. */
+function ServesLine({ vendor }: { vendor: Vendor }) {
+  const demo = useDemo();
+  const firm = useFirm();
+  const pause = usePause();
+  const me = useViewer("finance");
+  const actor = useSessionPerson() ?? me.id;
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(vendor.areas.join(", "));
+  const [error, setError] = useState("");
+  const person = firm.person(actor);
+  const may = !!person && person.role === "finance" && (firm.postHolders.procurementLead?.includes(actor) || person.access.includes("finance"));
+  if (!editing)
+    return (
+      <span className="flex flex-wrap items-center gap-x-2 text-13 font-normal text-ink-soft">
+        <span>Serves {vendor.areas.join(", ") || "–"}</span>
+        {may && (
+          <button type="button" className="link inline-flex min-h-11 items-center" aria-label={`Edit the areas ${vendor.name} serves`} onClick={() => setEditing(true)}>
+            Edit
+          </button>
+        )}
+      </span>
+    );
+  return (
+    <form
+      className="grid gap-2 py-1 font-normal"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (pause.pending !== null) return;
+        const areas = areasFrom(text);
+        if (areas.length === 0) {
+          setError("Write at least one area.");
+          return;
+        }
+        setError("");
+        const { setVendorAreas } = demo;
+        pause.start({
+          what: `${vendor.name} serves ${areas.join(", ")}`,
+          origin: event.currentTarget,
+          commit: () => {
+            if (setVendorAreas(vendor.id, areas, actor)) setEditing(false);
+          },
+        });
+      }}
+    >
+      <Field label="Serves" hint="Areas, commas between." error={error}>
+        <input className={field} autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} />
+      </Field>
+      <span className="flex flex-wrap gap-2">
+        <button type="submit" className="btn btn-glass min-h-11 px-4 text-15" aria-disabled={pause.pending !== null}>
+          Save
+        </button>
+        <button type="button" className="btn btn-quiet min-h-11 px-4 text-15" onClick={() => setEditing(false)}>
+          Cancel
+        </button>
+      </span>
+    </form>
   );
 }

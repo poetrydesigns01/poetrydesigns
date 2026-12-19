@@ -30,7 +30,7 @@ import {
 // long each waited on them (the average and the worst), what is overdue on them now, and for
 // business development and the Project Heads, client feedback (NPS, with its count). The
 // Score column is the drawing score of an architect and the delay score of the site team (the
-// Project Manager and his project engineers), each named under its ring. Sorted by the delay by
+// Project Manager and his site engineers), each named under its ring. Sorted by the delay by
 // default; each name opens a printable report. The juniors' task record follows.
 
 type Key = "tasks" | "onTimePercent" | "late" | "avgRevisions";
@@ -63,7 +63,7 @@ export function PerformancePage() {
   const admin = viewerIdOf("admin", demo.session);
   // Architect scores: the admin's own screen, but never for a junior architect signed in on it.
   const seesScores = useShowsScores(admin);
-  // Site delay scores: the same, never for a project engineer signed in on it.
+  // Site delay scores: the same, never for a site engineer signed in on it.
   const seesSiteScores = useShowsSiteScores(admin);
   const [periodId, setPeriodId] = useState<PeriodId>("cycle");
   const [teamSort, setTeamSort] = useState<TeamSort>("delay");

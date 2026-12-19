@@ -367,7 +367,7 @@ function ReminderCard({ rule }: { rule: SiteReminderRule }) {
 function EmailsTab() {
   const firm = useFirm();
   // The examples read as the real ones do, from the first house being built (else the first
-  // opened one): its name, code, client, project engineer and stage come from data, never fixed.
+  // opened one): its name, code, client, site engineer and stage come from data, never fixed.
   const sample = firm.projects.find((p) => p.phase === "building") ?? firm.projects.find((p) => p.phase !== "draft") ?? null;
   // With no house yet, the examples speak of "your client's home" and greet no one by name.
   const sampleName = sample?.name ?? "your client's home";

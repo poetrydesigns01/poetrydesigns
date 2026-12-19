@@ -18,7 +18,8 @@ import { completeWords, leadsHeadline, leadsSplitWords, urgentWords, waitingHead
 // The staff's first page (Poetry, 7 Dec): the projects a person holds, as cards to pick from.
 // Each card is the project's picture, its name (business development reads the code), its
 // stage in a few words, how far the whole job has got, the number of the viewer's Today rows on
-// it, and a few small markers. Picking a card sets the role's project scope and opens Today.
+// it, and a few small markers. Picking a card sets the role's project scope and opens the project
+// (Poetry, 19 Dec: one project structure for every role, projects list then project).
 // This module works the cards out from the finished firm: the list is hierarchy.ts'
 // assignedProjects, the count is today-count.ts' rows, the progress and the site markers are
 // the stage board's (site-stages.ts). Pure; no clock.
@@ -44,6 +45,10 @@ type CardMarkerKind =
   | "feedback"
   /** The client has not signed in yet: "Not signed in". */
   | "invite"
+  /** An instalment is in full and its stage waits for procurement's green signal (Poetry, 19 Dec): "Green signal to give". */
+  | "signal"
+  /** A site chased a material request procurement has not ordered (Poetry, 19 Dec): "Request escalated". */
+  | "material-escalation"
   /** Nobody of the viewer's line is on a project being built (the head of a line's cards only): "No site engineer yet". */
   | "unassigned";
 
@@ -64,7 +69,7 @@ const CARD_MARKERS: Record<StaffRole, CardMarkerKind[]> = {
  * order) and, for the lead, nobody of his line on a site. Never the accountant's payment
  * markers, which are not theirs to act on (step 1, D6).
  */
-const FINANCE_PROCUREMENT_MARKERS: CardMarkerKind[] = ["stage-open", "unassigned"];
+const FINANCE_PROCUREMENT_MARKERS: CardMarkerKind[] = ["material-escalation", "signal", "stage-open", "unassigned"];
 
 /** One project on the first page. */
 export type ProjectCard = {
@@ -101,7 +106,7 @@ export type ProjectCard = {
   lineWords: string;
   /** The viewer may hand it down (the head of a line or the admin). Show the Assign control only when demo.mayDelegate agrees. */
   canDelegate: boolean;
-  /** Where the card opens, after demo.setScope(role, projectId): the project screen for the site and the architect (12 Dec), the role's Today for everyone else. */
+  /** Where the card opens, after demo.setScope(role, projectId): the project's own page, for every role (19 Dec). */
   href: string;
 };
 
@@ -194,6 +199,12 @@ function allMarkers(firm: Firm, p: ProjectView): CardMarker[] {
     out.push({ kind: "payment", words: overdue ? "Payment overdue" : "Payment due", tone: overdue ? "late" : "waiting" });
   }
   if (pays.some((s) => s.state === "client-paid")) out.push({ kind: "confirm", words: "Payment to confirm", tone: "waiting" });
+  // Procurement's (Poetry, 19 Dec): a green signal to give, and a request the site chased.
+  if (pays.some((s) => s.awaitingSignal)) out.push({ kind: "signal", words: "Green signal to give", tone: "waiting" });
+  const chased = firm.requests.some(
+    (r) => r.projectId === p.id && r.escalations.length > 0 && r.approval === "approved" && (r.status === "New" || r.status === "Seen" || r.status === "PO in part"),
+  );
+  if (chased) out.push({ kind: "material-escalation", words: "Request escalated", tone: "late" });
   const late = firm.drawings.filter((d) => d.projectId === p.id && (d.overdue || d.correcting)).length;
   if (late > 0) out.push({ kind: "drawing", words: late === 1 ? "1 drawing late" : `${late} drawings late`, tone: "late" });
   const requests = firm.clientRequests.filter((r) => r.projectId === p.id);
@@ -268,7 +279,7 @@ export function deriveHome(firmOf: () => Firm): HomeApi {
         line: on,
         lineWords: lineWordsOf(line, on),
         canDelegate: firm.canDelegate(person, p.id),
-        href: role === "site" || role === "architect" ? PROJECT_HREF.project(p.id) : TODAY_HREF[role],
+        href: PROJECT_HREF.project(p.id),
       };
     });
     cache.set(key, list);

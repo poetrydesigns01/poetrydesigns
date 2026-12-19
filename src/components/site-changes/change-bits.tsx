@@ -11,7 +11,7 @@ import type { ChatImage } from "@/lib/firm-data";
 import { datePart, formatShortDate } from "@/lib/format";
 
 // The small parts every client change screen shares (the client's stage list and Changes page,
-// the staff change page, the Stages tab): the hold line with its day counter, the steps as a
+// the staff change page, the project's stages): the hold line with its day counter, the steps as a
 // short list, the client's photo, and the card a role sees where a screen is not theirs.
 
 function subscribeHash(onChange: () => void) {

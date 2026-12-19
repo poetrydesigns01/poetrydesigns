@@ -292,7 +292,7 @@ export type SiteChangeMessage = {
   by: PersonId;
   byName: string;
   first: string;
-  /** The site (the Project Manager and project engineers), the architects, or the office (BD, admin). */
+  /** The site (the Project Manager and site engineers), the architects, or the office (BD, admin). */
   side: "site" | "architect" | "office";
 };
 
@@ -551,7 +551,8 @@ export function deriveSiteChanges(input: SiteChangesInput): SiteChangeApi {
     if (!me || !me.active || me.role !== "finance") return false;
     return isAccounts(me) || isProcurementLead(by) || !!projectOf(projectId)?.team.procurement.includes(by);
   };
-  const siteOn = (projectId: ProjectId, by: PersonId) => mayActOnSite(projectOf(projectId), personOf(by)) || input.projectManagerOf(projectId) === by;
+  const siteOn = (projectId: ProjectId, by: PersonId) =>
+    mayActOnSite(projectOf(projectId), personOf(by), (id) => !!personOf(id)?.active) || input.projectManagerOf(projectId) === by;
   /** Who may do it, whatever the step. */
   const who = (c: SiteChangeRecord, action: SiteChangeAction, by: PersonId): boolean => {
     const client = input.isClientOf(c.projectId, by) && personOf(by)?.role === "client";

@@ -370,7 +370,7 @@ export type ClientRequestBody = {
   projectId: ProjectId;
   type: ClientRequestType;
   /**
-   * The stage it was raised inside (a workflow stage: the Stages tab's rows and the client's
+   * The stage it was raised inside (a workflow stage: the project's stage rows and the client's
    * own stage list). Older requests have none: the stage in hand on the day it was raised is
    * read instead (see stage-requests.ts).
    */

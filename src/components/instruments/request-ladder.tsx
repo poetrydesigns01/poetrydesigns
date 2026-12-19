@@ -13,7 +13,8 @@ import { useFirm } from "@/lib/demo-store";
 // of who did it and when. The notch it stands at now is written out in full.
 
 const STEPS = ["New", "Seen", "PO in part", "PO sent", "Delivered"] as const;
-const AT: Record<RequestStatus, number> = { New: 0, Seen: 1, "PO in part": 2, "PO uploaded": 3, Delivered: 4 };
+// A request still with the Project Manager (or sent back by him) has not reached procurement: it stands before New.
+const AT: Record<RequestStatus, number> = { "With PM": -1, "Sent back": -1, New: 0, Seen: 1, "PO in part": 2, "PO uploaded": 3, Delivered: 4 };
 
 function firstName(id: string, people: { id: string; first: string }[]): string {
   return people.find((p) => p.id === id)?.first ?? id;

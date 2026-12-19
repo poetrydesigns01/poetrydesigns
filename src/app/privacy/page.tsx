@@ -193,7 +193,7 @@ export default function PrivacyPage() {
             <Section id="who-can-see-it">
               <List
                 items={[
-                  "Your project team at Poetry Designs, each seeing what their role needs: architects work on the designs, the Project Manager and his project engineers on the work and material for their sites, procurement and finance on payments and bills, and our admin on the whole record.",
+                  "Your project team at Poetry Designs, each seeing what their role needs: architects work on the designs, the Project Manager and his site engineers on the work and material for their sites, procurement and finance on payments and bills, and our admin on the whole record.",
                   "Once the portal runs real projects, each client sees their own project and never another client’s.",
                   "Our hosting provider, Vercel, stores and serves the portal for us. Its servers may be outside India.",
                   "Government bodies and courts, when the law requires us to share something.",

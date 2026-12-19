@@ -14,8 +14,8 @@ import { Icon } from "./site-kit";
 // The stage board: the ten construction stages of a site, one tile each, in order. Grey is
 // locked, green is the one open stage, orange is complete. Every tile also says its state in a
 // word and an icon, so the colour is never the only sign. Each tile opens its stage's own
-// screen (Poetry, 12 Dec). A stage opens by itself once the stage before is complete and the
-// office has done its part: nobody has to tell the site. The site's words never name a payment.
+// screen (Poetry, 12 Dec). A stage opens once the stage before is complete and the office has
+// done its part (the money in, then procurement's green signal, 19 Dec): nobody has to tell the site. The site's words never name a payment.
 
 /** The id of the weekly photos section on Today. */
 export const PROGRESS_ANCHOR = "progress";

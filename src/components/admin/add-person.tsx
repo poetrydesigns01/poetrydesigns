@@ -33,8 +33,12 @@ const REFUSED: Record<Exclude<AddPersonResult, { ok: true }>["reason"], { on: ke
 function suggestedLead(firm: ReturnType<typeof useFirm>, role: NewPersonRole | null, senior: boolean | null): PersonId {
   const holder = (post: Parameters<typeof postHolder>[1]) => postHolder(firm, post)?.personId ?? "";
   switch (role) {
-    case "site-engineer":
-      return holder("projectManager");
+    case "site-engineer": {
+      // The Project Manager with the fewest site engineers under him (Poetry, 19 Dec).
+      const pms = (firm.postHolders.projectManager ?? []).filter((id) => firm.person(id)?.active);
+      const under = (id: PersonId) => firm.people.filter((p) => p.active && p.role === "site" && p.lead === id).length;
+      return [...pms].sort((a, b) => under(a) - under(b) || (firm.person(a)?.name ?? a).localeCompare(firm.person(b)?.name ?? b))[0] ?? holder("projectManager");
+    }
     case "architect":
       return senior ? "" : holder("headArchitect");
     case "bd":

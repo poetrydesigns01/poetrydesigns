@@ -11,7 +11,7 @@ import type { ProjectId } from "@/lib/firm-data";
 import type { SiteChangeView } from "@/lib/site-changes";
 import { HoldLine } from "./change-bits";
 
-// A construction stage's client changes on site, inside the stage on the Stages tab, beside the
+// A construction stage's client changes on site, inside the stage on the project's page, beside the
 // client's requests: each one line (what, where it stands, the hold) opening the change page,
 // where its steps and answers are. The site reads the site's words; everyone else the staff's.
 

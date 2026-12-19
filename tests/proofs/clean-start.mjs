@@ -38,6 +38,10 @@ const added = d.addPerson({ name: "Nisha Rao", phone: "+91 98450 11111", email: 
 ok(added.ok && added.token, `addPerson ${JSON.stringify(added)}`);
 const pm = grab().addPerson({ name: "Girish B", phone: "98450 22222", role: "project-manager", senior: true });
 ok(pm.ok && firm().postHolders.projectManager.includes(pm.personId), "new Project Manager joins the post");
+// Poetry, 19 Dec: the site engineer on the houses is a fresh one (Manjunath is a Project Manager now).
+const se = grab().addPerson({ name: "Deepak Shetty", phone: "98450 33333", role: "site-engineer" });
+const SE = se.personId;
+ok(se.ok && firm().person(SE)?.title === "Site engineer" && !firm().isProjectManager(SE), `a fresh Site engineer ${SE}`);
 ok(grab().setPost("procurementLead", ["divya"]) === true, "set procurement lead to Divya (finance)");
 ok(grab().setPost("procurementLead", ["prakash"]) === true, "back to Prakash");
 ok(grab().setPost("headArchitect", ["suresh"]) === false, "a site person cannot be Head Architect");
@@ -47,7 +51,7 @@ const rp = grab().addRunningProject({
   owners: [{ name: "Kiran Shetty", phone: "+91 99000 12345", email: "kiran.shetty@example.com" }, { name: "Asha Shetty", phone: "", email: "" }],
   category: "city-villa", layout: "bdA", plotNo: "77", contractValue: 6000000, planStart: "2026-03-02", currentStage: "m3", stagePercent: 40,
   issuedDrawings: [], instalments: [{ n: 1, amount: 1062000, on: "2026-05-01", utr: "UTR123" }, { n: 3, amount: 300000, on: "2026-09-01" }],
-  spend: { 0: 200000, 1: 900000, 2: 800000 }, head: added.personId, projectManager: pm.personId, engineer: "manjunath",
+  spend: { 0: 200000, 1: 900000, 2: 800000 }, head: added.personId, projectManager: pm.personId, engineer: SE,
 });
 ok(rp.ok, `addRunningProject ${JSON.stringify(rp)}`);
 let f = firm();
@@ -67,7 +71,7 @@ ok(!!draftId, `createDraft ${draftId}`);
 const s1 = grab().saveDraftStep(draftId, 1, { clients: ["Pooja Nair"], email: "pooja.nair@example.com", phone: "+91 98860 55555", address: "Yelahanka", layout: "ylk", plotNo: "9", maps: "", lat: 0, lng: 0, plotPerimeter: 0, underWay: false }, "rohan");
 const s2 = grab().saveDraftStep(draftId, 2, { category: "city-villa", specId: "cb8", area: 2400, rate: 2600, plotArea: 2400, addOns: [], partB: [] }, "rohan");
 const s3 = grab().saveDraftStep(draftId, 3, { agreementFile: "agreement.pdf", signedOn: "2026-12-09" }, "rohan");
-const s4 = grab().saveDraftStep(draftId, 4, { poc: "rohan", head: added.personId, architects: [], engineers: ["manjunath"], procurement: ["prakash"] }, "rohan");
+const s4 = grab().saveDraftStep(draftId, 4, { poc: "rohan", head: added.personId, architects: [], engineers: [SE], manager: pm.personId, procurement: ["prakash"] }, "rohan");
 ok(s1 && s2 && s3 && s4, "draft steps saved");
 const dv = firm().drafts.find((x) => x.id === draftId);
 console.log("   draft", dv?.stepsDone, dv?.nextStep, dv?.missing, "rate", JSON.stringify(dv?.rateApproval?.state));
@@ -127,7 +131,7 @@ console.log("log", f.log.slice(0, 12).map((l) => l.action).join(" | "));
   ok(r1.ok, `client raises a change: ${r1.changeId}`);
   const C = r1.changeId;
   fx = firm();
-  ok(fx.stageOf(P, n).onHold && rowsOf("manjunath").some((x) => x.id === `hold:${C}`) && rowsOf(head).some((x) => x.id === `change:${C}:review`), "stage on hold, engineer's hold row, Project Head's review row");
+  ok(fx.stageOf(P, n).onHold && rowsOf(SE).some((x) => x.id === `hold:${C}`) && rowsOf(head).some((x) => x.id === `change:${C}:review`), "stage on hold, engineer's hold row, Project Head's review row");
   ok(rowsOf(fx.project(P).team.poc).some((x) => x.id === `change:${C}:talk`), "BD contact's talk row");
   ok(grab().costSiteChange(C, { summary: "Second toilet with a 4-inch block wall and plumbing", amount: 85000 }, head).ok, "architect posts the summary and cost");
   ok(grab().decideSiteChange(C, "approved", undefined, kiran).ok, "client approves");
@@ -144,16 +148,16 @@ console.log("log", f.log.slice(0, 12).map((l) => l.action).join(" | "));
   const nc = grab().raiseSiteChange(P, n, { what: "Sliding gate", where: "Front" }, kiran);
   ok(nc.ok && grab().closeSiteChange(nc.changeId, "The gate is outside this contract.", fx.project(P).team.poc).ok && firm().siteChange(nc.changeId).state === "no-change", "closed by BD with no change");
   const i1 = grab().sendInstruction(P, n, { kind: "do", text: "Redo the rear wall opening for the toilet door" }, head);
-  ok(i1.ok && rowsOf("manjunath").some((x) => x.id === `instruction:${i1.instructionId}`), "architect's instruction reaches the engineer");
-  ok(grab().setInstructionState(i1.instructionId, "doing", undefined, "manjunath").ok && grab().setInstructionState(i1.instructionId, "paused", "Waiting for blocks", "manjunath").ok, "engineer starts and pauses it");
-  ok(grab().setInstructionState(i1.instructionId, "done", undefined, "manjunath").ok && firm().instruction(i1.instructionId).state === "done", "and finishes it");
+  ok(i1.ok && rowsOf(SE).some((x) => x.id === `instruction:${i1.instructionId}`), "architect's instruction reaches the engineer");
+  ok(grab().setInstructionState(i1.instructionId, "doing", undefined, SE).ok && grab().setInstructionState(i1.instructionId, "paused", "Waiting for blocks", SE).ok, "engineer starts and pauses it");
+  ok(grab().setInstructionState(i1.instructionId, "done", undefined, SE).ok && firm().instruction(i1.instructionId).state === "done", "and finishes it");
   const o1 = grab().sendInstruction(P, n, { kind: "hold", text: "Hold the slab shuttering until the toilet drop is marked" }, pmId);
   ok(o1.ok && firm().stageOf(P, n).onHold, "the Project Manager's hold order holds the stage");
   ok(grab().liftInstruction(o1.instructionId, "Marked", pmId).ok && !firm().stageOf(P, n).onHold, "lifted");
   fx = firm();
   const D = fx.drawings.find((d) => d.projectId === P && d.state === "pending" && fx.canUploadDrawing(d.id, head));
   ok(!!D && grab().uploadDrawing(D.id, {}, head) === 1, `architect uploads ${D?.sheet}`);
-  ok(firm().canReceiveDrawing(D.id, pmId) && !firm().canReceiveDrawing(D.id, "manjunath"), "the house's Project Manager accepts, not the engineer");
+  ok(firm().canReceiveDrawing(D.id, pmId) && !firm().canReceiveDrawing(D.id, SE), "the house's Project Manager accepts, not the engineer");
   const flag = grab().flagDrawing(D.id, "error", "Wrong grid line", pmId);
   ok(!!flag && firm().drawing(D.id).openFlag.state === "with-architect", "PM flags it back to the architect");
   const archOf = firm().drawing(D.id).by;
@@ -161,11 +165,11 @@ console.log("log", f.log.slice(0, 12).map((l) => l.action).join(" | "));
   const flag2 = grab().flagDrawing(D.id, "missing", "Note 3 is not on the sheet", pmId);
   ok(!!flag2 && grab().uploadDrawing(D.id, { note: "Note 3 added" }, archOf) === 2, "flagged again, re-uploaded");
   ok(grab().receiveDrawing(D.id, pmId) && firm().drawing(D.id).accepted && !firm().drawing(D.id).openFlag, "PM accepts rev 2");
-  const q = grab().commentDrawing(D.id, "Same footing as the next one?", "query", "manjunath");
+  const q = grab().commentDrawing(D.id, "Same footing as the next one?", "query", SE);
   ok(!!q && rowsOf(archOf).some((x) => x.id === `drawing-query:${q}`) && !!grab().commentDrawing(D.id, "Yes", "reply", archOf), "a query answered");
   fx = firm();
   const alertD = fx.drawings.find((d) => d.projectId === P && d.alert);
-  if (alertD) ok(!!grab().commentDrawing(alertD.id, "", "chase", "manjunath") && firm().drawing(alertD.id).chasedWords.startsWith("Chased by"), `chased ${alertD.sheet}`);
+  if (alertD) ok(!!grab().commentDrawing(alertD.id, "", "chase", SE) && firm().drawing(alertD.id).chasedWords.startsWith("Chased by"), `chased ${alertD.sheet}`);
   else console.log("     (no drawing due within five days on this day to chase)");
   fx = firm();
   for (const person of fx.people.filter((x) => x.role !== "client" && x.active)) {
@@ -176,7 +180,7 @@ console.log("log", f.log.slice(0, 12).map((l) => l.action).join(" | "));
     const delays = fx.delays(person.id);
     const tasks = fx.tasksInbox(person.id);
     const today = tc.todayItems(fx, person.role, person.id, "all");
-    const places = { site: ["/staff/site/tasks", "/staff/site/drawings", "/staff/site/requests"], architect: ["/staff/architect/tasks", "/staff/architect/drawings", "/staff/architect/requests"] }[person.role] ?? [];
+    const places = { site: ["/staff/site/tasks"], architect: ["/staff/architect/tasks", "/staff/architect/team"] }[person.role] ?? [];
     console.log(`   ${person.id.padEnd(10)} today ${today.length} | drawings ${inbox.words} | requests ${reqs.open.length}/${reqs.closed.length} | arch ${arch.open.length}/${arch.closed.length} | tasks ${tasks.summary.words} | notes ${notes.length} | delays ${delays.totals.words} | places ${places.map((h) => tc.placeItems(fx, person.role, person.id, "all", [h]).length).join(",")}`);
     if (person.role === "architect") ok(tc.architectTaskSummary(fx, person.id, "all").total === today.length, `${person.id} task summary adds up to Today`);
     if (person.role === "site") {
@@ -186,12 +190,12 @@ console.log("log", f.log.slice(0, 12).map((l) => l.action).join(" | "));
   }
   for (const p of fx.projects) {
     fx.roleStages(p.id);
-    for (let k = 1; k <= 10; k++) fx.stageScreen(p.id, k, "manjunath");
+    for (let k = 1; k <= 10; k++) fx.stageScreen(p.id, k, SE);
     fx.drawingsByStage(p.id);
     fx.projectSheet(p.id);
     fx.siteFeed(p.id);
   }
-  noMoney("site stage screens", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((k) => { const sc = fx.stageScreen(P, k, "manjunath"); return [sc.clockWords, sc.row, sc.changes.map((x) => [x.siteWords, x.holdWords]), sc.instructions.map((x) => x.text)]; }));
+  noMoney("site stage screens", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((k) => { const sc = fx.stageScreen(P, k, SE); return [sc.clockWords, sc.row, sc.changes.map((x) => [x.siteWords, x.holdWords]), sc.instructions.map((x) => x.text)]; }));
   noMoney("project sheet", fx.projectSheet(P));
   ok(fx.customerDelay(P).days >= 0 && fx.siteChanges(P).length === 3, `changes on the house: ${fx.siteChanges(P).map((x) => x.state).join(", ")}; ${fx.customerDelay(P).words}`);
   const back = JSON.parse(store.get(KEY)); back.session = { id: "shalini.murthy", role: "admin", name: "Shalini Murthy" }; store.set(KEY, JSON.stringify(back));

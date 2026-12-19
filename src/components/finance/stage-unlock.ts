@@ -5,10 +5,11 @@ import type { Firm } from "@/lib/firm";
 import type { ProjectId } from "@/lib/firm-data";
 import type { Tone } from "@/lib/portal";
 
-// What recording an instalment does on site. Instalment n opens stage n: the stage unlocks by
-// itself the moment the money is recorded in full (and the stage before it is complete), so
-// finance never has to tell the site. These are the words Money in shows beside an instalment
-// and in the form that records it.
+// What recording an instalment does on site. Instalment n opens stage n, in two steps (Poetry,
+// 19 Dec): the accountant records the money in full, then procurement gives the green signal on
+// the stage's Money tab, and the stage opens for the site once the stage before it is complete.
+// These are the words the stage's Money tab shows beside the instalment and in the form that
+// records it.
 
 type StageUnlock = {
   n: number;
@@ -17,9 +18,9 @@ type StageUnlock = {
   /** On the instalment's row: "Opens stage 5", "Opens stage 5 after stage 4", "Stage 5 open". */
   chip: string;
   tone: Tone;
-  /** Recording the rest in full opens the stage at once. */
+  /** Recording the rest in full readies the stage for procurement's green signal. */
   opens: boolean;
-  /** In the form, for the full amount: "Opens stage 5 for the site: First floor roof slab." */
+  /** In the form, for the full amount: "Stage 5 then waits for procurement's green signal: First floor roof slab." */
   full: string;
   /** In the form, for less than the full amount. */
   part: string;
@@ -40,20 +41,31 @@ export function stageUnlock(firm: Firm, projectId: ProjectId, n: number): StageU
     return { ...base, chip: `Stage ${n} open`, tone: "done", opens: false, full: `Stage ${n} is open for the site.`, part: "" };
   }
   const part = `Stage ${n} stays locked until the rest is in.`;
+  // Paid in full: the stage waits for procurement's green signal.
+  if (stage.lockedBy.signal) {
+    return {
+      ...base,
+      chip: "Paid · waiting for the green signal",
+      tone: "waiting",
+      opens: false,
+      full: stage.lockedBy.stageBefore ? `Paid. Stage ${n} opens after ${before(n)} and procurement's green signal.` : `Paid. Stage ${n} waits for procurement's green signal.`,
+      part: "",
+    };
+  }
   // The sign-up advance holds stage 1 as well: this instalment alone does not open it.
   if (stage.lockedBy.signUp) {
-    return { ...base, chip: `Opens stage ${n} after the sign-up`, tone: "locked", opens: false, full: `Stage ${n} then opens by itself once the sign-up is received.`, part };
+    return { ...base, chip: `Opens stage ${n} after the sign-up`, tone: "locked", opens: false, full: `Stage ${n} then waits for the sign-up and procurement's green signal.`, part };
   }
   if (stage.lockedBy.payment && !stage.lockedBy.stageBefore) {
-    return { ...base, chip: `Opens stage ${n}`, tone: "progress", opens: true, full: `Opens stage ${n} for the site: ${stage.work}.`, part };
+    return { ...base, chip: `Readies stage ${n}`, tone: "progress", opens: true, full: `Stage ${n} then waits for procurement's green signal: ${stage.work}.`, part };
   }
   if (stage.lockedBy.payment) {
     return {
       ...base,
-      chip: `Opens stage ${n} after ${before(n)}`,
+      chip: `Readies stage ${n} after ${before(n)}`,
       tone: "locked",
       opens: false,
-      full: `Stage ${n} then opens by itself once ${before(n)} is complete.`,
+      full: `Stage ${n} then opens once ${before(n)} is complete and procurement gives the green signal.`,
       part,
     };
   }
@@ -62,7 +74,7 @@ export function stageUnlock(firm: Firm, projectId: ProjectId, n: number): StageU
     chip: `Stage ${n} waits on ${before(n)}`,
     tone: "locked",
     opens: false,
-    full: `Paid. Stage ${n} opens by itself once ${before(n)} is complete.`,
+    full: `Paid and signalled. Stage ${n} opens once ${before(n)} is complete.`,
     part: "",
   };
 }

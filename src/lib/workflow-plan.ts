@@ -374,6 +374,11 @@ export type PlanStageView = {
    * whatever its instalment says (owed, or part in), so it is never locked behind it. The day it joined.
    */
   openedBefore: string | null;
+  /**
+   * The day procurement gave the green signal for its instalment (Poetry, 19 Dec), or null. A
+   * construction milestone opens on the signal, not on the money alone (firm.clearedOn).
+   */
+  clearedOn: string | null;
   /** Milestones 1 to 9: the week the tracker marks for the engineer's check, the week before the next instalment (to confirm with Poetry). */
   checkWeek: number | null;
   /** Monday of `checkWeek`. */
@@ -398,6 +403,11 @@ type PlanFacts = {
   today: string;
   /** When instalment n (0 is the sign-up) was received in full, or null. */
   paidOn: (n: number) => string | null;
+  /**
+   * When procurement gave the green signal for instalment n (Poetry, 19 Dec), or null. What opens a
+   * construction milestone's gate; without it the money alone does (older callers).
+   */
+  clearedOn?: (n: number) => string | null;
   /** A running project's stage in hand as it joined (milestone n): the day it joined, else null. Opens its gate as a payment would. */
   openedBefore?: (milestone: number) => string | null;
   /** When the site marked construction milestone n done (event stage.done), or null. */
@@ -449,7 +459,7 @@ export function planProgress(plan: ProjectPlan, progress: PlanProgressSeed | und
     if (percent >= 100) {
       return view("done", 100, seed?.startedOn ?? t.plannedStart, update ? update.at.slice(0, 10) : t.plannedEnd);
     }
-    const gateOpen = t.milestone === null || !!facts.paidOn(t.milestone) || !!facts.openedBefore?.(t.milestone);
+    const gateOpen = t.milestone === null || !!(facts.clearedOn ?? facts.paidOn)(t.milestone) || !!facts.openedBefore?.(t.milestone);
     if (!gateOpen) return view("locked", percent);
     const startedOn = percent > 0 ? (seed?.startedOn ?? update?.at.slice(0, 10)) : undefined;
     return view(percent > 0 ? "in-progress" : "not-started", percent, startedOn);
@@ -491,7 +501,9 @@ export function planProgress(plan: ProjectPlan, progress: PlanProgressSeed | und
     const reportedPercent = s.milestone !== null && !allDone ? (facts.stagePercent?.(s.milestone) ?? null) : null;
     const instalment = s.milestone;
     const openedBefore = instalment !== null && !allDone ? (facts.openedBefore?.(instalment) ?? null) : null;
-    const gateOpen = instalment === null || !!facts.paidOn(instalment) || !!openedBefore;
+    // The green signal opens it (Poetry, 19 Dec); the instalment task itself is done once paid.
+    const clearedOn = instalment !== null ? ((facts.clearedOn ?? facts.paidOn)(instalment) ?? null) : null;
+    const gateOpen = instalment === null || !!clearedOn || !!openedBefore;
     const dates = stageDates(plan, s.id);
     let state: PlanStageState = allDone ? "done" : started ? "current" : "upcoming";
     // A construction milestone counts as under way only once work on site has begun.
@@ -535,6 +547,7 @@ export function planProgress(plan: ProjectPlan, progress: PlanProgressSeed | und
       instalment,
       locked,
       openedBefore,
+      clearedOn,
       checkWeek: s.checkWeek ?? null,
       checkDate: s.checkWeek ? weekStart(plan, s.clock, s.checkWeek) : null,
       tasks: mine,

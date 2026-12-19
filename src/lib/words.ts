@@ -220,6 +220,8 @@ export function completeWords(percent: number): string {
 
 /** The request's status as a person reads it. The internal value "PO uploaded" reads "PO sent". */
 export const REQUEST_STATUS_WORDS = {
+  "With PM": "With the Project Manager",
+  "Sent back": "Sent back",
   New: "New",
   Seen: "Seen",
   "PO in part": "PO in part",

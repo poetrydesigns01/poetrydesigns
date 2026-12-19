@@ -35,7 +35,7 @@ import type { WorkflowStageId } from "@/lib/workflow-template";
 // and emails; the project type and spec; the layout and plot number (they make the code); the
 // contract value; when the plan started (a past date is fine); the stage in hand and how far it
 // has got (tap the stage); the drawings already issued; the instalments received; spend so far
-// per stage as one lump each; and the Project Head, Project Manager and project engineer. On save
+// per stage as one lump each; and the Project Head, Project Manager and site engineer. On save
 // the project opens with the earlier stages done and paid, without a drawing gate, tasks or
 // photo weeks for them, and the client sees those as "Before the portal". Each owner with an
 // email gets a sign-in and an invite. Then "Add another".
@@ -85,6 +85,7 @@ const PROBLEM_FIELD: Record<RunningProjectProblem, ErrorKey> = {
   date: "date",
   stage: "stage",
   head: "head",
+  team: "form",
   instalment: "instalments",
 };
 
@@ -218,7 +219,14 @@ function RunningProjectForm({ onAdded, backHref }: { onAdded: (id: ProjectId) =>
   const [paid, setPaid] = useState<PaidRow[]>([]);
   const [spend, setSpend] = useState<Record<number, string>>({});
   const [head, setHead] = useState<PersonId>(postHolder(firm, "headArchitect")?.personId ?? "");
-  const [manager, setManager] = useState<PersonId>(postHolder(firm, "projectManager")?.personId ?? "");
+  // The Project Manager running the fewest active houses, as onboarding suggests (Poetry, 19 Dec).
+  const [manager, setManager] = useState<PersonId>(() => {
+    const live = firm.projects.filter((p) => p.phase !== "draft" && p.phase !== "handed-over");
+    const ranked = postHoldersOf(firm, "projectManager")
+      .map((h) => ({ id: h.personId, n: live.filter((p) => p.team.manager === h.personId).length, name: h.name }))
+      .sort((a, b) => a.n - b.n || a.name.localeCompare(b.name));
+    return ranked[0]?.id ?? "";
+  });
   const [engineer, setEngineer] = useState<PersonId>("");
   const [poc, setPoc] = useState<PersonId>(postHolder(firm, "businessHead")?.personId ?? "");
   const [name, setName] = useState("");
@@ -889,7 +897,7 @@ function RunningProjectForm({ onAdded, backHref }: { onAdded: (id: ProjectId) =>
               ))}
             </select>
           </Field>
-          <Field label="Project engineer" htmlFor={`${ids}-engineer`}>
+          <Field label="Site engineer" htmlFor={`${ids}-engineer`}>
             <select id={`${ids}-engineer`} className={`${field} cursor-pointer`} value={engineer} onChange={(e) => setEngineer(e.target.value)}>
               <option value="">Nobody yet</option>
               {siteTeam

@@ -19,7 +19,7 @@ import { REQUEST_TYPE_WORDS } from "@/lib/stage-requests";
 import { useProjectViewer } from "./viewer";
 
 // Client requests for more advisory hours or a change, routed to the Project Head. Only the
-// client raises them, inside a stage: the Stages tab shows each stage's requests inside it,
+// client raises them, inside a stage: the project's stages show each stage's requests inside it,
 // the head's desk lists them across projects. Each row: what was asked, by whom, how long it
 // has waited and where it stands. The head (or the admin) approves with the fee worked out on
 // the spot, declines with a reason, or escalates a commercial question to the client's BD
@@ -68,7 +68,7 @@ export function RequestRow({
   const canEscalate = mayAct && r.open && !r.escalation?.open && r.waitingOn !== "bd";
   // The BD person it was escalated to settles it in place, as on their Escalations page.
   const canSettle = viewer.role === "bd" && !!r.escalation?.open && r.escalation.to === viewer.id;
-  // Finance bills the fee on Money in, where every architect fee is billed.
+  // Finance bills the fee on the project's Money tab, under Architect fees (Poetry, 19 Dec).
   const toBill = viewer.role === "finance" && r.waitingOn === "finance";
   const waited = r.open && r.waitingSince ? waitedDaysOf(r.waitingSince) : null;
   const sub = [
@@ -143,7 +143,7 @@ export function RequestRow({
 
       {toBill && (
         <p className="mt-2">
-          <Link href={`${DESK_HREF.financeMoney}#fees-heading`} className="btn btn-glass min-h-11 px-4 text-15">
+          <Link href={DESK_HREF.projectFees(r.projectId)} className="btn btn-glass min-h-11 px-4 text-15">
             Bill
           </Link>
         </p>

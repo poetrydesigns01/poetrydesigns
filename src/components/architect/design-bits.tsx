@@ -4,7 +4,7 @@
 import type { RevisionView } from "@/lib/firm";
 import type { Tone } from "@/lib/portal";
 
-// A recommended change's state as a chip tone. Shared by the desk and the Stages tab.
+// A recommended change's state as a chip tone. Shared by the desk and the Changes tab.
 
 export function changeTone(status: RevisionView["status"]): Tone {
   if (status === "approved") return "done";

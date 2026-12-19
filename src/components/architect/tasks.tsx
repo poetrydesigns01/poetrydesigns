@@ -22,14 +22,17 @@ import { emptyPlace } from "@/lib/empty-words";
 import { type ProjectId } from "@/lib/firm-data";
 import { datePart, hours } from "@/lib/format";
 import { ARCHITECT_PLACE_HREF } from "@/lib/staff-routes";
+import { ARCHITECT_DRAWING_PREFIXES, ARCHITECT_REQUEST_PREFIXES } from "@/lib/today-count";
 import { isOpen, taskChip, taskRank, useArchitect } from "./common";
+import { ClientRequests, DrawingsToDo } from "./tasks-sections";
 import { dayTime, Empty, IconArrow, IconChat, IconClock, IconUpload, Panel, rowBtn } from "./glass-ui";
 import { thisWeek } from "@/lib/clock";
 
 // The architect's Tasks (Poetry, 12 Dec, D14; one count rule, 14 Dec). The headline is the work
 // waiting on him here, the same rows the rail's Tasks badge counts: the tasks set to him and his
-// juniors' hand-ins to review, each handed in or reviewed in its row. Drawings live in Drawings
-// (the drawings to upload, what the Project Manager has still to accept). Then the orders the
+// juniors' hand-ins to review, each handed in or reviewed in its row. Since 19 Dec it also holds
+// what Drawings and My requests held (tasks-sections.tsx): the client requests (#requests) and
+// the drawings to do (#drawings), each with its own rows of the badge. Then the orders the
 // Project Manager sent on the houses he heads, which he may lift; "Sent by you": his
 // instructions, stop / pause / hold orders and material changes with where each stands, and
 // "Send instruction" (?send=1&project=&stage= opens it filled for a house and stage); his hours;
@@ -68,9 +71,14 @@ function ArchitectTasksBody({ ask }: { ask: SendAsk | null }) {
   // Only houses he holds now, as his Today and badges count them (heldRow): a house he was taken off is not his work.
   const held = new Set(firm.assignedProjects("architect", me.id).map((p) => p.id));
 
-  // ---- The work set to him (or his junior's to review) waiting now: the rows the rail's Tasks badge counts ----
+  // ---- The work waiting on him now: the rows the rail's Tasks badge counts, by section ----
   const rows = placeRows(firm, "architect", me.id, [ARCHITECT_PLACE_HREF.tasks], me.scope);
   const inRows = new Set(rows.map((r) => r.id));
+  const startsWith = (prefixes: string[]) => (x: { id: string }) => prefixes.some((p) => x.id.startsWith(p));
+  const requestRows = rows.filter(startsWith(ARCHITECT_REQUEST_PREFIXES));
+  const drawingRows = rows.filter(startsWith(ARCHITECT_DRAWING_PREFIXES));
+  const taskRows = rows.filter((x) => !requestRows.includes(x) && !drawingRows.includes(x));
+  const holdsAny = firm.assignedProjects("architect", me.id).length > 0;
 
   // ---- Older studio tasks still open: handed in from their row (a task listed above is not listed again) ----
   const other = firm.tasks
@@ -119,17 +127,21 @@ function ArchitectTasksBody({ ask }: { ask: SendAsk | null }) {
     <>
       <StaffBoard place="Tasks" headline={rows.length > 0 ? `${rows.length} waiting on you` : "Nothing waiting"} primary={send} />
       <div className="mt-6 grid gap-4 lg:mt-8">
-        {rows.length > 0 && (
+        {taskRows.length > 0 && (
           <InboxSection
             id="tasks-waiting"
             title="For you"
             icon="pencil"
-            count={rows.length}
-            rows={rows.map((item) => (
+            count={taskRows.length}
+            rows={taskRows.map((item) => (
               <WaitingRow key={item.id} item={item} action={item.id.startsWith("task:") ? <TaskRowAction itemId={item.id} person={me.id} /> : undefined} />
             ))}
           />
         )}
+
+        {(holdsAny || requestRows.length > 0) && <ClientRequests me={me.id} scope={me.scope} rows={requestRows} />}
+
+        {(holdsAny || drawingRows.length > 0) && <DrawingsToDo me={me.id} scope={me.scope} rows={drawingRows} />}
 
         {toLift.length > 0 && (
           <Panel id="tasks-orders" title="Orders on your projects">

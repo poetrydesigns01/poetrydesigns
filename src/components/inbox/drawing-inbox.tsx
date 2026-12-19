@@ -16,7 +16,7 @@ import { InboxIcon, InboxRow, StateChip, type InboxIconName } from "./inbox-kit"
 // The drawings that need someone (Poetry, 12 Dec, D14, D15), as inbox rows: late, due within
 // five days (the site may chase the architect), to accept (the Project Manager), flagged back,
 // questions; for the architect, to upload, flags and questions to answer, design sheets to
-// revise. Each row opens the stage screen at the drawing (a design sheet: the design shelf).
+// revise. Each row opens the stage screen at the drawing (a design sheet: its row in the project's Drawings tab).
 
 const KIND: Record<DrawingInboxKind, { icon: InboxIconName; words: string }> = {
   late: { icon: "alert", words: "Late" },

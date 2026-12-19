@@ -15,7 +15,7 @@ export function generateStaticParams() {
   return sampleProjectParams();
 }
 
-// The overview is named "Project" and each tab "Project · Stages" on the server, whatever the
+// The first tab is named "Project" and each other tab "Project · Drawings" on the server, whatever the
 // id, so no title waits on the address. The frame renames the browser tab to the project's name
 // (its code for business development) once the tab's records are read.
 export const metadata: Metadata = {

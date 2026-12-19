@@ -3,12 +3,13 @@
  */
 "use client";
 
+import { useState } from "react";
 import { Count, Empty, Initials, Panel } from "@/components/admin/glass-kit";
 import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
 import type { ArchitectMember, ArchitectStrengths, ArchitectSuggestion } from "@/lib/desk";
 import { useDemo, useFirm, useSeesArchitectScores, useSessionPerson } from "@/lib/demo-store";
-import { templateOf, type PersonId, type ProjectId } from "@/lib/firm-data";
+import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { datePart, formatShortDate } from "@/lib/format";
 import { ProjectSiteTeam } from "./site-team";
 import { useProjectViewer } from "./viewer";
@@ -19,9 +20,12 @@ import { daysText } from "@/lib/words";
 // they have worked on, how often their drawings pass first time and how fast they turn work
 // round. Invite asks the junior first; Assign puts them on at once. The studio's Team page
 // stays the place to watch each person's work. Then the site team: the Project Manager and the
-// project engineers under him on this project. How each architect works (turnaround, first-time
+// site engineers under him on this project. How each architect works (turnaround, first-time
 // passes) is for the Project Head, the senior architects and the admin only; everyone else reads
-// the names (Poetry, 12 Dec: scores for seniors and the Project Head).
+// the names (Poetry, 12 Dec: scores for seniors and the Project Head). Poetry, 19 Dec, decluttered:
+// the juniors who fit best wait behind "Find a better fit", the house's kind is not said again
+// (it is in the header), and the site team is the same rows as the site's (sign-ins for those
+// who may see them).
 
 /** Two or three facts that say why someone fits: "4 city villas · 3.2 days turnaround · 80% first time". */
 export function fitFacts(s: ArchitectStrengths, suggestion?: ArchitectSuggestion): string[] {
@@ -46,6 +50,7 @@ export function ProjectTeam({ projectId }: { projectId: ProjectId }) {
   const viewer = useProjectViewer();
   const seesScores = useSeesArchitectScores(viewer.id);
   const me = useSessionPerson();
+  const [finding, setFinding] = useState(false);
   const p = firm.project(projectId);
   if (!p || p.phase === "draft") return null;
 
@@ -58,9 +63,9 @@ export function ProjectTeam({ projectId }: { projectId: ProjectId }) {
   const showsFacts = canManage || seesScores;
   const by: PersonId = viewer.admin ? demo.actor("admin") : viewer.id;
   const ranked = firm.suggestArchitects(projectId);
-  const suggestions = canManage && p.phase !== "handed-over" ? ranked : [];
+  const suggests = canManage && p.phase !== "handed-over" && ranked.length > 0;
+  const suggestions = suggests && finding ? ranked : [];
   const mine = team.members.find((m) => m.personId === viewer.id && m.state === "invited");
-  const kind = templateOf(p.category).name;
   const firstOf = (id: PersonId) => firm.person(id)?.first ?? id;
 
   const act = (what: string, origin: HTMLElement, commit: () => void) => {
@@ -111,7 +116,16 @@ export function ProjectTeam({ projectId }: { projectId: ProjectId }) {
       {mine && <InviteCard projectId={projectId} invite={mine} />}
 
       <div className={`grid items-start gap-5 ${suggestions.length > 0 ? "lg:grid-cols-2" : ""}`}>
-        <Panel title="Architects" aside={<span className="glass-chip">{kind}</span>}>
+        <Panel
+          title="Architects"
+          aside={
+            suggests ? (
+              <button type="button" className="btn btn-glass min-h-11 px-4 text-15" aria-expanded={finding} onClick={() => setFinding(!finding)}>
+                {finding ? "Close" : "Find a better fit"}
+              </button>
+            ) : undefined
+          }
+        >
           <ul className="grid gap-1">
             <li className="glass-row flex items-center gap-3 px-3 py-2.5">
               <Initials name={head?.name ?? team.head} />

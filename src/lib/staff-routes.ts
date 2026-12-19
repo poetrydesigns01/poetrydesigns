@@ -51,37 +51,56 @@ export function homeHref(role: unknown): string {
 
 // ---- The site's and the architect's places (Poetry, 12 Dec) ----
 
-/** The site rail's list places (engineer and Project Manager): instructions and holds, urgent drawings, material requests. */
+/**
+ * The site rail's list place (engineer and Project Manager): Tasks, with instructions, holds and
+ * the material requests of their stage tasks. Poetry, 19 Dec: My requests and Drawings left the
+ * rail; a request lives in its stage's Order material tab (stageRequestHref) and drawings in the
+ * stage's and the project's Drawings tabs. next.config.ts sends the old addresses on.
+ */
 export const SITE_PLACE_HREF = {
   tasks: "/staff/site/tasks",
-  drawings: "/staff/site/drawings",
-  requests: "/staff/site/requests",
 } as const;
 
-/** The architect rail's list places: the task sheet and "Sent to site", urgent drawings, requests he handles, the design drawing shelf. */
+/** The id of one material request on its stage screen's Order material tab: "request-MR-2026-0141". */
+export function materialRequestAnchor(no: string): string {
+  return `request-${no}`;
+}
+
+/** A material request where it lives now (Poetry, 19 Dec): its stage's Order material tab, at the request. */
+export function stageRequestHref(r: { no: string; projectId: string; n: number }): string {
+  return `/staff/projects/${r.projectId}/stage/${r.n}#${materialRequestAnchor(r.no)}`;
+}
+
+/**
+ * The architect rail's list place (Poetry, 19 Dec: Projects, Today, Tasks and, for a lead, Team):
+ * Tasks holds his tasks, the drawings to do ("#drawings") and the client requests ("#requests").
+ * The Drawings, My requests and design shelf pages are gone; next.config.ts sends them to Tasks.
+ */
 export const ARCHITECT_PLACE_HREF = {
   tasks: "/staff/architect/tasks",
-  drawings: "/staff/architect/drawings",
-  requests: "/staff/architect/requests",
-  designs: "/staff/architect/designs",
 } as const;
+
+/** The sections of the architect's Tasks page, as anchors. */
+export const ARCHITECT_TASKS_ANCHOR = { drawings: "drawings", requests: "requests" } as const;
 
 /** The id of one instruction or hold on a Tasks page: "instruction-in-e40", "instruction-hold:sc-e12" is written "instruction-hold-sc-e12". */
 export function instructionAnchor(id: string): string {
   return `instruction-${id.replace(/:/g, "-")}`;
 }
 
-/** Money in, the accountant's page. */
-export const MONEY_IN_HREF = "/staff/finance/money";
-
-/** The id of one instalment's row on Money in: "pay-iyer-5" (the sign-up is 0). */
-export function moneyRowAnchor(projectId: string, n: number): string {
-  return `pay-${projectId}-${n}`;
+/**
+ * Where one instalment's money is worked (Poetry, 19 Dec: money in and out moved into each
+ * project, by stage): stage n's Money tab, or the project's Money tab for the sign-up (n 0).
+ * Where an accountant's "Confirm", "Raise the letter" and "Overdue" rows and procurement's
+ * green signal open.
+ */
+export function moneyRowHref(projectId: string, n: number): string {
+  return n >= 1 ? `/staff/projects/${projectId}/stage/${n}#money` : `/staff/projects/${projectId}/money#sign-up`;
 }
 
-/** Money in, at one instalment's row: where an accountant's "Raise the letter" and "Overdue" rows open. */
-export function moneyRowHref(projectId: string, n: number): string {
-  return `${MONEY_IN_HREF}#${moneyRowAnchor(projectId, n)}`;
+/** One request as procurement and accounts work it: on its stage's Requests tab (the same anchor as the site's). */
+export function stageRequestsHref(r: { no: string; projectId: string; n: number }): string {
+  return stageRequestHref(r);
 }
 
 /** The architect's Tasks page with the "Send instruction to site" form open for a house and stage. */

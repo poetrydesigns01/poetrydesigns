@@ -73,11 +73,11 @@ test("F55: a tap that only moves the screen keeps the firm already worked out", 
 });
 
 test("F58: a write is recorded only in the signed-in person's own name", () => {
-  start("sample", PEOPLE.manjunath);
+  start("sample", PEOPLE.ravi);
   const n = eventCount();
   grab().record({ kind: "setup.checked", key: "people", by: "suresh" });
   assert.equal(eventCount(), n, "not in someone else's name");
-  grab().record({ kind: "thread.read", projectId: "iyer", by: "manjunath" });
+  grab().record({ kind: "thread.read", projectId: "bhat", by: "ravi" });
   assert.equal(eventCount(), n + 1, "in his own name it is recorded");
 });
 
@@ -156,7 +156,7 @@ test("F58: the admin never records in a client's name, and her presses from a st
 });
 
 test("F58: a thread is marked read only in the signed-in person's own name", () => {
-  start("sample", PEOPLE.manjunath);
+  start("sample", PEOPLE.ravi);
   const n = eventCount();
   grab().readThread("iyer", "meera");
   assert.equal(eventCount(), n);
@@ -172,4 +172,236 @@ test("F69: the next person to sign in does not inherit the last one's filter or 
   assert.equal(snap().taught.hold, false);
   assert.equal(snap().taught["welcome:meera"], true, "a client's own welcome stays");
   assert.ok(snap().events.length >= 0);
+});
+
+// ---- Poetry, 19 Dec: site engineers' requests, the Project Manager's check, escalation, holds, logins ----
+
+const { ACCOUNTS } = await load("lib/demo-accounts.ts");
+const { addDays } = await load("lib/format.ts");
+const R141 = "MR-2026-0141";
+const request = (no) => firm().requests.find((r) => r.no === no);
+const rowIds = (person) => {
+  const f = firm();
+  return f.attentionFor(person).map((x) => x.id);
+};
+/** Moves the tab's day on, as the next morning would. */
+const nextDay = (days = 1) => {
+  const s = saved();
+  s.day = addDays(s.day, days);
+  store.set(KEY, JSON.stringify(s));
+};
+/** An order from Iyer's open stage 4 (not on hold), by whoever is signed in. */
+const orderIyer = (by, lines, neededBy) => grab().orderStageMaterials("iyer", lines, neededBy ?? firm().stageMaterials("iyer").earliestNeededBy, by);
+
+test("19 Dec: only the house's Project Manager approves a site engineer's request", () => {
+  start("sample", PEOPLE.suresh);
+  assert.equal(request(R141).approval, "pending");
+  assert.equal(grab().approveRequest(R141, undefined, undefined, "suresh"), false, "Suresh is not Bhat's Project Manager");
+  const n = eventCount();
+  grab().record({ kind: "request.approved", no: R141, by: "suresh" });
+  assert.equal(eventCount(), n, "a raw record from his tab is refused too");
+  signIn(PEOPLE.ravi);
+  assert.equal(grab().approveRequest(R141, undefined, undefined, "ravi"), false, "the engineer does not approve his own");
+  signIn(PEOPLE.prakash);
+  assert.equal(grab().approveRequest(R141, undefined, undefined, "prakash"), false, "procurement does not approve");
+  signIn(PEOPLE.manjunath);
+  assert.ok(rowIds("manjunath").includes(`mr-check:${R141}`), "Manjunath's Today asks him to check it");
+  assert.equal(grab().approveRequest(R141, [{ lineId: "0141-1", qty: 0 }], undefined, "manjunath"), false, "a quantity of 0 is refused");
+  assert.equal(grab().approveRequest(R141, [{ lineId: "0141-1", qty: 1200 }], "Enough for the front walls", "manjunath"), true);
+  const r = request(R141);
+  assert.equal(r.approval, "approved");
+  assert.equal(r.approvedQty["0141-1"], 1200);
+  assert.equal(r.status, "New", "procurement's New: approved and not seen");
+  assert.equal(r.siteStatusWords, "PM approved");
+  assert.ok(firm().requestsReaching("prakash").some((x) => x.no === R141), "it reaches procurement now");
+  assert.equal(grab().approveRequest(R141, undefined, undefined, "manjunath"), false, "only once");
+});
+
+test("19 Dec: an engineer's request is unseen by procurement until approved; the Project Manager's own is seen at once", () => {
+  start("sample", PEOPLE.harish);
+  const mine = orderIyer("harish", [{ material: "blocks", sub: "6 inch", qty: 300, section: "regular" }]);
+  assert.ok(mine.ok, JSON.stringify(mine));
+  assert.equal(request(mine.no).status, "With PM");
+  assert.equal(request(mine.no).manager, "suresh");
+  assert.ok(!firm().requestsReaching("prakash").some((x) => x.no === mine.no), "not before Suresh checks it");
+  assert.ok(!rowIds("prakash").some((id) => id.includes(mine.no)), "nothing on procurement's Today either");
+  assert.ok(rowIds("suresh").includes(`mr-check:${mine.no}`), "Suresh's Today asks him to check it");
+  const n = eventCount();
+  grab().record({ kind: "request.seen", no: mine.no, by: "prakash" });
+  assert.equal(eventCount(), n, "procurement cannot mark it seen before the check");
+  signIn(PEOPLE.suresh);
+  const own = orderIyer("suresh", [{ material: "cement", sub: "OPC 43 grade", qty: 40, section: "regular" }]);
+  assert.ok(own.ok, JSON.stringify(own));
+  assert.equal(request(own.no).approval, "approved", "his own needs no check");
+  assert.ok(firm().requestsReaching("prakash").some((x) => x.no === own.no), "procurement sees it at once");
+});
+
+test("19 Dec: sending a request back needs a note, and the engineer is told", () => {
+  start("sample", PEOPLE.harish);
+  const mine = orderIyer("harish", [{ material: "blocks", sub: "6 inch", qty: 300 }]);
+  signIn(PEOPLE.suresh);
+  assert.equal(grab().returnRequest(mine.no, "  ", "suresh"), false, "no note, no send back");
+  assert.equal(grab().returnRequest(mine.no, "Use what is on site first", "suresh"), true);
+  const r = request(mine.no);
+  assert.equal(r.status, "Sent back");
+  assert.equal(r.returnNote, "Use what is on site first");
+  assert.equal(grab().approveRequest(mine.no, undefined, undefined, "suresh"), false, "final: it cannot be approved after");
+  assert.ok(rowIds("harish").includes(`mr-back:${mine.no}`), "Harish's Today says it came back");
+});
+
+test("19 Dec: escalation waits for the check and the time rule, and once a day", () => {
+  start("sample", PEOPLE.harish);
+  const far = addDays(firm().today, 20);
+  const mine = orderIyer("harish", [{ material: "blocks", sub: "6 inch", qty: 300 }], far);
+  assert.equal(grab().escalateRequest(mine.no, undefined, "harish"), false, "not before the Project Manager's check");
+  signIn(PEOPLE.suresh);
+  assert.ok(grab().approveRequest(mine.no, undefined, undefined, "suresh"));
+  signIn(PEOPLE.harish);
+  assert.equal(grab().escalateRequest(mine.no, undefined, "harish"), false, "not on the day it was checked, with its day far off");
+  nextDay();
+  assert.ok(firm().mayEscalate(mine.no, "harish"), "a day on and nobody has seen it");
+  assert.ok(rowIds("harish").includes(`mr-esc-ready:${mine.no}`), "his Today offers it");
+  assert.ok(!firm().mayEscalate(mine.no, "ravi"), "not someone off the house");
+  assert.equal(grab().escalateRequest(mine.no, "Blocks run out on Monday", "harish"), true);
+  assert.equal(grab().escalateRequest(mine.no, undefined, "harish"), false, "not twice in a day");
+  assert.ok(rowIds("prakash").includes(`mr-esc:${mine.no}`), "it reaches the procurement lead");
+  assert.equal(firm().attentionFor("prakash")[0]?.id, `mr-esc:${mine.no}`, "at the top of his Today");
+  assert.ok(rowIds("suresh").includes(`mr-esc:${mine.no}`), "the Project Manager is copied");
+  nextDay();
+  assert.ok(firm().mayEscalate(mine.no, "suresh"), "a day after the last, it may be chased again");
+});
+
+test("19 Dec: a site engineer orders only his stage's Regular and Add-on items; the Project Manager anything", () => {
+  start("sample", PEOPLE.harish);
+  const tiles = orderIyer("harish", [{ material: "tiles", sub: "Vitrified 600 × 600 mm", qty: 100 }]);
+  assert.deepEqual(tiles, { ok: false, reason: "not-in-list" });
+  const addon = orderIyer("harish", [{ material: "chisel", sub: "Standard", qty: 4, section: "addon" }, { material: "blocks", sub: "6 inch", qty: 0 }]);
+  assert.ok(addon.ok, "an Add-on is his to order; a line at 0 is dropped");
+  assert.equal(request(addon.no).lines.length, 1);
+  assert.deepEqual(orderIyer("harish", [{ material: "blocks", sub: "6 inch", qty: 100001 }]), { ok: false, reason: "quantity" }, "the 1,00,000 cap");
+  signIn(PEOPLE.suresh);
+  assert.ok(orderIyer("suresh", [{ material: "tiles", sub: "Vitrified 600 × 600 mm", qty: 100, section: "other" }]).ok, "Something else, for the Project Manager");
+  const list = firm().stageMaterials("iyer");
+  assert.deepEqual(list.addons.map((l) => l.material), ["chisel", "mug", "tub", "micro-cement"], "the default Add-ons");
+});
+
+test("19 Dec: nothing is ordered, moved or posted on a stage on hold", () => {
+  start("sample", PEOPLE.ravi);
+  const f = firm();
+  assert.ok(f.stageOf("bhat", 4).onHold, "Bhat's stage 4 is held by the client's change");
+  const need = f.stageMaterials("bhat").earliestNeededBy;
+  assert.deepEqual(grab().orderStageMaterials("bhat", [{ material: "blocks", sub: "6 inch", qty: 100 }], need, "ravi"), { ok: false, reason: "on-hold" });
+  assert.equal(grab().updateSiteTask("bhat-m4-ff-blocks", 80, {}, "ravi"), false, "no task moves");
+  const posted = grab().postWeeklyProgress("bhat", { stage: 4, percent: 70, remarks: "Walls at lintel", photos: ["blocks", "blocks", "columns", "sand", "steel"] }, "ravi");
+  assert.deepEqual(posted, { ok: false, reason: "on-hold" }, "no photos on it");
+  const n = eventCount();
+  grab().record({ kind: "request.raised", no: "MR-2026-0199", projectId: "bhat", n: 4, neededBy: need, lines: [{ id: "x", material: "blocks", sub: "6 inch", qty: 10, unit: "nos" }], by: "ravi" });
+  grab().record({ kind: "site-task.progress", projectId: "bhat", taskId: "bhat-m4-ff-blocks", percent: 90, by: "ravi" });
+  assert.equal(eventCount(), n, "a raw record is refused too");
+});
+
+test("19 Dec: signing in and out is kept in the record", () => {
+  start("sample", null);
+  const ravi = ACCOUNTS.find((a) => a.id === "ravi.kumar");
+  grab().signIn(ravi);
+  let last = snap().events.at(-1);
+  assert.equal(last.kind, "signed-in");
+  assert.equal(last.by, "ravi");
+  assert.equal(last.account, "ravi.kumar");
+  grab().signOut();
+  last = snap().events.at(-1);
+  assert.equal(last.kind, "signed-out");
+  assert.equal(last.by, "ravi");
+  assert.equal(snap().session, null);
+  const s = firm().signInsOf("ravi")[0];
+  assert.ok(s.out, "the newest session has its sign-out");
+  assert.ok(firm().seesSignIns("manjunath", "ravi", "bhat"), "his Project Manager sees them");
+  assert.ok(firm().seesSignIns("shalini", "ravi"), "the admin sees them");
+  assert.ok(!firm().seesSignIns("harish", "ravi") && !firm().seesSignIns("suresh", "ravi", "bhat"), "another engineer or Project Manager does not");
+});
+
+test("19 Dec: a delivery short of the order shows the shortfall", () => {
+  start("sample", PEOPLE.suresh);
+  const r = request("MR-2026-0136");
+  assert.ok(r.pos.some((po) => po.no === "PO-2026-0418" && !po.receivedAt));
+  assert.ok(grab().receiveOrder("MR-2026-0136", "PO-2026-0418", "suresh", [{ lineId: "0136-1", qty: 400 }, { lineId: "0136-2", qty: 40 }]));
+  const after = request("MR-2026-0136");
+  assert.equal(after.receivedQty["0136-1"], 400);
+  assert.match(after.shortfall ?? "", /400 of 500 kg received/);
+});
+
+// ---- Poetry, 19 Dec, STEP C: procurement and accounts inside each project, by stage ----
+
+const DIVYA = { id: "divya.shenoy", role: "finance", name: "Divya Shenoy" };
+const poFor = (qty, no = "PO-0600") => ({ no, requestNo: R141, projectId: "bhat", n: 4, vendorId: "v01", lines: [{ lineId: "0141-1", qty, rate: 48, gstPercent: 18 }], file: `${no}.pdf (sample)` });
+
+test("19 Dec: Mark seen and Link PO wait for the Project Manager's check and are procurement's alone", () => {
+  start("sample", PEOPLE.prakash);
+  assert.equal(grab().markRequestSeen(R141, "prakash"), false, "not while it is with the Project Manager");
+  assert.equal(grab().linkPo(poFor(100), "prakash"), false, "no PO while it is with the Project Manager");
+  signIn(PEOPLE.manjunath);
+  assert.ok(grab().approveRequest(R141, [{ lineId: "0141-1", qty: 1200 }], undefined, "manjunath"));
+  signIn(DIVYA);
+  assert.equal(grab().markRequestSeen(R141, "divya"), false, "the accountant does not buy");
+  assert.equal(grab().linkPo(poFor(100), "divya"), false);
+  signIn(PEOPLE.ravi);
+  const n = eventCount();
+  grab().record({ kind: "request.seen", no: R141, by: "ravi" });
+  assert.equal(eventCount(), n, "a raw request.seen from the site is refused");
+  signIn(PEOPLE.prakash);
+  assert.ok(grab().markRequestSeen(R141, "prakash"));
+  assert.equal(grab().markRequestSeen(R141, "prakash"), false, "only once");
+  assert.equal(request(R141).siteStatusWords, "Accepted");
+});
+
+test("19 Dec: a PO above the approved quantity is refused", () => {
+  start("sample", PEOPLE.manjunath);
+  assert.ok(grab().approveRequest(R141, [{ lineId: "0141-1", qty: 1200 }], undefined, "manjunath"));
+  signIn(PEOPLE.prakash);
+  assert.ok(grab().markRequestSeen(R141, "prakash"));
+  assert.equal(grab().linkPo(poFor(1201), "prakash"), false, "1,201 of 1,200 approved");
+  const n = eventCount();
+  grab().record({ kind: "po.linked", po: { ...poFor(1500), at: firm().today, by: "prakash" }, by: "prakash" });
+  assert.equal(eventCount(), n, "nor as a raw record");
+  assert.ok(grab().linkPo(poFor(700), "prakash"));
+  assert.equal(request(R141).status, "PO in part");
+  assert.equal(grab().linkPo(poFor(501, "PO-0601"), "prakash"), false, "500 are left, not 501");
+  assert.ok(grab().linkPo(poFor(500, "PO-0601"), "prakash"));
+  assert.equal(request(R141).status, "PO uploaded");
+});
+
+test("19 Dec: the green signal comes after the money in full, from procurement, once; then the stage opens", () => {
+  start("sample", PEOPLE.prakash);
+  assert.equal(grab().giveGreenSignal("iyer", 5, "prakash"), false, "instalment 5 is not in yet");
+  signIn(DIVYA);
+  const left = firm().payments("iyer").find((s) => s.n === 5).outstanding;
+  assert.ok(grab().recordReceipt({ projectId: "iyer", n: 5, amount: left, source: "bank", reference: "UTR-5", on: firm().today }, "divya"));
+  assert.equal(firm().stageOf("iyer", 5).lockedBy.signal, true, "paid, waiting for the signal");
+  assert.equal(grab().giveGreenSignal("iyer", 5, "divya"), false, "not by the accountant");
+  const n = eventCount();
+  grab().record({ kind: "stage.cleared", projectId: "iyer", n: 5, by: "divya" });
+  assert.equal(eventCount(), n, "a raw stage.cleared from the accountant's tab is refused");
+  signIn(PEOPLE.suresh);
+  for (const t of firm().siteStage("iyer").tasks.filter((t) => t.track !== "design")) grab().updateSiteTask(t.id, 100, {}, "suresh");
+  assert.ok(grab().completeStage("iyer", 4, { note: "Done" }, "suresh").ok);
+  assert.equal(firm().stageOf("iyer", 5).state, "locked", "stage 4 complete, still no signal");
+  signIn(PEOPLE.prakash);
+  assert.ok(grab().giveGreenSignal("iyer", 5, "prakash"));
+  assert.equal(grab().giveGreenSignal("iyer", 5, "prakash"), false, "only once");
+  assert.equal(firm().stageOf("iyer", 5).state, "open", "open for the site");
+  signIn(PEOPLE.harish);
+  assert.equal(firm().siteStage("iyer").n, 5);
+});
+
+test("19 Dec: the sample's stages open before stay open, and Bhat stage 5 is the one waiting for the signal", () => {
+  start("sample", PEOPLE.prakash);
+  const f = firm();
+  for (const p of f.projects)
+    for (let n = 1; n <= 10; n++) {
+      const s = f.stageOf(p.id, n);
+      if (s && s.state !== "locked") assert.ok(f.clearedOn(p.id, n) || f.plan(p.id)?.stages.find((x) => x.milestone === n)?.openedBefore, `${p.id} stage ${n}`);
+    }
+  const waiting = f.paymentStages.filter((s) => s.awaitingSignal).map((s) => `${s.projectId}:${s.n}`);
+  assert.deepEqual(waiting, ["bhat:5"]);
+  assert.equal(f.payments("bhat").find((s) => s.n === 5).clientStatus, "Payment received · work starts soon");
 });

@@ -358,7 +358,7 @@ export function requestHref(task: SiteTaskView, m?: TaskMaterialView): string {
     q.set("need", m.neededBy);
   }
   const search = q.toString();
-  return `${PROJECT_HREF.stage(task.projectId, task.n)}${search ? `?${search}` : ""}#${STAGE_SECTION.order}`;
+  return `${PROJECT_HREF.stage(task.projectId, task.n)}${search ? `?${search}` : ""}#${STAGE_SECTION.materials}`;
 }
 
 export type Summary = { words: string; tone: Tone };
@@ -369,9 +369,11 @@ export function materialSummary(ms: TaskMaterialView[], firm?: Firm): Summary | 
   if (toRequest.length > 0) return { words: `${toRequest.length} to request`, tone: toRequest.some((m) => m.short) ? "late" : "waiting" };
   const sent = ms.filter((m) => m.status === "in-procurement");
   if (sent.length > 0) {
-    // Procurement has not opened any of them yet: "Requested", so a slow answer shows; "Accepted" once opened.
-    const unseen = firm ? sent.every((m) => !requestOf(m, firm)?.seenAt) : false;
-    return { words: unseen ? SITE_WORDS.requested : SITE_WORDS.accepted, tone: "waiting" };
+    // Still with the Project Manager (19 Dec), then not opened by procurement ("PM approved"), then "Accepted".
+    const asked = firm ? sent.map((m) => requestOf(m, firm)) : [];
+    if (asked.some((r) => r?.approval === "pending")) return { words: "With PM", tone: "waiting" };
+    const unseen = firm ? asked.every((r) => !r?.seenAt) : false;
+    return { words: unseen ? "PM approved" : SITE_WORDS.accepted, tone: "waiting" };
   }
   // The site's own words, the same on the stage, the task and the request (audit F54).
   if (ms.some((m) => m.status === "po-sent")) return { words: SITE_WORDS.dispatched, tone: "progress" };
@@ -397,7 +399,7 @@ export function drawingSummary(task: SiteTaskView): Summary | null {
 }
 
 /** The request a material line was sent on, if any. */
-function requestOf(m: TaskMaterialView, firm: Firm): RequestView | undefined {
+function requestOf(m: TaskMaterialView, firm: Firm): Pick<RequestView, "queued" | "siteStatus" | "siteStatusWords" | "pos" | "sentAt" | "at" | "seenAt" | "approval"> | undefined {
   return m.requestNo ? firm.requests.find((r) => r.no === m.requestNo) : undefined;
 }
 
@@ -426,23 +428,25 @@ export function ResourceBadge({ icon, name, summary }: { icon: IconName; name: s
 // ---- Requests ----
 
 /**
- * How a request stands, in the words and tone of a chip: the site's own four words (Requested,
- * Accepted, Dispatched, Received), as on its steps and its stage (audit F54); procurement keeps
- * its own (New, Seen, PO sent, Delivered).
+ * How a request stands, in the words and tone of a chip: the site's own words (Poetry, 19 Dec:
+ * With PM, PM approved, Accepted, Ordered, Received, Sent back), as on its steps and its stage
+ * (audit F54); procurement keeps its own (New, Seen, PO sent, Delivered).
  */
-export function requestStatus(r: RequestView): Summary {
+export function requestStatus(r: Pick<RequestView, "queued" | "siteStatus" | "siteStatusWords" | "pos" | "sentAt" | "at">): Summary {
   if (r.queued) return { words: "Not sent", tone: "locked" };
   if (r.siteStatus === "received") return { words: r.siteStatusWords, tone: "done" };
+  if (r.siteStatus === "returned") return { words: r.siteStatusWords, tone: "late" };
+  if (r.siteStatus === "with-pm") return { words: r.siteStatusWords, tone: "waiting" };
   if (r.siteStatus === "dispatched" || r.pos.length > 0) return { words: r.siteStatusWords, tone: "progress" };
   const tone: Tone = procurementDays(r) > 3 ? "late" : "waiting";
   return { words: r.siteStatusWords, tone };
 }
 
 /** The site's words for a request's steps. */
-const SITE_WORDS = { requested: "Requested", accepted: "Accepted", dispatched: "Dispatched", received: "Received" } as const;
+const SITE_WORDS = { requested: "Requested", accepted: "Accepted", dispatched: "Ordered", received: "Received" } as const;
 
 /** Days from sending to the first PO, or to today while there is none: how quickly procurement answered. */
-export function procurementDays(r: RequestView): number {
+export function procurementDays(r: Pick<RequestView, "pos" | "sentAt" | "at">): number {
   const sent = datePart(r.sentAt || r.at);
   const firstPo = r.pos.map((po) => datePart(po.at)).sort()[0];
   return Math.max(0, daysBetween(sent, firstPo ?? today()));

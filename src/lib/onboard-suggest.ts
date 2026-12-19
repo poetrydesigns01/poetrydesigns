@@ -24,6 +24,8 @@ export type TeamSuggestion = {
   head: SuggestedPerson | null;
   /** The active site engineer (not a Project Manager) with the fewest active projects. */
   engineer: SuggestedPerson | null;
+  /** The active Project Manager running the fewest active houses (Poetry, 19 Dec). */
+  manager: SuggestedPerson | null;
   /** The procurement lead, else the procurement person with the fewest projects. */
   procurement: SuggestedPerson | null;
   /** None: the Project Head adds architects later. */
@@ -75,8 +77,8 @@ export function buyersOf(firm: Pick<Firm, "people">): Person[] {
 /**
  * The suggested team and hours for a draft (B). Point of contact: the draft's maker (BD), else
  * the Business Head. Project Head: the active senior architect with the fewest active projects as
- * head. Site engineer: the active site engineer, not a Project Manager, with the fewest active
- * projects. Procurement: the procurement lead, else the buyer with the fewest projects.
+ * head. Project Manager: the one running the fewest active houses. Site engineer: the active
+ * site engineer, not a Project Manager, with the fewest active projects. Procurement: the procurement lead, else the buyer with the fewest projects.
  * Architects: none. Hours: the project type's, else DEFAULT_HOURS. A tie goes by name.
  */
 export function suggestTeam(firm: FirmPart, draft: SuggestDraft): TeamSuggestion {
@@ -104,6 +106,9 @@ export function suggestTeam(firm: FirmPart, draft: SuggestDraft): TeamSuggestion
   const engineers = active("site").filter((p) => !managers.has(p.id));
   const engineerPick = seeded ? null : fewest(engineers, (p) => live.filter((x) => x.team.engineers.includes(p.id)).length);
   const engineer = engineerPick ? pick(engineerPick.person, fewestWords(engineerPick.n)) : null;
+  // The Project Manager running the fewest houses (named on them as their manager).
+  const managerPick = seeded ? null : fewest(active("site").filter((p) => managers.has(p.id)), (p) => live.filter((x) => x.team.manager === p.id).length);
+  const manager = managerPick ? pick(managerPick.person, fewestWords(managerPick.n)) : null;
 
   const lead = postHolder(firm, "procurementLead");
   const leadPerson = lead ? firm.people.find((p) => p.id === lead.personId) : undefined;
@@ -122,17 +127,20 @@ export function suggestTeam(firm: FirmPart, draft: SuggestDraft): TeamSuggestion
     architects: [],
     engineers: engineer ? [engineer.personId] : [],
     procurement: procurement ? [procurement.personId] : [],
+    ...(manager ? { manager: manager.personId } : {}),
   };
   const reasons: Partial<Record<TeamField, string>> = { hours: hours.reason };
   if (poc) reasons.poc = poc.reason;
   if (head) reasons.head = head.reason;
   if (engineer) reasons.engineers = engineer.reason;
+  if (manager) reasons.manager = manager.reason;
   if (procurement) reasons.procurement = procurement.reason;
   const credits = { before: hours.before, during: hours.during };
   return {
     poc,
     head,
     engineer,
+    manager,
     procurement,
     architects: [],
     hours,

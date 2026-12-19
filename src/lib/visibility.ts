@@ -9,7 +9,7 @@ import { seedRecords } from "./seed";
 // for now the architects); the Net cost only for business development, finance and the admin;
 // the client chat only for the admin, business development, the architects and the house's
 // client; the site updates feed (photos and videos) for the site, the architects and the admin.
-// The site (the Project Manager and the project engineers) never sees a rupee figure, an
+// The site (the Project Manager and the site engineers) never sees a rupee figure, an
 // instalment, a payment, the contract value, a rate or the Net cost. Pure: screens ask through
 // the hooks in demo-store.tsx (useSeesMoney, useSeesNetCost, useSeesClientChat).
 
@@ -83,7 +83,10 @@ export function seesSiteFeed(viewer: Viewer, people?: PeopleLookup): boolean {
   return role === "site" || role === "architect" || role === "admin";
 }
 
-/** Who may post in the client chat: the same people who see it (the site and finance never post there). */
+/**
+ * Who may post in the client chat (Poetry, 19 Dec): only the architects and business development
+ * talk to the client, and the client herself. The admin reads it; the site and finance never see it.
+ */
 export function postsInClientChat(role: StaffRole | "client" | null | undefined): boolean {
-  return role === "admin" || role === "bd" || role === "architect" || role === "client";
+  return role === "bd" || role === "architect" || role === "client";
 }

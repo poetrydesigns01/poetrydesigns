@@ -15,16 +15,16 @@ import type { TaskView } from "@/lib/firm";
 import { type PersonId } from "@/lib/firm-data";
 import { datePart } from "@/lib/format";
 import { AssignForm } from "./assign-form";
-import { ProjectRow } from "./project-row";
 import { isOpen, juniorsOf, taskChip, taskRank, useArchitect } from "./common";
 import { dayTime, Empty, IconArrow, Panel, rowBtn } from "./glass-ui";
 import { ReviewPanel } from "./review-panel";
 import { thisWeek } from "@/lib/clock";
 
-// A senior architect's team, to watch each person: assign a task, the juniors' tasks as one
-// table with reviews answered in their rows, where each junior is strong,
-// the drawing scores (the Head Architect sees every architect with a green
-// status or a flag; another senior their own), and the projects this head runs. A junior's
+// A senior architect's team, to watch each person (decluttered, Poetry 19 Dec): "Assign a task"
+// opens the form, the juniors' tasks as one table with filter chips and reviews answered in their
+// rows, and the drawing scores (the Head Architect sees every architect with a green status or a
+// flag; another senior their own), each with where that person is strong as a short tag. A
+// project's own team is on its Team tab. A junior's
 // Team is their own due dates and delays: juniors never see a score. Juniors are put on a
 // project, or invited, from that project's Team tab.
 
@@ -96,10 +96,6 @@ export function ArchitectTeam() {
     .sort((a, b) => taskRank(a) - taskRank(b) || (a.dueAt ?? "").localeCompare(b.dueAt ?? ""));
   const inReview = tasks.filter((t) => t.status === "submitted").length;
   const late = tasks.filter((t) => isOpen(t) && t.overdue).length;
-
-  const headed = firm.projects.filter(
-    (p) => p.phase !== "draft" && p.phase !== "handed-over" && p.team.head === me.id,
-  );
 
   return (
     <>
@@ -226,58 +222,15 @@ export function ArchitectTeam() {
           {scoreRows.length === 0 && <p className="px-1 text-15 text-ink-soft">No drawing scores yet.</p>}
           <ul className="grid grid-cols-1 gap-1 lg:grid-cols-2">
             {scoreRows.map((r) => (
-              <li key={r.personId} className="min-w-0">
+              <li key={r.personId} className="grid min-w-0 gap-1">
                 <ScoreRow person={r.personId} status={r.status} reasons={r.reasons} href={scoreHref(r.personId)} />
+                {/* Where each one is strong, from the work recorded, as a short tag under the score (19 Dec). */}
+                {strengthWords(r.personId) && <span className="px-3 text-13 text-ink-soft">{strengthWords(r.personId)}</span>}
               </li>
             ))}
           </ul>
         </Panel>
 
-        <div className="grid items-start gap-4 min-[1200px]:grid-cols-2">
-          {/* Where each junior is strong, from the work recorded. The fixed "last 90 days"
-              figures are gone: they disagreed with the drawing score above. */}
-          <Panel title="Strengths">
-            {juniors.length === 0 ? (
-              <Empty>No juniors yet</Empty>
-            ) : (
-              <ul className="grid grid-cols-1 gap-1">
-                {juniors.map((j) => {
-                  const words = strengthWords(j.id);
-                  return (
-                    <li key={j.id} className="glass-inner grid gap-0.5 p-3">
-                      <span className="text-15 font-semibold text-ink">{j.name}</span>
-                      <span className="text-13 text-ink-soft">{words || "Nothing recorded yet"}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Panel>
-
-          <Panel title="Project teams">
-            {headed.length === 0 ? (
-              <Empty>No projects</Empty>
-            ) : (
-              <ul className="grid grid-cols-1 gap-1">
-                {headed.map((p) => {
-                  const team = firm.architectTeam(p.id);
-                  const invited = team.members.filter((m) => m.state === "invited").length;
-                  const names = team.members
-                    .filter((m) => m.state === "assigned")
-                    .map((m) => firm.person(m.personId)?.first ?? m.personId);
-                  return (
-                    <li key={p.id}>
-                      <ProjectRow project={p} href={`/staff/projects/${p.id}/team`}>
-                        <span className="text-13 text-ink-soft">{names.length > 0 ? names.join(" · ") : "No juniors"}</span>
-                        {invited > 0 && <StatusChip tone="waiting">{`${invited} invited`}</StatusChip>}
-                      </ProjectRow>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Panel>
-        </div>
       </div>
     </>
   );

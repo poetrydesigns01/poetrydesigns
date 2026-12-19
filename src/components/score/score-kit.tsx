@@ -25,7 +25,7 @@ import { daysText } from "@/lib/words";
 //
 // The site team's delay score (firm.siteScoreFor: stage timelines 70, Saturday photos 30)
 // draws with the same ring: SiteScoreFigures and SiteScoreFormula are its parts. Only the
-// Project Manager and the admin see one (useShowsSiteScores); a project engineer never does.
+// Project Manager and the admin see one (useShowsSiteScores); a site engineer never does.
 
 /** The architect's own page: their score, its parts and the drawings behind it (due dates and delays for a junior). */
 export function scoreHref(person: PersonId): string {
@@ -45,7 +45,7 @@ export function useShowsScores(viewer: PersonId): boolean {
 
 /**
  * Whether this tab shows site delay scores, viewed as `viewer`: the Project Manager and the
- * admin, never a project engineer signed in. Never in the server's copy either, which is drawn
+ * admin, never a site engineer signed in. Never in the server's copy either, which is drawn
  * before the tab's session is known.
  */
 export function useShowsSiteScores(viewer: PersonId): boolean {

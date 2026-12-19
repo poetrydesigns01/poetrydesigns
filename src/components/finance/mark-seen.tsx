@@ -9,7 +9,7 @@ import type { PersonId } from "@/lib/firm-data";
 import { focusReturn } from "./focus-return";
 
 // "Mark seen": one tap, then the five-second pause, then the request is stamped Seen and
-// the project engineer's ladder moves on. The button is set aside (not disabled) while a pause
+// the site engineer's ladder moves on. The button is set aside (not disabled) while a pause
 // runs, so Cancel can hand focus back to it.
 
 export function MarkSeen({
@@ -32,15 +32,14 @@ export function MarkSeen({
       aria-disabled={pause.pending !== null}
       onClick={(event) => {
         if (pause.pending !== null) return;
-        const { record } = demo;
+        const { markRequestSeen } = demo;
         // Once seen, this button leaves its row: focus follows the row to where it now sits.
         const restore = focusReturn(event.currentTarget, `mr:${no}`);
         pause.start({
           what: `${no}, marked seen`,
           origin: event.currentTarget,
           commit: () => {
-            record({ kind: "request.seen", no, by: person });
-            restore();
+            if (markRequestSeen(no, person)) restore();
           },
         });
       }}

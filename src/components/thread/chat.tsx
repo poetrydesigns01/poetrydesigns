@@ -120,8 +120,10 @@ export function Chat({
   const others = people.filter((id) => id !== viewer).map((id) => firm.person(id)?.first ?? id);
   const members = [...others.slice(0, 4), ...(others.length > 4 ? [`+${others.length - 4}`] : []), "You"].join(", ");
   const Heading = heading;
-  // Only the people of the client chat write in it: never the site or finance.
-  const writes = postsInClientChat(firm.person(viewer)?.role ?? role ?? null);
+  // Only the architects, business development and the client write in it (19 Dec): the admin
+  // reads it, and the site and finance never see it.
+  const writerRole = firm.person(viewer)?.role ?? role ?? null;
+  const writes = postsInClientChat(writerRole);
 
   return (
     <section className={`glass flex flex-col overflow-hidden chat-fill-${fill}`} aria-label={title}>
@@ -248,7 +250,7 @@ export function Chat({
         </div>
       </div>
 
-      {writes && (
+      {writes ? (
         <ChatComposer
           projectId={projectId}
           by={viewer}
@@ -256,6 +258,8 @@ export function Chat({
             stick.current = true;
           }}
         />
+      ) : (
+        writerRole === "admin" && <p className="border-t border-ink/10 px-4 py-3 text-13 text-ink-soft">Only the architects and BD write to the client.</p>
       )}
 
       <Lightbox

@@ -92,6 +92,8 @@ export function currentStage(stages: PaymentStageView[]): PaymentStageView | und
 const ODD_LAST = "[&>*:last-child:nth-child(odd)]:col-span-2 sm:[&>*:last-child:nth-child(odd)]:col-span-1";
 
 const STAT_COLS = {
+  // Two side by side at every width (the project facts: the contract and the handover).
+  2: "",
   3: `${ODD_LAST} sm:grid-cols-3`,
   4: `${ODD_LAST} lg:grid-cols-4`,
   // Three over two on a six-column grid from 640 px, so the second row has no hole.
@@ -99,7 +101,7 @@ const STAT_COLS = {
 } as const;
 
 /** A row of stat cards. Two to a row on a phone; an odd last card takes the whole row there. */
-export function Stats({ cols, label, children }: { cols: 3 | 4 | 5; label: string; children: ReactNode }) {
+export function Stats({ cols, label, children }: { cols: 2 | 3 | 4 | 5; label: string; children: ReactNode }) {
   return (
     <section aria-label={label} className={`grid grid-cols-2 gap-3 ${STAT_COLS[cols]}`}>
       {children}

@@ -16,7 +16,7 @@ import { PROJECT_HREF } from "@/lib/project-routes";
 
 // Beside every tab of a staff project page: the client chat for the people in it (the admin,
 // business development, the house's architects), the site updates feed for the site (the
-// Project Manager and the project engineers: the photos and videos the site team posted, no
+// Project Manager and the site engineers: the photos and videos the site team posted, no
 // text box), and both behind a two-way switch for those who read both (the house's architects,
 // the admin). Finance gets neither (Poetry, 12 Dec). From 1280 px it is a panel on the right,
 // always in view; below that a button opens it as its own screen (/staff/projects/<id>/updates),

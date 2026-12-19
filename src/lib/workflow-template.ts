@@ -16,20 +16,20 @@
 // - Inspection & Audit and Handover carry no weeks in the tracker; each is given one week
 //   after construction week 48 (weeks 49 and 50).
 // - Rows with both a DESIGN and an ENGINEERING task share one manager pair in the track map,
-//   and the template keeps the workbook's pair on both: the Project Engineer manages the
-//   Project Initiation drawings, the milestone 1 MEP drawings (the Project Architect
+//   and the template keeps the workbook's pair on both: the Project Manager (the workbook's
+//   "Project Engineer") manages the Project Initiation drawings, the milestone 1 MEP drawings (the Project Architect
 //   supporting) and the selections of milestones 2 to 9 (no architect named). To confirm
 //   with Poetry: in the portal the drawing or selection itself is prepared and uploaded by
 //   the architect, with the engineer supporting (`portal` on the task). Plans give the work
 //   by `portal`; the workflow screen shows the workbook's owners.
 // - The tracker marks one week inside milestones 1 to 9, the week before each instalment
 //   (construction weeks 7, 11, 13, 17, 19, 24, 26, 35 and 40), and fills the Project
-//   Engineer's team row there. Read as the engineer's check of the work before Accounts &
+//   Manager's team row there (the workbook's "Project Engineer"). Read as the engineer's check of the work before Accounts &
 //   Finance raises the instalment: to confirm with Poetry. Kept as `checkWeek` on the stage.
 // - "Plumbing finals" is a tracker row across the build with no task in the track map; it is
 //   kept as a track (WORKFLOW_TRACKS), not as a task.
 
-/** Who does a task: the client, the business team, accounts and finance, the project architect or the project engineer. */
+/** Who does a task: the client, the business team, accounts and finance, the project architect or the site (the Project Manager and his site engineers). */
 export type WorkflowRole = "client" | "business" | "finance" | "architect" | "site";
 
 /** design: drawings and selections. engineering: work on site. payment: money in. approval: sign-offs. */
@@ -77,7 +77,7 @@ export type WorkflowTask = {
   /**
    * Who does it in the portal, when that differs from the workbook's manager and support:
    * the architect prepares and uploads the drawings and selections the workbook gives the
-   * Project Engineer. A decision to confirm with Poetry; `manager` and `support` stay the workbook's.
+   * Project Manager (the workbook's "Project Engineer"). A decision to confirm with Poetry; `manager` and `support` stay the workbook's.
    */
   portal?: { manager: WorkflowRole; support: WorkflowRole[] };
 };
@@ -97,7 +97,7 @@ export type WorkflowStage = {
   to: number;
   /**
    * Milestones 1 to 9: the week the tracker marks inside the milestone, the week before its
-   * instalment falls due. Read as the Project Engineer's check of the work; to confirm with Poetry.
+   * instalment falls due. Read as the Project Manager's check of the work; to confirm with Poetry.
    */
   checkWeek?: number;
   tasks: WorkflowTask[];
@@ -157,7 +157,7 @@ function receipt(n: number): WorkflowTask {
 }
 
 /**
- * A drawing or client selection the workbook gives the Project Engineer (`support`: the
+ * A drawing or client selection the workbook gives the Project Manager, its "Project Engineer" (`support`: the
  * Project Architect for initiation and milestone 1, nobody for milestones 2 to 9). In the
  * portal the architect prepares it with the engineer supporting; see `portal`.
  */
@@ -175,7 +175,7 @@ function selection(
 
 const DRAWINGS = "Technical drawings & documentation";
 
-/** Site work, managed by the Project Engineer. */
+/** Site work, managed by the Project Manager (the workbook's "Project Engineer"). */
 function work(id: string, name: string, support: WorkflowRole[] = [A]): WorkflowTask {
   return task(id, name, "engineering", S, support);
 }

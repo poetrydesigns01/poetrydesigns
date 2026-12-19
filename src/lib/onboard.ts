@@ -532,7 +532,8 @@ const TEAM_FIELD_WORDS: Record<TeamField, string> = {
   poc: "point of contact",
   head: "Project Head",
   architects: "architects",
-  engineers: "project engineer",
+  engineers: "site engineer",
+  manager: "Project Manager",
   procurement: "procurement",
   hours: "advisory hours",
 };

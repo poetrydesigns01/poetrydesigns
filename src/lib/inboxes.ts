@@ -3,14 +3,15 @@
  */
 import type { InstructionKind } from "./change-data";
 import type { DrawingView } from "./drawings";
-import type { Firm, RequestView } from "./firm";
+import type { Firm, SiteRequestView } from "./firm";
+import { siteRequestView } from "./site-request";
 import type { FirmEvent, PersonId, ProjectId, StaffRole } from "./firm-data";
 import { addDays, datePart, dayCount, daysBetween, listWords } from "./format";
 import type { Tone } from "./portal";
 import { postHolder } from "./posts";
 import { PROJECT_HREF } from "./project-routes";
 import { drawingStageHref } from "./role-screen";
-import { ARCHITECT_PLACE_HREF, instructionAnchor, SITE_PLACE_HREF } from "./staff-routes";
+import { ARCHITECT_PLACE_HREF, instructionAnchor, SITE_PLACE_HREF, stageRequestHref } from "./staff-routes";
 import { todayItems } from "./today-count";
 import { seedRecords } from "./seed";
 import { requestShortName } from "./words";
@@ -70,7 +71,7 @@ export type DrawingInboxItem = {
   chasedWords: string;
   /** The construction stage it goes with (its stage screen); null for a design sheet. */
   n: number | null;
-  /** The stage screen at the drawing; a design sheet: the design shelf. */
+  /** The stage screen at the drawing; a design sheet: its row in the project's Drawings tab. */
   href: string;
 };
 
@@ -85,7 +86,7 @@ export type DrawingsInbox = {
 // ---- Requests ----
 
 /** Material requests as the site follows them: open (not received) and closed (received). */
-export type MyRequests = { open: RequestView[]; closed: RequestView[] };
+export type MyRequests = { open: SiteRequestView[]; closed: SiteRequestView[] };
 
 export type ArchitectRequestItem = {
   id: string;
@@ -160,12 +161,13 @@ export type Delays = { rows: DelayRow[]; totals: DelayTotals };
 export type InboxApi = {
   /** The drawings that need this person: site (late, due within five days, to accept, flagged, questions) or architect (to upload, flags and questions to answer, design sheets to revise). */
   drawingsInbox: (personId: PersonId) => DrawingsInbox;
-  /** Material requests: a project engineer's own, the Project Manager's every one on his houses. Open (not received) and closed. */
+  /** Material requests: a site engineer's own, the Project Manager's every one on his houses. Open (not received) and closed. */
   myRequests: (personId: PersonId) => MyRequests;
   /** What the architect handles: client changes, client requests, drawing flags and questions; open and closed. */
   architectRequests: (personId: PersonId) => ArchitectRequests;
   /** The person's notifications on a house (or every house they hold), newest first; no read state. */
-  notificationsFor: (personId: PersonId, projectId?: ProjectId) => NotificationView[];
+  /** `withoutRows`: for Today, which draws its rows above the panel; leaves them out, and a drawing's alert that repeats its row. */
+  notificationsFor: (personId: PersonId, projectId?: ProjectId, options?: { withoutRows?: boolean }) => NotificationView[];
   /** Who is holding things up on the person's houses (or one house): customer, architect, site. */
   delays: (personId: PersonId, projectId?: ProjectId) => Delays;
 };
@@ -335,7 +337,7 @@ export function deriveInboxes(firmOf: () => Firm, events: FirmEvent[]): InboxApi
                   chase: false,
                   chasedWords: "",
                   n: null,
-                  href: ARCHITECT_PLACE_HREF.designs,
+                  href: PROJECT_HREF.design(p.id, item.id),
                 });
         }
       }
@@ -372,7 +374,8 @@ export function deriveInboxes(firmOf: () => Firm, events: FirmEvent[]): InboxApi
             firm.projectManagerOf(r.projectId) === personId ||
             (!firm.person(r.by)?.active && !!firm.project(r.projectId)?.team.engineers.includes(personId)),
         )
-        .sort((a, b) => b.at.localeCompare(a.at));
+        .sort((a, b) => b.at.localeCompare(a.at))
+        .map(siteRequestView);
       return { open: mine.filter((r) => r.siteStatus !== "received"), closed: mine.filter((r) => r.siteStatus === "received") };
     });
 
@@ -470,7 +473,20 @@ export function deriveInboxes(firmOf: () => Firm, events: FirmEvent[]): InboxApi
       ...(seedRecords().instructionEvents as unknown as FirmEvent[]),
       ...events,
     ]);
-  const notificationsFor = (personId: PersonId, projectId?: ProjectId): NotificationView[] =>
+  const notificationsFor = (personId: PersonId, projectId?: ProjectId, options?: { withoutRows?: boolean }): NotificationView[] => {
+    const all = allNotificationsFor(personId, projectId);
+    if (!options?.withoutRows) return all;
+    return once(`notes-bare:${personId}:${projectId ?? "all"}`, () => {
+      // The drawings a Today row already asks about ("Upload P-201", "Receive E-201 rev 2").
+      const rowDrawings = new Set(
+        all
+          .filter((n) => n.source === "row" && (n.id.startsWith("row:drawing:") || n.id.startsWith("row:drawing-receive:")))
+          .map((n) => n.id.split(":")[2]),
+      );
+      return all.filter((n) => n.source !== "row" && !(n.source === "alert" && rowDrawings.has(n.id.slice("alert:".length))));
+    });
+  };
+  const allNotificationsFor = (personId: PersonId, projectId?: ProjectId): NotificationView[] =>
     once(`notes:${personId}:${projectId ?? "all"}`, () => {
       const firm = firmOf();
       const role = roleOf(personId);
@@ -630,7 +646,8 @@ export function deriveInboxes(firmOf: () => Firm, events: FirmEvent[]): InboxApi
       // Material requests moving (the seed's and this tab's, from the requests themselves).
       for (const r of firm.requests) {
         if (!houses.has(r.projectId)) continue;
-        const href = role === "site" ? `${SITE_PLACE_HREF.requests}/${r.no}` : PROJECT_HREF.sheet(r.projectId);
+        // The site opens the request on its stage's Order material tab; the office, the spec sheet.
+        const href = role === "site" ? stageRequestHref(r) : PROJECT_HREF.sheet(r.projectId);
         // The site reads "Request 0141"; the office keeps the full number.
         const no = role === "site" ? requestShortName(r.no) : r.no;
         push(r.at, r.projectId, "material", `${firstOf(r.by)} asked for ${no}`, href, "progress", r.lineWords[0], `mr:${r.no}:raised`);
@@ -762,7 +779,17 @@ export function deriveInboxes(firmOf: () => Firm, events: FirmEvent[]): InboxApi
         // only that the stage waits and for how long: the Project Manager sees no money, so it
         // never says what the office has to do. Days run from the day it became the office's turn.
         const officeFirst = postHolder(firm, "accountant")?.first ?? "Office";
+        // Paid in full and waiting for procurement's green signal (Poetry, 19 Dec): the house's
+        // procurement lead's turn, from the day it was paid (or the stage before was completed).
+        const buyerFirst = postHolder(firm, "procurementLead")?.first ?? (p.team.procurement[0] ? firstOf(p.team.procurement[0]) : "Office");
         for (const s of board?.stages ?? []) {
+          if (s.state === "locked" && s.lockedBy.signal && !s.lockedBy.stageBefore) {
+            const before = s.n > 1 ? (stageOf(s.n - 1)?.completedOn ?? null) : null;
+            const from = [before, s.payment.paidOn].filter((d): d is string => !!d).sort().pop() ?? today;
+            const days = Math.max(0, daysBetween(from, today));
+            rows.push({ id: `office:stage:${pid}:${s.n}`, projectId: pid, projectName: p.name, n: s.n, who: "office", whoName: buyerFirst, what: `Stage ${s.n} waiting to open`, days, daysWords: dayCount(days), href: PROJECT_HREF.stage(pid, s.n), tone: days > 0 ? "late" : "waiting" });
+            continue;
+          }
           if (s.state !== "locked" || !s.lockedBy.payment || s.lockedBy.stageBefore) continue;
           // Stage 1 held by the sign-up advance: that is the step the office has to take.
           const signUp = s.lockedBy.signUp ? firm.payments(pid).find((x) => x.n === 0 && x.state !== "paid") : undefined;
@@ -821,7 +848,7 @@ export function deriveInboxes(firmOf: () => Firm, events: FirmEvent[]): InboxApi
   return { drawingsInbox, myRequests, architectRequests, notificationsFor, delays };
 }
 
-/** Where a site row about a request opens: the site's request page. */
-export function siteRequestHref(no: string): string {
-  return `${SITE_PLACE_HREF.requests}/${no}`;
+/** Where a site row about a request opens: its stage's Order material tab, at the request (Poetry, 19 Dec). */
+export function siteRequestHref(r: { no: string; projectId: ProjectId; n: number }): string {
+  return stageRequestHref(r);
 }

@@ -4,7 +4,7 @@
 import type { ProjectView, RequestView } from "./firm";
 import type { CatalogueItem, FirmEvent, Person, PersonId, Post, ProjectId, Receipt } from "./firm-data";
 import { addDays, datePart, daysBetween, formatShortDate } from "./format";
-import { receivedLeftWords, requestStatusWords, stageName, unitWords } from "./words";
+import { receivedLeftWords, stageName, unitWords } from "./words";
 import {
   changeStartsAt,
   DESIGN_STAGES,
@@ -133,6 +133,10 @@ export type PaymentStageView = {
   letterRaisedAt?: string;
   clientPaidAt?: string;
   clientRef?: string;
+  /** The day procurement gave the green signal for the stage it opens (Poetry, 19 Dec), or null. */
+  clearedOn: string | null;
+  /** Paid in full and its stage waits for procurement's green signal (not complete, not opened before). */
+  awaitingSignal: boolean;
   receivedAt?: string;
   locked: boolean;
   /** The instalment that must be received first, when locked. */
@@ -343,7 +347,7 @@ export type DesignStageView = {
 };
 
 /**
- * Whether each design sheet is locked on the design shelf (by its id): its stage is locked, or,
+ * Whether each design sheet is locked for upload (by its id): its stage is locked, or,
  * in the floor plan and the elevation, where drafts and options go in order, an earlier one is
  * not approved yet and this one is not uploaded. The shelf offers no Upload on a locked sheet,
  * and the architect's rows ask for none (audit F22): one rule for both.
@@ -393,6 +397,7 @@ export type TaskMaterialView = {
   tone: Tone;
   requestNo?: string;
   poNos: string[];
+  /** @deprecated Never set since Poetry's 19 Dec changes: the site sees no vendor. */
   vendor?: string;
   neededBy: string;
   /** neededBy minus REQUEST_LEAD_DAYS. */
@@ -837,6 +842,9 @@ export function derivePortal(input: PortalInput): Portal {
       const noLetter = state === "due" && !hasLetter;
       const dueDate = raised && letterRaisedAt ? addDays(datePart(letterRaisedAt), PAYMENT_DAYS) : null;
       const overdueDays = state === "due" && dueDate ? Math.max(0, daysBetween(dueDate, today())) : 0;
+      // The stage this instalment opens, while it still waits for procurement's green signal (not done, not opened before).
+      const planStage = m.n >= 1 ? plan?.stages.find((x) => x.milestone === m.n) : undefined;
+      const signalStage = planStage && planStage.state !== "done" && !planStage.openedBefore ? planStage : undefined;
       const status =
         state === "paid"
           ? "Payment received"
@@ -892,7 +900,10 @@ export function derivePortal(input: PortalInput): Portal {
         outstanding: Math.max(0, m.total - received),
         state,
         status,
-        clientStatus: noLetter && overdueDays === 0 ? "Letter coming" : status,
+        // Paid and waiting for procurement's green signal: the client reads that work starts soon.
+        clientStatus: signalStage && !signalStage.clearedOn && state === "paid" ? "Payment received · work starts soon" : noLetter && overdueDays === 0 ? "Letter coming" : status,
+        clearedOn: signalStage?.clearedOn ?? null,
+        awaitingSignal: !!signalStage && !signalStage.clearedOn && state === "paid",
         hasLetter,
         partWords: receivedLeftWords(received, m.total),
         tone,
@@ -1165,12 +1176,11 @@ export function derivePortal(input: PortalInput): Portal {
         qty: line.qty,
         unit: line.unit,
         status,
-        statusWords:
-          status === "delivered" ? "Delivered" : status === "po-sent" ? "PO sent" : status === "to-request" ? "Not sent" : requestStatusWords(r.status),
+        // The site's own step words (Poetry, 19 Dec): With PM, PM approved, Accepted, Ordered, Received, Sent back.
+        statusWords: status === "to-request" ? "Not sent" : r.siteStatusWords,
         tone: status === "delivered" ? "done" : status === "po-sent" ? "progress" : "waiting",
         requestNo: r.no,
         poNos: pos.map((po) => po.no),
-        vendor: pos[pos.length - 1]?.vendor,
         neededBy: r.neededBy,
         requestBy: lead.requestBy,
         short: !lead.ok,

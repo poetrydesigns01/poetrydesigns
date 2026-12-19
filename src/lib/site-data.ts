@@ -111,6 +111,26 @@ export function stagePresets(n: number): StageMaterialPreset[] {
   return STAGE_MATERIALS[n] ?? [];
 }
 
+/**
+ * The Add-ons every stage offers besides its Regular list (Poetry, 19 Dec): the small tools and
+ * sundries a site runs through, from the catalogue's "Tools and sundries". The admin edits them
+ * per stage in Setup > Stage materials.
+ */
+const STAGE_ADDONS: StageMaterialPreset[] = [
+  preset("chisel", "Standard", "nos"),
+  preset("mug", "Standard", "nos"),
+  preset("tub", "Standard", "nos"),
+  preset("micro-cement", "Standard", "kg"),
+];
+
+/** The Add-ons stage n offers by default (the same small set on every stage). */
+export function stageAddonPresets(n: number): StageMaterialPreset[] {
+  return n >= 1 && n <= 10 ? STAGE_ADDONS.map((p) => ({ ...p })) : [];
+}
+
+/** A material that keeps only so long once delivered, as a hint beside its quantity: cement about 90 days. */
+export const KEEPS_WORDS: Record<string, string> = { cement: "Keeps about 90 days" };
+
 // ---- The weekly upload ----
 
 /** Photos a week's upload needs at least. */

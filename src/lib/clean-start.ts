@@ -129,7 +129,7 @@ export const NEW_PERSON_ROLES: { id: NewPersonRole; label: string }[] = [
   { id: "bd", label: "Business development" },
   { id: "architect", label: "Architect" },
   { id: "project-manager", label: "Project Manager" },
-  { id: "site-engineer", label: "Project engineer" },
+  { id: "site-engineer", label: "Site engineer" },
   { id: "procurement", label: "Procurement" },
   { id: "accounts", label: "Accounts" },
   { id: "admin", label: "Admin" },
@@ -145,7 +145,7 @@ export function staffRoleOf(role: NewPersonRole, senior: boolean): { role: Staff
     case "project-manager":
       return { role: "site", team: "Site", title: "Project Manager", access: [] };
     case "site-engineer":
-      return { role: "site", team: "Site", title: "Project engineer", access: [] };
+      return { role: "site", team: "Site", title: "Site engineer", access: [] };
     case "procurement":
       return { role: "finance", team: "Procurement", title: senior ? "Procurement, senior" : "Procurement executive", access: [] };
     case "accounts":

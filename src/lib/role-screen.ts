@@ -2,7 +2,8 @@
  * Copyright 2026 AvlysAI Pvt. Ltd. All rights reserved.
  */
 import type { DrawingView } from "./drawings";
-import type { Firm, RequestView } from "./firm";
+import type { Firm, SiteRequestView } from "./firm";
+import { siteRequestView } from "./site-request";
 import type { PersonId, ProjectId } from "./firm-data";
 import { datePart, formatShortDate } from "./format";
 import type { InstructionView } from "./instructions";
@@ -156,7 +157,8 @@ export type StageScreen = {
   /** The viewer may order for it (the open stage, a site person who may act on the site). */
   mayOrder: boolean;
   /** This stage's material requests, newest first, with the site's status words. */
-  requests: RequestView[];
+  /** This stage's requests, newest first, site-safe for everyone (no vendor, rate or PO money on a stage screen). */
+  requests: SiteRequestView[];
   /** The viewer may post the week's photos and videos for it. */
   mayPost: boolean;
   mayComplete: boolean;
@@ -413,7 +415,10 @@ export function deriveRoleScreens(firmOf: () => Firm): RoleScreenApi {
       siteTasks: open && siteTasks?.n === n ? siteTasks : null,
       order: open ? firm.stageOrderOptions(projectId, n) : null,
       mayOrder: open && mayAct,
-      requests: firm.requests.filter((r) => r.projectId === projectId && r.n === n).sort((a, b) => b.at.localeCompare(a.at)),
+      requests: firm.requests
+        .filter((r) => r.projectId === projectId && r.n === n)
+        .sort((a, b) => b.at.localeCompare(a.at))
+        .map(siteRequestView),
       mayPost: mayAct && weekly.applies && weekly.stages.includes(n),
       mayComplete: completeProblem === null,
       mayReopen: reopenStageProblem(projectId, n, personId) === null,

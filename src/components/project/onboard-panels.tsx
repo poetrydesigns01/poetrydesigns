@@ -12,7 +12,7 @@ import { StatusChip } from "@/components/register/status-chip";
 import { clientPhase } from "@/lib/clean-start";
 import { CLIENT_DETAIL_WORDS, isNewClient } from "@/lib/client-start";
 import { TEAM_CONFIRM_PROBLEM_WORDS, useDemo, useFirm } from "@/lib/demo-store";
-import type { Person, PersonId, ProjectId, TeamField } from "@/lib/firm-data";
+import { isSiteEngineer, type Person, type PersonId, type ProjectId, type TeamField } from "@/lib/firm-data";
 import { buyersOf } from "@/lib/onboard-suggest";
 import { postFirst } from "@/lib/posts";
 import { CLIENT_DETAILS_ANCHOR, DESIGN_MEETING_ANCHOR, DOCUMENTS_ANCHOR, TEAM_SUGGESTED_ANCHOR } from "@/lib/project-routes";
@@ -112,6 +112,7 @@ function TeamSuggestedBody({ projectId }: { projectId: ProjectId }) {
   const [poc, setPoc] = useState<PersonId | "">(p?.team.poc ?? "");
   const [head, setHead] = useState<PersonId | "">(p?.team.head ?? "");
   const [engineer, setEngineer] = useState<PersonId | "">(p?.team.engineers[0] ?? "");
+  const [siteManager, setSiteManager] = useState<PersonId | "">(p?.team.manager ?? "");
   const [procurement, setProcurement] = useState<PersonId | "">(p?.team.procurement[0] ?? "");
   const [architects, setArchitects] = useState<PersonId[]>(p?.team.architects ?? []);
   const [before, setBefore] = useState<number>(p?.credits?.before ?? s?.credits.before ?? 0);
@@ -145,6 +146,7 @@ function TeamSuggestedBody({ projectId }: { projectId: ProjectId }) {
     poc !== p.team.poc ||
     head !== p.team.head ||
     engineer !== (p.team.engineers[0] ?? "") ||
+    siteManager !== (p.team.manager ?? "") ||
     procurement !== (p.team.procurement[0] ?? "") ||
     architects.length !== p.team.architects.length ||
     architects.some((a) => !p.team.architects.includes(a)) ||
@@ -173,6 +175,7 @@ function TeamSuggestedBody({ projectId }: { projectId: ProjectId }) {
             head,
             architects,
             engineers: keepRest(engineer, p.team.engineers),
+            ...(siteManager ? { manager: siteManager } : {}),
             procurement: keepRest(procurement, p.team.procurement),
             credits: { before, during },
           },
@@ -193,8 +196,16 @@ function TeamSuggestedBody({ projectId }: { projectId: ProjectId }) {
           <Field label="Project Head" hint={hint("head", head, s.team.head) ?? "Senior architects only"}>
             <PersonSelect value={head} onChange={setHead} options={withChosen(active("architect", true), head)} none="Choose a person" />
           </Field>
-          <Field label="Project engineer" hint={hint("engineers", engineer, s.team.engineers[0] ?? "")}>
-            <PersonSelect value={engineer} onChange={setEngineer} options={withChosen(active("site"), engineer)} none="Not chosen yet" />
+          <Field label="Project Manager" hint={hint("manager", siteManager, s.team.manager ?? "")}>
+            <PersonSelect
+              value={siteManager}
+              onChange={setSiteManager}
+              options={withChosen(active("site").filter((x) => firm.isProjectManager(x.id)), siteManager)}
+              none="Not chosen yet"
+            />
+          </Field>
+          <Field label="Site engineer" hint={hint("engineers", engineer, s.team.engineers[0] ?? "")}>
+            <PersonSelect value={engineer} onChange={setEngineer} options={withChosen(active("site").filter((x) => isSiteEngineer(x)), engineer)} none="Not chosen yet" />
           </Field>
           <Field label="Procurement" hint={hint("procurement", procurement, s.team.procurement[0] ?? "")}>
             <PersonSelect value={procurement} onChange={setProcurement} options={withChosen(buyersOf(firm), procurement)} none="Not chosen yet" />
@@ -367,7 +378,7 @@ export function ArchitectStartPanels({ projectId }: { projectId: ProjectId }): R
   const documents = !!docs && (docs.received.length > 0 || projectClients(firm, projectId).some((c) => isNewClient(firm, p, c.id)));
   if (!team && !meeting && !documents) return null;
   return (
-    <div className="mb-5 grid gap-5 @container">
+    <div className="grid gap-5 @container">
       {team && <TeamSuggestedPanel projectId={projectId} />}
       {(meeting || documents) && (
         <div className="grid items-start gap-5 @2xl:grid-cols-2">

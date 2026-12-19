@@ -93,17 +93,12 @@ export function postFirst(firm: PeopleSource, post: Post): string {
 /**
  * Which side of finance a person works (step 1, D6 and D7): "accounts" for the accountant (the
  * finance access), "procurement" for the procurement lead and procurement staff. Finance Today
- * splits on it, and the phone tab bar's third place is Money in for accounts and Requests for
- * procurement. Null for anyone outside finance.
+ * splits on it (Poetry, 19 Dec: both work inside each project, by stage, so the rail is the same
+ * for both). Null for anyone outside finance.
  */
 export function financeSide(person: Pick<Person, "role" | "access"> | null | undefined): "accounts" | "procurement" | null {
   if (!person || person.role !== "finance") return null;
   return isAccounts(person) ? "accounts" : "procurement";
-}
-
-/** The phone tab bar's third place for a finance person (D7): Money in for accounts, Requests for procurement. */
-export function financeThirdPlace(person: Pick<Person, "role" | "access"> | null | undefined): "/staff/finance/money" | "/staff/finance/requests" {
-  return financeSide(person) === "accounts" ? "/staff/finance/money" : "/staff/finance/requests";
 }
 
 /** The group People lists a person under: the accountant under "Accounts", not Procurement. */

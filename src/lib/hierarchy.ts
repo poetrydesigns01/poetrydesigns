@@ -9,6 +9,7 @@ import {
   type PostId,
   isProcurementStaff,
   isSiteEngineer,
+  managesSite,
   type Person,
   type PersonId,
   type ProjectId,
@@ -25,7 +26,8 @@ import { listWords } from "./format";
 //   site                  the Project Manager      > site engineers
 //   finance               the procurement lead     > procurement staff (accounts stand beside them)
 // The head of a line sees every project that has been opened and says who of his line is on
-// each. A member sees only the projects given to them: an executive those whose client contact
+// each, except the site's: since Poetry's 19 Dec changes each Project Manager runs his own
+// houses (managesSite) and sees and assigns on those only. A member sees only the projects given to them: an executive those whose client contact
 // she is, a senior architect those he or she heads, a junior architect and a site engineer
 // those whose team has them, procurement staff those they buy for. Accounts and the admin see
 // every project. A draft is nobody's project yet (it stays under Onboarding).
@@ -62,7 +64,7 @@ function headsLine(line: Line, id: PersonId): boolean {
 export const LINE_WORDS: Record<Line, { line: string; head: string; member: string; members: string; none: string }> = {
   bd: { line: "Business development", head: "Business Head", member: "Client contact", members: "Business executives", none: "No contact" },
   architect: { line: "Architects", head: "Head Architect", member: "Architect", members: "Architects", none: "No architect yet" },
-  site: { line: "Site", head: "Project Manager", member: "Project engineer", members: "Project engineers", none: "No project engineer yet" },
+  site: { line: "Site", head: "Project Manager", member: "Site engineer", members: "Site engineers", none: "No site engineer yet" },
   finance: { line: "Procurement", head: "Procurement lead", member: "Procurement", members: "Procurement", none: "No procurement yet" },
 };
 
@@ -72,7 +74,7 @@ export const LINE_WORDS: Record<Line, { line: string; head: string; member: stri
  */
 type LineSlot = "contact" | "head" | "member";
 
-/** A slot in words, for a label beside a name: "Client contact", "Project Head", "Project engineer". */
+/** A slot in words, for a label beside a name: "Client contact", "Project Head", "Site engineer". */
 function slotWords(line: Line, slot: LineSlot): string {
   if (slot === "contact") return "Client contact";
   if (slot === "head") return "Project Head";
@@ -91,7 +93,7 @@ export type LinePerson = {
   first: string;
   title: string;
   slot: LineSlot;
-  /** "Client contact", "Project Head", "Project engineer". */
+  /** "Client contact", "Project Head", "Site engineer". */
   slotWords: string;
   /** The head of the line himself (the Project Manager on a site's team, the procurement lead on a project's). */
   lineHead: boolean;
@@ -112,7 +114,7 @@ export type DelegateChoice = {
   projectName: string;
   projectCode: string;
   line: Line;
-  /** "Project engineers", "Client contact", "Architects", "Procurement". */
+  /** "Site engineers", "Client contact", "Architects", "Procurement". */
   title: string;
   /**
    * one: exactly one person (business development's client contact).
@@ -164,9 +166,9 @@ function isLineHead(person: Pick<Person, "id" | "role"> | null | undefined): boo
   return !!person && !!line && headsLine(line, person.id);
 }
 
-/** Who sees every opened project: the head of a line, accounts (they cover every project) and the admin. */
+/** Who sees every opened project: the head of a line (the site's aside: his own houses), accounts (they cover every project) and the admin. */
 function seesEveryProject(person: Pick<Person, "id" | "role" | "access"> | null | undefined): boolean {
-  return !!person && (person.role === "admin" || isLineHead(person) || isAccounts(person));
+  return !!person && (person.role === "admin" || (isLineHead(person) && person.role !== "site") || isAccounts(person));
 }
 
 /** Whether a person is on a project in their own line (whatever they may see beyond it). */
@@ -202,6 +204,8 @@ function assignedProjects<P extends HierProject>(role: StaffRole | "client", per
   const open = projects.filter((p) => p.phase !== "draft");
   if (role === "client" || person.role === "client") return open.filter((p) => isClientOf(p, person)).slice(0, 1);
   if (seesEveryProject(person)) return open;
+  // A Project Manager: the houses he runs (Poetry, 19 Dec).
+  if (person.role === "site" && isLineHead(person)) return open.filter((p) => managesSite(person.id, p));
   return open.filter((p) => onProject(p, person));
 }
 
@@ -225,7 +229,7 @@ function linePerson(id: PersonId, line: Line, slot: LineSlot, people: Who[]): Li
     title: p?.title ?? "",
     slot,
     // The head of a line on the team reads as what they are ("Project Manager"), not as a member
-    // ("Project engineer") (F68).
+    // ("Site engineer") (F68).
     slotWords: slot === "member" && headsLine(line, id) && p?.title ? p.title : slotWords(line, slot),
     lineHead: headsLine(line, id),
   };
@@ -255,9 +259,11 @@ function delegatingLine(person: Who | null | undefined, line: Line | undefined):
 }
 
 /** Whether a person may hand a project down a line: the head of that line, or the admin; never a draft. */
-function canDelegate(person: Who | null | undefined, project: Pick<HierProject, "phase"> | null | undefined, line?: Line): boolean {
+function canDelegate(person: Who | null | undefined, project: Pick<HierProject, "phase" | "team"> | null | undefined, line?: Line): boolean {
   if (!person || !person.active || !project || project.phase === "draft") return false;
   if (person.role === "admin") return true;
+  // A Project Manager hands down only the houses he runs.
+  if (person.role === "site" && !managesSite(person.id, project)) return false;
   return delegatingLine(person, line) !== null;
 }
 
@@ -281,6 +287,7 @@ function planDelegation(
   if (!project || project.phase === "draft") return { ok: false, reason: "no-project" };
   const on = delegatingLine(by, line);
   if (!on) return { ok: false, reason: "not-allowed" };
+  if (by?.role === "site" && !managesSite(by.id, project)) return { ok: false, reason: "not-allowed" };
   const options = lineOptions(on, people);
   const chosen = [...new Set(picked)];
   if (chosen.some((id) => !options.some((o) => o.person.id === id))) return { ok: false, reason: "not-in-line" };
@@ -328,7 +335,7 @@ export function applyDelegation(team: ProjectSeed["team"], d: Pick<Delegation, "
 }
 
 /**
- * A delegation as the record says it: "Assigned Sharma Villa to Manjunath K as project engineer.",
+ * A delegation as the record says it: "Assigned Sharma Villa to Ravi Kumar as site engineer.",
  * "Made Kavya Reddy the client contact on Bhat Residence, in place of Rohan Menon.",
  * "Made Lakshmi Narayan Project Head of Sharma Villa, with Karan Joshi."
  */
@@ -348,8 +355,8 @@ export function delegationWords(d: Omit<Delegation, "projectId">, project: strin
         : " as architects"
       : d.line === "site"
         ? added.length === 1
-          ? " as project engineer"
-          : " as project engineers"
+          ? " as site engineer"
+          : " as site engineers"
         : " for procurement";
   if (d.line === "architect" && d.head) {
     const team = d.people.length > 0 ? `, with ${names(d.people)}` : "";
@@ -391,7 +398,7 @@ export type HierarchyApi<P extends HierProject = HierProject> = {
   planDelegation: (projectId: ProjectId, people: PersonId[], by: PersonId, line?: Line) => DelegationPlan;
 };
 
-const CHOICE_TITLE: Record<Line, string> = { bd: "Client contact", architect: "Architects", site: "Project engineers", finance: "Procurement" };
+const CHOICE_TITLE: Record<Line, string> = { bd: "Client contact", architect: "Architects", site: "Site engineers", finance: "Procurement" };
 
 export function deriveHierarchy<P extends HierProject>(people: Person[], projects: P[]): HierarchyApi<P> {
   const personOf = (id: PersonId) => people.find((p) => p.id === id);

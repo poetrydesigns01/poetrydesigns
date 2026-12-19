@@ -32,7 +32,7 @@ import { daysLateText, daysText } from "@/lib/words";
 // the average and the worst wait, what is waiting on them now, then by role: client feedback
 // and engagement (business development, Project Heads), leads (business development), client
 // requests decided (architects), the drawing score (architects), the delay score with each
-// site's stage and photos (the Project Manager and the project engineers) and tasks (juniors).
+// site's stage and photos (the Project Manager and the site engineers) and tasks (juniors).
 // Every approval they answered is listed.
 
 function Figure({ label, value, sub, late = false }: { label: string; value: ReactNode; sub?: ReactNode; late?: boolean }) {
@@ -60,7 +60,7 @@ export function AppraisalReport({ person, initialPeriod }: { person: PersonId; i
   const admin = viewerIdOf("admin", demo.session);
   // Architect scores: the admin's own screen, but never for a junior architect signed in on it.
   const seesScores = useShowsScores(admin);
-  // Site delay scores: the same, never for a project engineer signed in on it.
+  // Site delay scores: the same, never for a site engineer signed in on it.
   const seesSiteScores = useShowsSiteScores(admin);
   const [periodId, setPeriodId] = useState<PeriodId>(periodOf(initialPeriod).id);
   const period = periodOf(periodId, firm.appraisalPeriod);
