@@ -405,3 +405,102 @@ test("19 Dec: the sample's stages open before stay open, and Bhat stage 5 is the
   assert.deepEqual(waiting, ["bhat:5"]);
   assert.equal(f.payments("bhat").find((s) => s.n === 5).clientStatus, "Payment received · work starts soon");
 });
+
+test("a draft whose Project Manager has left names him, and opens once he is chosen again", async () => {
+  start("sample", PEOPLE.rohan);
+  const draftId = grab().createDraft("rohan");
+  const owner = { name: "Asha Nair", phone: "+91 98450 77001", email: "asha.nair@example.com" };
+  assert.ok(grab().saveDraftStep(draftId, 1, { name: "", clients: [owner.name], owners: [owner], phone: owner.phone, email: owner.email, address: "HSR Layout", layout: "HSR", plotNo: "91" }, "rohan"));
+  assert.ok(grab().saveDraftStep(draftId, 2, { category: "city-villa", specId: "cb8", area: 2400, rate: 2600, plotArea: 2400, addOns: [], partB: [] }, "rohan"));
+  assert.ok(grab().saveDraftStep(draftId, 3, { agreementFile: "a.pdf", signedOn: "2026-11-10", signUp: { amount: 100000, on: "2026-11-10", reference: "UTR 1" } }, "rohan"));
+  const team = { poc: "rohan", head: "vikram", architects: ["ananya"], engineers: ["ravi"], manager: "manjunath", procurement: ["prakash"] };
+  assert.ok(grab().saveDraftStep(draftId, 4, team, "rohan"));
+  const draft = () => firm().drafts.find((d) => d.id === draftId);
+  assert.equal(draft().teamProblem, null);
+  assert.equal(draft().canOpen, true);
+
+  signIn(PEOPLE.shalini);
+  assert.ok(grab().setPost("projectManager", ["suresh"], "shalini", "One Project Manager"), "Manjunath gives up the post");
+  signIn(PEOPLE.rohan);
+  assert.equal(draft().teamProblem.field, "manager");
+  assert.equal(draft().canOpen, false);
+  assert.match(draft().missing, /Manjunath K is no longer a Project Manager\. Choose the Project Manager again in step 4\./);
+  assert.equal(grab().openWorkspace(draftId, "rohan"), null, "it does not open");
+  assert.equal(grab().saveDraftStep(draftId, 4, team, "rohan"), false, "nor is he saved again");
+  grab().record({ kind: "draft.saved", draftId, step: 4, data: { ...team, head: "prakash" }, by: "rohan" });
+  assert.equal(draft().step4.head, "vikram", "a raw record naming a buyer as Project Head is dropped");
+
+  const { DraftPage } = await load("components/bd/draft.tsx");
+  const { PauseProvider } = await load("components/register/recording-pause.tsx");
+  const page = text(renderToString(wrap(React.createElement(PauseProvider, null, React.createElement(DraftPage, { id: draftId })), `/staff/bd/onboard/${draftId}`)));
+  assert.match(page, /Team to check/);
+  assert.match(page, /Choose the Project Manager again in step 4/);
+  assert.doesNotMatch(page, /Check step 1/);
+
+  assert.ok(grab().saveDraftStep(draftId, 4, { ...team, engineers: [], manager: "" }, "rohan"), "the place may be left empty");
+  assert.equal(draft().teamProblem, null, "and the old name does not come back");
+  assert.ok(grab().saveDraftStep(draftId, 4, { ...team, manager: "suresh" }, "rohan"));
+  const projectId = grab().openWorkspace(draftId, "rohan");
+  assert.ok(projectId, "it opens");
+  assert.equal(firm().projectManagerOf(projectId), "suresh");
+});
+
+test("a chat post is checked for what it holds, however it is recorded", () => {
+  start("sample", PEOPLE.vikram);
+  const count = () => firm().posts.length;
+  const post = { id: "p-raw-1", projectId: "iyer", by: "vikram", at: "2026-11-11T10:00", text: "Hello", photos: [], storey: null, kind: "post" };
+  const raw = (patch) => {
+    const before = count();
+    grab().record({ kind: "post.added", post: { ...post, ...patch }, by: "vikram" });
+    return count() - before;
+  };
+  const image = { name: "a.jpg", src: "/photos/slab.jpg", width: 10, height: 10 };
+  assert.equal(raw({ kind: "decision" }), 0, "no one writes a system note");
+  assert.equal(raw({ text: "  " }), 0, "empty");
+  assert.equal(raw({ images: Array(5).fill(image) }), 0, "too many photos");
+  assert.equal(raw({ images: [{ ...image, src: "https://elsewhere.example/a.jpg" }] }), 0, "a photo from somewhere else");
+  assert.equal(raw({ photos: ["not-a-photo"] }), 0, "a drawn photo there is none of");
+  assert.equal(raw({ id: "p2" }), 0, "an id already used");
+  assert.equal(raw({ text: 7 }), 0, "text that is not words");
+  assert.equal(raw({ images: [image] }), 1, "a proper post is kept");
+  assert.equal(raw({}), 0, "but not twice under one id");
+  assert.ok(grab().addChatPost("iyer", { text: "From the composer" }, "vikram").ok);
+  assert.equal(grab().addChatPost("iyer", { text: " " }, "vikram").reason, "empty");
+});
+
+test("a crew is booked by the house's procurement, once, and asked for only by its site", () => {
+  start("sample", PEOPLE.prakash);
+  const order = () => firm().workOrders.find((w) => w.id === "WO-2026-042");
+  assert.equal(order().status, "requested");
+  assert.equal(grab().bookCrew("WO-2026-042", "  ", "prakash"), false, "a crew needs a name");
+  assert.equal(grab().bookCrew("WO-2026-040", "Mallesh", "prakash"), false, "one already on site is not booked again");
+  signIn(PEOPLE.suresh);
+  grab().record({ kind: "work-order.booked", projectId: "iyer", workOrderId: "WO-2026-042", crew: "Mallesh", by: "suresh" });
+  assert.equal(order().status, "requested", "the site does not book");
+  signIn(PEOPLE.prakash);
+  grab().record({ kind: "work-order.booked", projectId: "bhat", workOrderId: "WO-2026-042", crew: "Mallesh", by: "prakash" });
+  assert.equal(order().status, "requested", "nor on another house");
+  assert.ok(grab().bookCrew("WO-2026-042", " Mallesh and team ", "prakash"));
+  assert.equal(order().status, "booked");
+  assert.equal(order().crew, "Mallesh and team");
+  assert.equal(grab().bookCrew("WO-2026-042", "Someone else", "prakash"), false, "once");
+
+  // One person as procurement lead and accountant still books crews.
+  start("sample", PEOPLE.shalini);
+  assert.ok(grab().setPost("accountant", ["prakash"], "shalini", "One person for both"));
+  signIn(PEOPLE.prakash);
+  assert.ok(grab().bookCrew("WO-2026-042", "Mallesh and team", "prakash"));
+
+  const asks = (projectId, taskId, by) => grab().askCrew({ projectId, taskId, trade: "Carpenter", days: 3, startOn: "2026-11-20" }, by);
+  signIn(PEOPLE.manjunath);
+  assert.equal(asks("bhat", "bhat-m4-ff-blocks", "manjunath"), false, "Bhat's stage 4 is on hold");
+  assert.equal(asks("iyer", "iyer-m4-ff-blocks", "manjunath"), false, "Iyer is not his");
+  signIn(PEOPLE.suresh);
+  assert.ok(asks("iyer", "iyer-m4-ff-blocks", "suresh"));
+});
+
+test("the development page's figures and chains match the sample", async () => {
+  start("sample", undefined);
+  const { runChecks } = await load("app/dev/house/gallery.tsx");
+  assert.deepEqual(runChecks().filter((c) => c.got !== c.want), []);
+});

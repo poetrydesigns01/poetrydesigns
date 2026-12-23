@@ -25,7 +25,7 @@ import { RequestLadder } from "@/components/instruments/request-ladder";
 import { SamplePhoto } from "@/components/instruments/sample-photo";
 import { courseWords, TaskCourse } from "@/components/instruments/task-course";
 import { TeakCut, teakWords } from "@/components/instruments/teak-cut";
-import { stampNow, today as clockToday } from "@/lib/clock";
+import { today as clockToday } from "@/lib/clock";
 import { client, withGst } from "@/lib/demo-data";
 import {
   DEMO_STORAGE_KEY,
@@ -59,7 +59,9 @@ import { derive, type StoreyGroup } from "@/lib/projection";
 const ALL_KEYS: LegendKey[] = ["built", "paid", "approved", "to-come", "peg", "seal", "trying", "line"];
 const GROUPS: StoreyGroup[] = ["ground", "first", "second"];
 const MARKERS: NonNullable<HouseScene["markers"]>[] = ["all", "needs-you", "agreed", "none"];
-const HOLD_TARGETS = ["pay:3", "change:terrace-jacuzzi"];
+/** The instalment waiting for Meera when the sample starts: the payment the approve buttons and the payment chain act on. */
+const DUE = 5;
+const HOLD_TARGETS = [`pay:${DUE}`, "change:terrace-jacuzzi"];
 /** The house the gallery's client writers act on: the sample's Iyer Residence, whose projection it shows. */
 const GALLERY_HOUSE: ProjectId = "iyer";
 const FIGURES = [8710000, 8950000, 9034000, 10277800, 999999];
@@ -112,7 +114,7 @@ export function HouseGallery() {
 
   const jacuzzi = projection.changes.find((change) => change.id === "terrace-jacuzzi");
   const terrace = projection.designs.find(({ design }) => design.id === "terrace-plan");
-  const payment = inr(projection.milestones.find((milestone) => milestone.id === 3)?.agreedTotal ?? 0);
+  const payment = inr(projection.milestones.find((milestone) => milestone.id === DUE)?.agreedTotal ?? 0);
   const triedNote = `with ${listWords(projection.tried.map((change) => change.short))}, not approved`;
   const signed = `Approved by ${client.name} on ${formatDate(clockToday())}`;
 
@@ -454,12 +456,12 @@ export function HouseGallery() {
                   <p className="lettering mb-3">A payment</p>
                   <ApproveControl
                     label={`Approve ${payment}`}
-                    confirmTitle={`Approve ${payment} for the first floor structure?`}
+                    confirmTitle={`Approve ${payment} for instalment ${DUE}?`}
                     confirmBody="Approving writes a demand letter that you can send to your bank. It does not move any money, and it is recorded with your name, the date and the time."
                     approved={demo.paymentApproved}
                     onApprove={(note) => demo.approvePayment(GALLERY_HOUSE, note)}
                     receipt={<p>{signed}. Waiting for your bank to release the payment.</p>}
-                    holdTarget="pay:3"
+                    holdTarget={`pay:${DUE}`}
                     scopeRef={scopeRef}
                   />
                 </div>
@@ -753,7 +755,7 @@ function simulate(state: DemoState, events: NewEvent[]): DemoState {
     const at = `2026-11-11T10:${String(next.events.length).padStart(2, "0")}`;
     const full = { ...event, id: `e${next.events.length + 1}`, at } as FirmEvent;
     next = { ...next, events: [...next.events, full] };
-    if (event.kind === "payment.approved" && event.projectId === "iyer" && event.n === 3) {
+    if (event.kind === "payment.approved" && event.projectId === "iyer" && event.n === DUE) {
       next = { ...next, paymentApproved: true };
     }
   }
@@ -764,20 +766,28 @@ const CEMENT_LINE = { material: "cement", sub: "OPC 53 grade", qty: 50, unit: "b
 
 type Check = { label: string; got: string; want: string; note?: string };
 
-/** The 3.7 starting figures and the 3.20 headline counts, and where the chains must end. */
-function runChecks(): Check[] {
+/**
+ * The sample's starting figures and headline counts, and where the chains must end, each worked
+ * out by hand from the sample's records (firm-data.ts), not read back from the portal. A test
+ * (tests/store.test.mjs) runs them, so a change to the sample that moves a figure is noticed.
+ */
+export function runChecks(): Check[] {
   const checks: Check[] = [];
   const add = (label: string, got: unknown, want: unknown, note?: string) =>
     checks.push({ label, got: JSON.stringify(got), want: JSON.stringify(want), note });
 
   const firm = deriveFirm(START);
   const table: [ProjectId, string[], string?][] = [
-    ["iyer", ["₹87,10,000", "₹39,19,500 (45%)", "₹31,75,000", "₹7,44,500, 19%", "₹30,48,500", "₹30,20,000", "₹28,500"]],
+    [
+      "iyer",
+      ["₹87,10,000", "₹56,61,500 (65%)", "₹31,75,000", "₹24,86,500, 44%", "₹47,90,500", "₹30,20,000", "₹17,70,500"],
+      "Received is the sign-up and instalments 1 to 4 (5, 15, 15, 10 and 10%). Work done adds instalment 5 (10%), whose letter is raised.",
+    ],
     ["iyer-cottage", ["₹43,20,000", "in design", "₹45,000", "in design", "₹2,16,000", "₹45,000", "₹1,71,000"]],
     [
       "bhat",
-      ["₹70,20,000", "₹45,63,000 (65%)", "₹46,40,000", "−₹2,27,000, −5%", "₹43,76,000", "₹46,40,000", "−₹2,64,000"],
-      "Received counts hours bought, as 3.7 defines it: the ₹15,000 of hours Bhat bought is in it, so the table's ₹43,61,000 and −₹2,79,000 are read as ₹43,76,000 and −₹2,64,000.",
+      ["₹70,20,000", "₹51,24,600 (73%)", "₹46,40,000", "₹4,84,600, 9%", "₹50,78,000", "₹46,40,000", "₹4,38,000"],
+      "Received is the sign-up and instalments 1 to 5 (₹45,63,000), the bank's ₹5,90,000 of instalment 6 (₹5,00,000 before GST) and the ₹15,000 of hours Bhat bought. Work done counts instalment 6 (8%), part paid.",
     ],
     ["fernandes", ["₹79,30,000", "₹79,30,000 (100%)", "₹61,85,400", "₹17,44,600, 22%", "₹79,30,000", "₹61,85,400", "₹17,44,600"]],
     ["sharma", ["₹57,20,000", "in design", "₹0", "in design", "₹2,86,000", "₹0", "₹2,86,000"]],
@@ -805,38 +815,44 @@ function runChecks(): Check[] {
   const counts: [PersonId, ProjectId | "all", number][] = [
     ["suresh", "iyer", 2],
     ["manjunath", "iyer", 0],
-    ["vikram", "all", 3],
+    // Ananya's compound wall to review.
+    ["vikram", "all", 1],
     ["ananya", "all", 2],
-    ["rohan", "all", 3],
-    ["prakash", "all", 2],
-    ["divya", "all", 5],
+    // Sharma's invite and Kulkarni's draft.
+    ["rohan", "all", 2],
+    // MR-0136, ordered in part; Bhat's MR-0141 is still with its Project Manager.
+    ["prakash", "all", 1],
+    // The bill for PO-0409, and the rest of Bhat's instalment 6.
+    ["divya", "all", 2],
   ];
   for (const [person, scope, want] of counts) add(`Headline count, ${person}`, firm.turns(person, scope).length, want);
-  add("Headline count, shalini (exceptions)", firm.exceptions.length, 5);
+  add("Headline count, shalini (exceptions)", firm.exceptions.length, 1, "Bhat's door frames, 9 days with the client.");
 
   const p0 = derive(START);
   add("Client: agreed value", inr(p0.agreedValue), "₹87,10,000");
-  add("Client: milestone 3 with GST", inr(p0.milestones[3].agreedTotal), "₹10,27,780");
+  add(`Client: instalment ${DUE} with GST`, inr(p0.milestones[DUE].agreedTotal), "₹10,27,780");
+  add(`Client: instalment ${DUE} at the start`, p0.milestones[DUE].money, "due");
   add("Client: things waiting", p0.waiting.length, 3);
 
   // The payment chain, to the end.
   const paid = simulate(START, [
-    { kind: "payment.approved", projectId: "iyer", n: 3, by: "meera" },
+    { kind: "payment.approved", projectId: "iyer", n: DUE, by: "meera" },
     {
       kind: "receipt.recorded",
-      receipt: { id: "chk-1", projectId: "iyer", n: 3, amount: 850000, source: "bank", reference: "UTR ...5501", on: clockToday(), by: "divya" },
+      receipt: { id: "chk-1", projectId: "iyer", n: DUE, amount: 850000, source: "bank", reference: "UTR ...5501", on: clockToday(), by: "divya" },
       by: "divya",
     },
     {
       kind: "receipt.recorded",
-      receipt: { id: "chk-2", projectId: "iyer", n: 3, amount: 177780, source: "client", reference: "UTR ...5502", on: clockToday(), by: "divya" },
+      receipt: { id: "chk-2", projectId: "iyer", n: DUE, amount: 177780, source: "client", reference: "UTR ...5502", on: clockToday(), by: "divya" },
       by: "divya",
     },
   ]);
   const paidFirm = deriveFirm(paid);
-  add("Payment chain: Meera's milestone 3", derive(paid).milestones[3].money, "paid");
-  add("Payment chain: Shalini's strip cell 3", paidFirm.project("iyer")?.strip[3].state, "paid");
-  add("Payment chain: Iyer cash", inrSigned(paidFirm.project("iyer")?.cash ?? 0), "₹8,99,500");
+  add(`Payment chain: Meera's instalment ${DUE}`, derive(paid).milestones[DUE].money, "paid");
+  add(`Payment chain: Shalini's strip cell ${DUE}`, paidFirm.project("iyer")?.strip[DUE].state, "paid");
+  // ₹17,70,500 at the start, and ₹8,71,000 before GST.
+  add("Payment chain: Iyer cash", inrSigned(paidFirm.project("iyer")?.cash ?? 0), "₹26,41,500");
 
   // A second PO for the rest of MR-0136.
   const second = simulate(START, [
@@ -920,7 +936,7 @@ function ChainsBlock() {
   const item = line ? firm.catalogue.find((c) => c.id === line.material) : undefined;
 
   const iyer = firm.project("iyer");
-  const m3 = iyer?.milestones.find((x) => x.n === 3);
+  const due = iyer?.milestones.find((x) => x.n === DUE);
   const receipts = demo.events.filter((e) => e.kind === "receipt.recorded").length;
 
   return (
@@ -945,33 +961,30 @@ function ChainsBlock() {
               Suresh sends 50 bags
             </Toggle>
             {request && request.status === "New" && (
-              <Toggle onClick={() => demo.record({ kind: "request.seen", no: request.no, by: "prakash" })}>Prakash marks it seen</Toggle>
+              <Toggle onClick={() => demo.markRequestSeen(request.no, "prakash")}>Prakash marks it seen</Toggle>
             )}
             {request && line && request.status === "Seen" && (
               <Toggle
                 onClick={() =>
-                  demo.record({
-                    kind: "po.linked",
-                    po: {
+                  demo.linkPo(
+                    {
                       no: firm.nextPoNo,
                       requestNo: request.no,
                       projectId: "iyer",
                       n: 4,
                       vendorId: "v03",
-                      at: stampNow(),
-                      by: "prakash",
                       lines: [{ lineId: line.id, qty: line.qty, rate: 390, gstPercent: 18 }],
                       file: `${firm.nextPoNo}.pdf (sample)`,
                     },
-                    by: "prakash",
-                  })
+                    "prakash",
+                  )
                 }
               >
                 Prakash links the PO
               </Toggle>
             )}
             {request && request.status === "PO uploaded" && (
-              <Toggle onClick={() => demo.record({ kind: "request.delivered", no: request.no, by: "suresh" })}>
+              <Toggle onClick={() => demo.receiveOrder(request.no, undefined, "suresh")}>
                 Suresh marks it delivered
               </Toggle>
             )}
@@ -995,38 +1008,35 @@ function ChainsBlock() {
         </div>
 
         <div className="space-y-3">
-          <p className="lettering">Payment chain, Iyer milestone 3</p>
+          <p className="lettering">Payment chain, Iyer instalment {DUE}</p>
           <div className="flex flex-wrap gap-2">
             {!demo.paymentApproved && <Toggle onClick={() => demo.approvePayment(GALLERY_HOUSE)}>Meera approves</Toggle>}
-            {demo.paymentApproved && m3 && m3.received < m3.total && (
+            {demo.paymentApproved && due && due.received < due.total && (
               <Toggle
                 onClick={() =>
-                  demo.record({
-                    kind: "receipt.recorded",
-                    receipt: {
-                      id: `r-gallery-${receipts + 1}`,
+                  demo.recordReceipt(
+                    {
                       projectId: "iyer",
-                      n: 3,
-                      amount: m3.received === 0 ? 850000 : m3.total - m3.received,
-                      source: m3.received === 0 ? "bank" : "client",
+                      n: DUE,
+                      amount: due.received === 0 ? 850000 : due.total - due.received,
+                      source: due.received === 0 ? "bank" : "client",
                       reference: `UTR ...55${receipts + 1}`,
                       on: clockToday(),
-                      by: "divya",
                     },
-                    by: "divya",
-                  })
+                    "divya",
+                  )
                 }
               >
-                {m3.received === 0 ? "Divya records the bank's part" : "Divya records Meera's part"}
+                {due.received === 0 ? "Divya records the bank's part" : "Divya records Meera's part"}
               </Toggle>
             )}
           </div>
-          {iyer && m3 && (
+          {iyer && due && (
             <div className="space-y-3">
               <ProgrammeStrip cells={iyer.strip} size={264} />
               <p className="text-15">
-                Staff: milestone 3 is {m3.state}, {inr(m3.received)} of {inr(m3.total)} received. Iyer cash is{" "}
-                {inrSigned(iyer.cash)}. Meera sees {projection.milestones[3].money}.
+                Staff: instalment {DUE} is {due.state}, {inr(due.received)} of {inr(due.total)} received. Iyer cash is{" "}
+                {inrSigned(iyer.cash)}. Meera sees {projection.milestones[DUE].money}.
               </p>
             </div>
           )}

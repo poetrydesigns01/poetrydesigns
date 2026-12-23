@@ -17,6 +17,7 @@ import { defaultTeam } from "@/lib/clean-start";
 import { isSeedDraft, suggestTeam } from "@/lib/onboard-suggest";
 import { draftCodeTaken, useDemo, useFirm } from "@/lib/demo-store";
 import { postHolder } from "@/lib/posts";
+import { draftTeamProblem, type DraftTeamField } from "@/lib/draft-team";
 import { heldByAnother, heldWords } from "@/lib/lead-guard";
 import {
   draftSigned,
@@ -85,7 +86,8 @@ export function stepsDone(draft: DraftView): Record<StepNo, boolean> {
     1: Boolean(draft.step1?.layout && draft.step1?.plotNo),
     2: Boolean(draft.step2),
     3: Boolean(draft.step3?.agreementFile),
-    4: Boolean(draft.step4?.head),
+    // A saved team someone has since left is to do again (draft-team.ts).
+    4: Boolean(draft.step4?.head) && !draft.teamProblem,
   };
 }
 
@@ -113,6 +115,7 @@ export function draftNextWords(d: DraftView, firm?: Firm): string {
   if (d.nextStep && d.nextStep < 4) return `Next: ${STEP_NAMES[d.nextStep as StepNo]}`;
   if (!d.ownerNamed) return "Add the owner's name in step 1";
   if (d.rateApproval?.blocked) return "Rate held";
+  if (d.teamProblem) return "Team changed: check step 4";
   return d.nextStep ? `Next: ${STEP_NAMES[d.nextStep as StepNo]}` : "Ready to open";
 }
 
@@ -223,6 +226,7 @@ function SaveStep({
               origin: event.currentTarget,
               commit: () => {
                 if (saveDraftStep(draft.id, step, payload, actor)) onSaved(step);
+                else setError("It was not saved. Check this step and try again.");
               },
             });
           }}
@@ -1368,18 +1372,30 @@ export function StepTeam({ draft, locked, onSaved, primary }: StepProps) {
   // accountant sits in the team but records money; she does not raise POs).
   const buyers = staff("finance").filter((p) => p.teams.includes("Procurement") && !p.access.includes("finance"));
 
-  const [poc, setPoc] = useState<PersonId | "">(saved?.poc ?? (seedTeam?.poc || fill.poc));
-  const [head, setHead] = useState<PersonId | "">(saved?.head ?? (seedTeam?.head || fill.head));
-  const [architects, setArchitects] = useState<PersonId[]>(saved?.architects ?? seedTeam?.architects ?? (suggestion?.step4.architects ?? []));
-  const [engineer, setEngineer] = useState<PersonId | "">(saved?.engineers?.[0] ?? seedTeam?.engineers[0] ?? fill.engineers[0] ?? "");
+  // Someone who has left, or changed posts, since the team was saved or filled in is not kept
+  // out of sight behind an empty-looking list: the place is empty, and its hint says who it was.
+  // A locked step is a record, so it keeps the names it was saved with.
+  const problemOf = (place: DraftTeamField, id: string) => (id && !locked ? draftTeamProblem(firm, { [place]: id }) : null);
+  const holds = (place: DraftTeamField, id: PersonId | ""): PersonId | "" => (problemOf(place, id) ? "" : id);
+
+  const [pocPick, setPoc] = useState<PersonId | "">(saved?.poc ?? (seedTeam?.poc || fill.poc));
+  const [headPick, setHead] = useState<PersonId | "">(saved?.head ?? (seedTeam?.head || fill.head));
+  const [architectPicks, setArchitects] = useState<PersonId[]>(saved?.architects ?? seedTeam?.architects ?? (suggestion?.step4.architects ?? []));
+  const [engineerPick, setEngineer] = useState<PersonId | "">(saved?.engineers?.[0] ?? seedTeam?.engineers[0] ?? fill.engineers[0] ?? "");
   // The house's Project Manager (Poetry, 19 Dec): he runs its site and checks the engineers' orders.
-  const [siteManager, setSiteManager] = useState<PersonId | "">(saved?.manager ?? seedTeam?.manager ?? (fill as { manager?: PersonId }).manager ?? "");
-  const [procurement, setProcurement] = useState<PersonId | "">(
+  const [managerPick, setSiteManager] = useState<PersonId | "">(saved?.manager ?? seedTeam?.manager ?? (fill as { manager?: PersonId }).manager ?? "");
+  const [procurementPick, setProcurement] = useState<PersonId | "">(
     saved?.procurement?.[0] ?? (seedTeam?.procurement[0] || fill.procurement[0]) ?? "",
   );
   const [before, setBefore] = useState(saved?.credits?.before ?? live?.credits?.before ?? suggestion?.hours.before ?? 12);
   const [during, setDuring] = useState(saved?.credits?.during ?? live?.credits?.during ?? suggestion?.hours.during ?? 8);
   const [handoff, setHandoff] = useState(saved?.handoff ?? "");
+  const poc = holds("poc", pocPick);
+  const head = holds("head", headPick);
+  const architects = architectPicks.filter((id) => holds("architects", id));
+  const engineer = holds("engineers", engineerPick);
+  const siteManager = holds("manager", managerPick);
+  const procurement = holds("procurement", procurementPick);
   // Why each suggested person is there ("Fewest projects: 2"), while the field still holds them.
   const why = (value: string, picked: { personId: PersonId; reason: string } | null | undefined) =>
     picked && value === picked.personId ? picked.reason : undefined;
@@ -1393,18 +1409,24 @@ export function StepTeam({ draft, locked, onSaved, primary }: StepProps) {
     return "";
   };
 
-  const select = (value: string, set: (v: PersonId | "") => void, options: { id: PersonId; name: string; title: string }[], none: string) => (
-    <select className={field} value={value} onChange={(e) => set(e.target.value as PersonId | "")}>
-      <option value="">{none}</option>
-      {options.map((p) => (
-        <option key={p.id} value={p.id}>
-          {p.name}
-        </option>
-      ))}
-    </select>
-  );
-  // The chosen person's title, under the label, so the select itself only has to hold a name.
-  const titleOf = (id: string, otherwise?: string) => (id ? firm.person(id as PersonId)?.title : undefined) ?? otherwise;
+  const select = (value: string, set: (v: PersonId | "") => void, options: { id: PersonId; name: string; title: string }[], none: string) => {
+    // Whoever the step holds is always in its list, so what is shown is what is saved.
+    const chosen = value && !options.some((p) => p.id === value) ? firm.person(value as PersonId) : undefined;
+    return (
+      <select className={field} value={value} onChange={(e) => set(e.target.value as PersonId | "")}>
+        <option value="">{none}</option>
+        {[...options, ...(chosen ? [chosen] : [])].map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+    );
+  };
+  // Under the label: who left the place, why the suggested person is there, or the chosen
+  // person's title, so the select itself only has to hold a name.
+  const hintOf = (place: DraftTeamField, pick: string, suggested: { personId: PersonId; reason: string } | null | undefined, otherwise?: string) =>
+    problemOf(place, pick)?.words ?? why(pick, suggested) ?? (pick ? firm.person(pick as PersonId)?.title : undefined) ?? otherwise;
 
   const confirmer = postHolder(firm, "headArchitect");
   const confirmedBy = openedWith?.confirmedBy ? firm.person(openedWith.confirmedBy)?.first : undefined;
@@ -1437,19 +1459,19 @@ export function StepTeam({ draft, locked, onSaved, primary }: StepProps) {
         </p>
       )}
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field label="Point of contact" hint={why(poc, suggestion?.poc) ?? titleOf(poc)}>
+        <Field label="Point of contact" hint={hintOf("poc", pocPick, suggestion?.poc)}>
           {select(poc, setPoc, staff("bd"), "Choose a person")}
         </Field>
-        <Field label="Project Head" hint={why(head, suggestion?.head) ?? titleOf(head, "Senior architects only")}>
+        <Field label="Project Head" hint={hintOf("head", headPick, suggestion?.head, "Senior architects only")}>
           {select(head, setHead, staff("architect", true), "Choose a person")}
         </Field>
-        <Field label="Project Manager" hint={why(siteManager, suggestion?.manager) ?? titleOf(siteManager)}>
+        <Field label="Project Manager" hint={hintOf("manager", managerPick, suggestion?.manager)}>
           {select(siteManager, setSiteManager, staff("site").filter((p) => firm.isProjectManager(p.id)), "Not chosen yet")}
         </Field>
-        <Field label="Site engineer" hint={why(engineer, suggestion?.engineer) ?? titleOf(engineer)}>
+        <Field label="Site engineer" hint={hintOf("engineers", engineerPick, suggestion?.engineer)}>
           {select(engineer, setEngineer, staff("site").filter((p) => isSiteEngineer(p)), "Not chosen yet")}
         </Field>
-        <Field label="Procurement" hint={why(procurement, suggestion?.procurement) ?? titleOf(procurement)}>
+        <Field label="Procurement" hint={hintOf("procurement", procurementPick, suggestion?.procurement)}>
           {select(procurement, setProcurement, buyers, "Choose a person")}
         </Field>
       </div>
@@ -1493,7 +1515,8 @@ export function StepTeam({ draft, locked, onSaved, primary }: StepProps) {
           head: head || undefined,
           architects,
           engineers: engineer ? [engineer] : [],
-          ...(siteManager ? { manager: siteManager } : {}),
+          // Said even when empty: a saved step is laid over the last one, which may name someone who left.
+          manager: siteManager,
           procurement: procurement ? [procurement] : [],
           credits: { before, during },
           handoff: handoff.trim(),

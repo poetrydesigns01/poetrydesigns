@@ -216,19 +216,24 @@ function WorkOrderForm({ task, person, onDone }: { task: SiteTaskView; person: P
   const [trade, setTrade] = useState(task.workOrders[0]?.trade ?? TRADES[0]);
   const [days, setDays] = useState(3);
   const [startOn, setStartOn] = useState(task.plannedStart >= today() ? task.plannedStart : addDays(today(), 1));
+  const [failed, setFailed] = useState("");
   const busy = pause.pending !== null;
 
   const send = (event: MouseEvent<HTMLButtonElement>) => {
     if (busy) return;
-    const { record } = demo;
-    const body = { kind: "work-order.requested" as const, projectId: task.projectId, taskId: task.id, trade, days, startOn, by: person };
+    const { askCrew } = demo;
+    const order = { projectId: task.projectId, taskId: task.id, trade, days, startOn };
+    // Said before the pause starts, so its bar never says "Sent" for something refused.
+    const held = firm.stageOf(task.projectId, task.n)?.onHold;
+    setFailed(held ? "Not sent. No crew is asked for while the stage is on hold." : "");
+    if (held) return;
     pause.start({
       verb: "Sending",
       what: `${trade} for ${task.title}`,
       origin: event.currentTarget,
       commit: () => {
-        record(body);
-        onDone();
+        if (askCrew(order, person)) onDone();
+        else setFailed("It was not sent. Check the stage and try again.");
       },
     });
   };
@@ -283,6 +288,11 @@ function WorkOrderForm({ task, person, onDone }: { task: SiteTaskView; person: P
           Send work order
         </button>
       </div>
+      {failed && (
+        <p className="text-15 font-semibold text-brick" role="alert">
+          {failed}
+        </p>
+      )}
     </div>
   );
 }

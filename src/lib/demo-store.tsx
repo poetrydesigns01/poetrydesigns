@@ -109,6 +109,7 @@ import type { CompleteProblem, ReopenProblem } from "./role-screen";
 import { CLOSE_OUT_FILE_MAX, isCloseOutDay, type CloseOutProblem } from "./close-out";
 import { deactivateProblem, holdingsOf, takersOf, type DeactivateProblem, type HoldKind } from "./leaving";
 import { heldByAnother } from "./lead-guard";
+import { draftTeamProblem } from "./draft-team";
 
 // The tab's demo state, its writers and the projection live in demo-core.tsx, which the
 // sign-in page imports on its own. This module adds the firm's registers, which only the
@@ -215,24 +216,44 @@ function mayCheckRequest(f: Firm, no: string, by: PersonId, lines?: { lineId: st
   );
 }
 
+/** The drawn site photos a post may hold. */
+const DRAWN_PHOTOS: ReadonlySet<unknown> = new Set<PhotoKind>(["slab-pour", "shuttering", "curing", "columns", "blocks", "tiles", "steel", "sand"]);
+const POST_STOREYS: ReadonlySet<unknown> = new Set<Post["storey"]>(["ground", "first", "second", null]);
+
 /**
- * A draft's site team as step 4 names it (Poetry, 19 Dec): its Project Manager an active holder
- * of the post, and each engineer an active site engineer (the rule addRunningProject keeps).
+ * What is wrong with a chat post's contents, or null: some words or a photo, the drawn photos
+ * ones the portal draws, at most CHAT_IMAGES_PER_POST small photos from the device, and room for
+ * them in the tab. addChatPost says it on the composer; guardedRecord asks it of a raw record.
  */
-function draftSiteTeamOk(f: Firm, team: { manager?: unknown; engineers?: unknown } | undefined): boolean {
-  if (!team) return true;
-  const active = (id: unknown): id is PersonId => typeof id === "string" && !!f.person(id)?.active;
-  if (team.manager !== undefined && team.manager !== "" && !(active(team.manager) && f.isProjectManager(team.manager))) return false;
-  if (team.engineers === undefined) return true;
-  return Array.isArray(team.engineers) && team.engineers.every((id) => active(id) && f.person(id)?.role === "site" && !f.isProjectManager(id));
+function chatContentProblem(state: DemoState, post: Pick<Post, "text" | "photos" | "images" | "files">): "empty" | "too-many" | "bad-image" | "full" | null {
+  const { photos } = post;
+  const images = post.images ?? [];
+  const files = post.files ?? [];
+  if (!post.text.trim() && photos.length === 0 && images.length === 0 && files.length === 0) return "empty";
+  if (images.length > CHAT_IMAGES_PER_POST) return "too-many";
+  if (!images.every(validChatImage) || !photos.every((kind) => DRAWN_PHOTOS.has(kind))) return "bad-image";
+  // Photos are the record's one big item: refuse them before the tab's storage fills.
+  if (!chatImagesFit(state.events, images)) return "full";
+  if (images.length > 0 && !chatRecordFits(JSON.stringify(state).length, images)) return "full";
+  return null;
 }
 
-/** Whether a chat post may be recorded as given: the rule addChatPost keeps, for a raw record too. */
-function mayPostInChat(f: Firm, post: Post | undefined, by: PersonId): boolean {
-  if (!post || post.by !== by || !f.project(post.projectId) || !Array.isArray(post.photos)) return false;
+/**
+ * Whether a chat post may be recorded as given, for a raw record too: in the poster's own name,
+ * on a house whose chat they post in, with contents addChatPost takes. A person writes only a
+ * "post" (the system's notes, a decision or a version, are never posted), under an id of its own.
+ */
+function mayPostInChat(state: DemoState, f: Firm, post: Post | undefined, by: PersonId): boolean {
+  if (!post || post.by !== by || !f.project(post.projectId)) return false;
   const me = f.person(by);
   if (!me || (me.role === "client" && !f.isClientOf(post.projectId, by))) return false;
-  return postsInClientChat(me.role) && seesClientChat(by, post.projectId, f);
+  if (!postsInClientChat(me.role) || !seesClientChat(by, post.projectId, f)) return false;
+  if (post.kind !== "post" || typeof post.text !== "string" || !Array.isArray(post.photos) || !POST_STOREYS.has(post.storey)) return false;
+  if (post.images !== undefined && !Array.isArray(post.images)) return false;
+  if (post.files !== undefined && !(Array.isArray(post.files) && post.files.every((name) => typeof name === "string" && !!name.trim()))) return false;
+  if (typeof post.id !== "string" || !post.id) return false;
+  if (seedRecords().posts.some((x) => x.id === post.id) || state.events.some((e) => e.kind === "post.added" && e.post.id === post.id)) return false;
+  return chatContentProblem(state, post) === null;
 }
 
 /** Whether a stage is on hold for the site (a client change, a stop or hold order): nothing is ordered, moved or posted on it. */
@@ -311,6 +332,24 @@ function maySetVendorAreas(f: Firm, vendorId: string, areas: string[], by: Perso
   return !!vendor && !vendor.deleted && Array.isArray(areas) && cleanAreas(areas).length > 0;
 }
 
+/** The most characters a crew's name may take. */
+export const CREW_NAME_MAX = 80;
+
+/** Whether `by` may book a crew: in procurement for the house, on its own work order, asked for and not booked yet, with the crew named. */
+function mayBookCrew(f: Firm, e: { projectId: ProjectId; workOrderId: string; crew?: string }, by: PersonId): boolean {
+  const order = f.workOrders.find((w) => w.id === e.workOrderId);
+  if (!order || order.projectId !== e.projectId || order.status !== "requested" || !f.booksCrewsFor(order.projectId, by)) return false;
+  const crew = typeof e.crew === "string" ? e.crew.trim() : "";
+  return crew.length > 0 && crew.length <= CREW_NAME_MAX;
+}
+
+/** Whether `by` may ask for a crew: on the site, for a task of its house that is not on hold, a trade from a day for a whole number of days. */
+function mayAskCrew(f: Firm, e: { projectId: ProjectId; taskId: string; trade: string; days: number; startOn: string }, by: PersonId): boolean {
+  const task = f.plan(e.projectId)?.tasks.find((t) => t.id === e.taskId || t.templateId === e.taskId);
+  if (!task || !f.mayActOnSite(e.projectId, by) || stageHeld(f, e.projectId, task.milestone)) return false;
+  return !!e.trade?.trim() && !!e.startOn && Number.isInteger(e.days) && e.days > 0;
+}
+
 /** The admin who records from someone else's screen (actsAsSignedIn), else undefined. */
 function adminVia(state: DemoState, by: PersonId): PersonId | undefined {
   const account = state.session ? sessionAccount(state.session, state) : undefined;
@@ -347,12 +386,16 @@ function guardedRecord(record: (event: NewEvent) => void): (event: NewEvent) => 
       if (asked.kind === "payment.raised" && !mayRaiseLetter(f, asked.projectId, asked.n, asked.by)) return;
       if (asked.kind === "bill.entered" && !mayEnterBill(f, asked, asked.by)) return;
       if (asked.kind === "vendor.areas-set" && !maySetVendorAreas(f, asked.vendorId, asked.areas, asked.by)) return;
+      if (asked.kind === "work-order.requested" && !mayAskCrew(f, asked, asked.by)) return;
+      if (asked.kind === "work-order.booked" && !mayBookCrew(f, asked, asked.by)) return;
+      // A draft's team names people who hold those places now.
+      if (asked.kind === "draft.saved" && asked.step === 4 && draftTeamProblem(f, asked.data)) return;
       if (asked.kind === "request.raised" && (stageHeld(f, asked.projectId, asked.n) || (f.person(asked.by)?.role === "site" && !f.mayActOnSite(asked.projectId, asked.by)))) return;
       if (asked.kind === "site-task.progress" && stageHeld(f, asked.projectId, f.plan(asked.projectId)?.tasks.find((t) => t.id === asked.taskId)?.milestone)) return;
       if (event.kind === "progress.posted" && stageHeld(f, event.projectId, event.stage)) return;
       // The client chat, however it is asked (19 Dec: the admin reads it, never posts): only as
       // addChatPost allows, in the poster's own name, on a house, by BD, its architects or its client.
-      if (asked.kind === "post.added" && !mayPostInChat(f, asked.post, asked.by)) return;
+      if (asked.kind === "post.added" && !mayPostInChat(snapshot, f, asked.post, asked.by)) return;
       // Whether a request counts as checked is decided now, when it is raised: by the house's
       // Project Manager of this moment. Never taken from the event as asked, never worked out later.
       if (event.kind === "request.raised") event = Object.assign({}, event, { checked: f.projectManagerOf(event.projectId) === event.by });
@@ -816,7 +859,7 @@ function deskWriters(record: (event: NewEvent) => void) {
       // An executive changes her own drafts only: another's (the Business Head's) is his to change.
       if (role === "bd" && d.by !== by && !f.isBusinessHead(by)) return false;
       if (step === 3 && d.rateApproval?.blocked) return false;
-      if (step === 4 && !draftSiteTeamOk(f, data)) return false;
+      if (step === 4 && draftTeamProblem(f, data)) return false;
       // Step 1: a client another BD person holds is theirs (the duplicate rule); the admin may go ahead.
       if (step === 1 && role !== "admin") {
         const owners = Array.isArray(data.owners) ? (data.owners as { phone?: string; email?: string }[]) : [{ phone: String(data.phone ?? ""), email: String(data.email ?? "") }];
@@ -844,7 +887,8 @@ function deskWriters(record: (event: NewEvent) => void) {
     },
     /**
      * Opens the workspace of any draft (S4, C): steps 1 to 3 saved (`draft.canOpen`: an owner
-     * named, the rate approved when below the sheet); the team (step 4) is optional. In one go it
+     * named, the rate approved when below the sheet, everyone on a saved team still in their
+     * place); the team (step 4) is optional. In one go it
      * opens the project (a new id unless the sample has one waiting), generates its plan from the
      * opening week, and makes a client sign-in and an invite link for each owner with an email.
      * Opened without step 4, the team and hours are the suggested ones (onboard-suggest.ts),
@@ -856,8 +900,6 @@ function deskWriters(record: (event: NewEvent) => void) {
       const role = f.person(by)?.role;
       if (!d || !d.canOpen) return null;
       if (role !== "bd" && role !== "admin") return null;
-      // The site team step 4 saved must still hold: a Project Manager, and site engineers.
-      if (d.step4?.head && !draftSiteTeamOk(f, d.step4)) return null;
       // An owner's name is needed to open (it names the house and makes the code), though step 1
       // is saved without one: the draft says "Add the owner's name in step 1".
       const owners = ownersOfDraft(d);
@@ -1423,14 +1465,10 @@ function portalWriters(record: (event: NewEvent) => void) {
       // chat (D9; 19 Dec: the admin reads it): an architect who is not on the house may not post
       // in its chat (F58).
       if (!postsInClientChat(me.role) || !seesClientChat(by, projectId, f)) return { ok: false, reason: "not-allowed" };
-      if (!text && photos.length === 0 && images.length === 0 && files.length === 0) return { ok: false, reason: "empty" };
-      if (images.length > CHAT_IMAGES_PER_POST) return { ok: false, reason: "too-many" };
-      if (!images.every(validChatImage)) return { ok: false, reason: "bad-image" };
       const snapshot = getDemoSnapshot();
       const events = snapshot.events;
-      // Photos are the record's one big item: refuse them before the tab's storage fills.
-      if (!chatImagesFit(events, images)) return { ok: false, reason: "full" };
-      if (images.length > 0 && !chatRecordFits(JSON.stringify(snapshot).length, images)) return { ok: false, reason: "full" };
+      const problem = chatContentProblem(snapshot, { text, photos, images, files });
+      if (problem) return { ok: false, reason: problem };
       // Counted at the moment of recording, so two posts never share an id.
       const id = `p-live-${events.filter((e) => e.kind === "post.added").length + 1}`;
       record({
@@ -1831,6 +1869,16 @@ function procurementWriters(record: (event: NewEvent) => void) {
       record({ kind: "bill.entered", ...bill, by });
       return true;
     },
+    /** "Book crew": the crew or contractor for a work order the site asked for, by its procurement. */
+    bookCrew: (workOrderId: string, crew: string, by: PersonId = actorFor("procurementLead")): boolean => {
+      const f = firm();
+      const order = f.workOrders.find((w) => w.id === workOrderId);
+      if (!order || !staffTab(f, by)) return false;
+      const booking = { projectId: order.projectId, workOrderId, crew: crew.trim() };
+      if (!mayBookCrew(f, booking, by)) return false;
+      record({ kind: "work-order.booked", ...booking, by });
+      return true;
+    },
     /** The areas a vendor serves (Vendors page): the procurement lead or the accountant. */
     setVendorAreas: (vendorId: string, areas: string[], by: PersonId = actorFor("procurementLead")): boolean => {
       const f = firm();
@@ -1847,6 +1895,14 @@ function siteWriters(record: (event: NewEvent) => void) {
   return {
     /** Whether `by` may act on this site from this tab (complete its stage, order for it, post its week). */
     mayActOnSite: (projectId: ProjectId, by: PersonId): boolean => siteTab(firm(), projectId, by),
+    /** "Send work order": a crew or service for a site task, by someone on its site; never while its stage is on hold. */
+    askCrew: (order: { projectId: ProjectId; taskId: string; trade: string; days: number; startOn: string }, by: PersonId = actorFor("projectManager")): boolean => {
+      const f = firm();
+      const asked = { projectId: order.projectId, taskId: order.taskId, trade: order.trade.trim(), days: order.days, startOn: order.startOn };
+      if (!staffTab(f, by) || !mayAskCrew(f, asked, by)) return false;
+      record({ kind: "work-order.requested", ...asked, by });
+      return true;
+    },
     /**
      * "Order 0418 received" (F15): one order of a request, written and not yet received, by someone
      * on the house's site, or by finance or the admin. Without `po` (finance's "Mark delivered"),

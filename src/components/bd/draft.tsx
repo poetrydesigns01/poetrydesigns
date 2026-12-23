@@ -194,6 +194,8 @@ function OpenWorkspace({ draft, stepsReady }: { draft: DraftView; stepsReady: bo
   const [failed, setFailed] = useState("");
   // Steps 1 to 3 saved, a rate below the sheet approved by the Business Head, an owner named, and a code of its own.
   const ready = draft.canOpen && !codeTaken;
+  // Someone on the saved team left or changed posts: it is chosen again in step 4 first.
+  const teamChanged = stepsReady && !noOwner && !draft.rateApproval?.blocked ? draft.teamProblem : null;
   // Opened without step 4, the workspace takes the suggested team for the Head Architect to confirm.
   const suggestedTeam = ready && !draft.step4?.head;
   const invited = owners.filter((o) => hasEmail(o.email));
@@ -215,8 +217,8 @@ function OpenWorkspace({ draft, stepsReady }: { draft: DraftView; stepsReady: bo
         ) : (
           <>
             {code && <span className="figure text-15 text-ink">{code}</span>}
-            <StatusChip tone={ready ? "done" : codeTaken && draft.canOpen ? "late" : "locked"}>
-              {ready ? "Ready" : codeTaken && draft.canOpen ? "Code taken" : stepsReady && noOwner ? "Owner needed" : `${draft.stepsDone} of 4 steps`}
+            <StatusChip tone={ready ? "done" : teamChanged || (codeTaken && draft.canOpen) ? "late" : "locked"}>
+              {ready ? "Ready" : codeTaken && draft.canOpen ? "Code taken" : stepsReady && noOwner ? "Owner needed" : teamChanged ? "Team to check" : `${draft.stepsDone} of 4 steps`}
             </StatusChip>
           </>
         )
@@ -239,6 +241,11 @@ function OpenWorkspace({ draft, stepsReady }: { draft: DraftView; stepsReady: bo
       )}
       {!draft.opened && !draft.rateApproval?.blocked && stepsReady && noOwner && (
         <p className="px-1 pb-2 text-15 text-ink-soft">Add the owner&rsquo;s name in step 1 to open the workspace.</p>
+      )}
+      {!draft.opened && teamChanged && (
+        <p className="px-1 pb-2 text-15 font-semibold text-brick" role="alert">
+          {teamChanged.words}. {teamChanged.fix}
+        </p>
       )}
       {draft.canOpen && codeTaken && (
         <p className="px-1 pb-2 text-15 font-semibold text-brick" role="alert">
@@ -276,7 +283,7 @@ function OpenWorkspace({ draft, stepsReady }: { draft: DraftView; stepsReady: bo
                   }${suggestedTeam ? ", suggested team" : ""}`,
                   origin: event.currentTarget,
                   commit: () => {
-                    setFailed(openWorkspace(draft.id, actor) ? "" : "It did not open. Check step 1 and try again.");
+                    setFailed(openWorkspace(draft.id, actor) ? "" : "It did not open. Check the steps above and try again.");
                   },
                 });
               }}

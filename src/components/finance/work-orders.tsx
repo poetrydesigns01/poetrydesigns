@@ -10,7 +10,7 @@ import { Count, GlassTable, Panel, WaitChip } from "@/components/admin/glass-kit
 import { field } from "@/components/register/chips";
 import { usePause } from "@/components/register/recording-pause";
 import { StatusChip } from "@/components/register/status-chip";
-import { useDemo, useFirm } from "@/lib/demo-store";
+import { CREW_NAME_MAX, useDemo, useFirm } from "@/lib/demo-store";
 import { daysSince } from "@/lib/firm";
 import type { PersonId, ProjectId } from "@/lib/firm-data";
 import { daysBetween, formatShortDate } from "@/lib/format";
@@ -20,7 +20,7 @@ import { today } from "@/lib/clock";
 
 // Labour and services the sites have asked for: a crew for a task, from a start date, for
 // so many days. Procurement books a crew against each in a small sheet at the foot of the
-// screen; the site sees "Crew booked".
+// screen; the site sees "Crew booked". Only the house's procurement has the button.
 
 export function WorkOrders({
   scope,
@@ -96,7 +96,7 @@ export function WorkOrders({
             align: "right",
             width: "w-36",
             cell: (w) =>
-              w.status === "requested" ? (
+              w.status === "requested" && firm.booksCrewsFor(w.projectId, person) ? (
                 <button
                   type="button"
                   className="btn btn-glass min-h-11 whitespace-nowrap px-4 text-15"
@@ -169,13 +169,13 @@ function BookCrew({ order, person, onClose }: { order: WorkOrderView; person: Pe
       return;
     }
     setError("");
-    const { record } = demo;
+    const { bookCrew } = demo;
     pause.start({
       what: `${order.id}, ${name} booked`,
       origin: submitRef.current,
       commit: () => {
-        record({ kind: "work-order.booked", projectId: order.projectId, workOrderId: order.id, crew: name, by: person });
-        onClose();
+        if (bookCrew(order.id, name, person)) onClose();
+        else setError("It was not booked. Close this and check the work order.");
       },
     });
   };
@@ -217,6 +217,7 @@ function BookCrew({ order, person, onClose }: { order: WorkOrderView; person: Pe
               placeholder="Crew or contractor"
               autoComplete="off"
               value={crew}
+              maxLength={CREW_NAME_MAX}
               aria-invalid={error ? true : undefined}
               onChange={(e) => setCrew(e.target.value)}
             />

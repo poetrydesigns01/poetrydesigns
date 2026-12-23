@@ -68,6 +68,7 @@ import {
   listWords,
   percent,
 } from "./format";
+import { draftTeamProblem, type DraftTeamProblem } from "./draft-team";
 import { POST_ROLE } from "./posts";
 import {
   derivePortal,
@@ -553,9 +554,12 @@ export type DraftView = Draft & {
   prefill?: DraftPrefill;
   /**
    * The workspace may open (C): steps 1 to 3 saved, an owner named, the rate not held, not opened
-   * yet. Step 4 (the team) is optional: opened without it, the team is suggested.
+   * yet. Step 4 (the team) is optional: opened without it, the team is suggested; saved, everyone
+   * on it must still hold their place (`teamProblem`).
    */
   canOpen: boolean;
+  /** Someone on the saved team left or changed posts before the workspace opened: who, and what to choose again. Null once opened. */
+  teamProblem: DraftTeamProblem | null;
   /** Steps 1 to 3 are saved and step 4 is not: show step 4 as optional ("The Head Architect can confirm the team later"). */
   teamOptional: boolean;
   /**
@@ -677,6 +681,8 @@ export type FirmCore = OnboardApi & {
   mayEscalate: (no: string, viewer: PersonId) => boolean;
   /** Whether `person` buys for a house (Poetry, 19 Dec): the procurement lead, or one of its procurement team, active. */
   buysFor: (projectId: ProjectId, person: PersonId) => boolean;
+  /** Whether a person books crews for a house: procurement, even when they keep the accounts too (no order or money is written). */
+  booksCrewsFor: (projectId: ProjectId, person: PersonId) => boolean;
   /** The day procurement gave stage n's green signal (or the sample's money counts as one), or null. */
   clearedOn: (projectId: ProjectId, n: number) => string | null;
   /** Why `by` may not give stage n's green signal now (GREEN_SIGNAL_WORDS), or null when he may. */
@@ -1281,6 +1287,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     const ownerNamed = !!draft.step1 && (draft.step1.clients.some((c) => c.trim()) || !!draft.step1.owners?.some((o) => o.name.trim()));
     // Steps 1 to 3 make the workspace ready to open; the team (step 4) is optional (C).
     const throughAgreement = nextIndex < 0 || nextIndex === 3;
+    const teamProblem = opened || !draft.step4?.head ? null : draftTeamProblem({ person: (id) => people.find((x) => x.id === id), isProjectManager }, draft.step4);
     const missing = rateHeld
       ? rateApproval?.state === "requested"
         ? `The rate is with ${head} for approval.`
@@ -1295,9 +1302,11 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
             ? "The signed agreement is not uploaded."
             : !ownerNamed
               ? "Add the owner's name in step 1 to open the workspace."
-              : nextIndex === 3
-                ? "Ready to open. The Head Architect can confirm the team later."
-                : "Ready to open.";
+              : teamProblem
+                ? `${teamProblem.words}. ${teamProblem.fix}`
+                : nextIndex === 3
+                  ? "Ready to open. The Head Architect can confirm the team later."
+                  : "Ready to open.";
     return {
       ...draft,
       stepsDone,
@@ -1318,7 +1327,8 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
           }
         : undefined,
       prefill,
-      canOpen: !opened && throughAgreement && ownerNamed && !rateApproval?.blocked,
+      canOpen: !opened && throughAgreement && ownerNamed && !rateApproval?.blocked && !teamProblem,
+      teamProblem,
       teamOptional: nextIndex === 3,
       rateApproval,
     };
@@ -3644,11 +3654,16 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     return r.by === viewer || r.manager === viewer;
   };
 
-  /** Whether `person` buys for a house: the procurement lead, or on its procurement team (active). */
+  /** Whether `person` books crews for a house: the procurement lead, or on its procurement team (active). */
+  const booksCrewsFor = (projectId: ProjectId, person: PersonId): boolean => {
+    const me = personOf(person);
+    if (!me?.active || me.role !== "finance") return false;
+    return isProcurementLead(person) || !!seedOf(projectId)?.team.procurement.includes(person);
+  };
+  /** Whether `person` buys for a house: the same, less anyone who keeps the accounts (they raise no orders). */
   const buysFor = (projectId: ProjectId, person: PersonId): boolean => {
     const me = personOf(person);
-    if (!me?.active || me.role !== "finance" || isAccounts(me)) return false;
-    return isProcurementLead(person) || !!seedOf(projectId)?.team.procurement.includes(person);
+    return booksCrewsFor(projectId, person) && !!me && !isAccounts(me);
   };
   const clearedOnOf = (projectId: ProjectId, n: number): string | null =>
     planViews.get(projectId)?.stages.find((s) => s.milestone === n)?.clearedOn ?? null;
@@ -3741,6 +3756,7 @@ export function deriveFirm(state: DemoState, given?: Projection): Firm {
     managesSite: managesSiteOf,
     mayEscalate,
     buysFor,
+    booksCrewsFor,
     clearedOn: clearedOnOf,
     greenSignalProblem,
     draftOfProject: (projectId) => drafts.find((d) => (d.projectId ?? projectOfDraft(d.id)) === projectId),
